@@ -9,6 +9,7 @@
 # | ready | Prints the next action of every child Issue of an Epic |
 # | wait | Blocks until oe ready's output changes or a timeout passes |
 # | start | Starts an Owner or a Verifier for one Issue, writing the working marker in the Issue body |
+# | end | Writes an agent's end time into the working marker of its own start, then removes its worktree |
 # | hold | Records that an Issue waits on the person, with the reason oe ready gave, as an Issue comment |
 # | question | Writes an Owner's question on the Issue, or records the person's answer to it or the person's re-run request |
 # | brief | Builds an Owner's or a Verifier's brief, recording each Verifier start on its SHA |
@@ -32,6 +33,7 @@ Usage: oe ready <owner/repo> <epic-number> [--running <issue-number>]...
        oe wait <owner/repo> <epic-number> [--running <issue-number>]... [--max-agents <n>] [--timeout <seconds>] [--idle-since <epoch>]
        oe start owner <owner/repo> <issue-number> [--claim] [<reason>]
        oe start verifier <owner/repo> <issue-number>
+       oe end <owner/repo> <issue-number> <start-time>
        oe hold <owner/repo> <issue-number> <reason>
        oe question <owner/repo> <issue-number> < question
        oe question <owner/repo> <issue-number> --answer <reply>
