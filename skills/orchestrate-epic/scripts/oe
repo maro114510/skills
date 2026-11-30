@@ -21,7 +21,7 @@ set -uo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 case "${1:-}" in
-ready | wait | start | hold | question | brief | verdict | worktree)
+ready | wait | start | end | hold | question | brief | verdict | worktree)
   sub="$1"
   shift
   exec bash "${dir}/oe-${sub}.sh" "$@"
