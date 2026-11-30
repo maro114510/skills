@@ -8,8 +8,8 @@ Structural reachability of illegal states stays with the Step 2 checklist; this 
 Never demand a universal glossary, a DDD architecture, or a mechanical rename.
 
 This file extends `domain-master` instead of adding a skill.
-`pr-review-pe` only checks a diff against the project's existing vocabulary, and `frame-problem` defines the vocabulary before work starts.
-Neither judges whether the model enforces the rules the vocabulary names, so no rule here repeats theirs.
+`pr-review-pe` checks a whole diff for business logic, state transitions, and consistency with the PR description, ADRs, project rules, existing patterns, and the project's vocabulary, and `frame-problem` defines the vocabulary before work starts.
+Neither judges the domain model on its own against an independent statement of each rule, so no rule here repeats theirs.
 
 ## 1. Establish the Evidence
 
@@ -72,3 +72,4 @@ A change to this file or to Step 2b keeps every outcome unchanged.
 | 7 | The requirement says "cancel until shipped", the glossary says "cancel until delivered", and the code allows cancellation until delivered. | Open question naming both sources; no finding and no assumed rule |
 | 8 | No source states a cancellation rule, and the code allows cancelling a shipped order. | Open question; no finding |
 | 9 | Evidence: "Cancelling an order must refund the payment and release the reserved stock." `Order.cancel()` only sets a flag while the refund and stock release live in each caller, and they disagree. | S3 finding: the name promises a cancellation that the contract does not complete |
+| 10 | Same evidence as example 1. The diff only adds `OrderService.cancel(order)`, which calls `order.transitionTo("CANCELLED")`, and `Order.transitionTo` accepts any status. | S1 and S2 finding, citing the service call and the permissive `transitionTo`; the service is in scope even though it is not a domain type |

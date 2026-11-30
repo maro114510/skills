@@ -47,7 +47,7 @@ Row 6 exception: creation-time facts (owner active, partner belongs) are busines
 
 ## Step 2b. Semantic review
 
-Read `references/semantic-review.md` in full, then run its checks S1 to S5 on the same domain types.
+Read `references/semantic-review.md` in full, then run its checks S1 to S5 on the same domain types and on the operations that change their state, including service methods and their callers.
 It first establishes the bounded context and the authoritative domain evidence, and states the output shape and the regression examples.
 Never assume a business rule the evidence does not state: missing or conflicting evidence is an open question, not a finding.
 
