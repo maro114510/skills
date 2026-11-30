@@ -114,6 +114,27 @@ JSON
   [ "$(action_of 5)" = wait-ci ]
 }
 
+@test "a title that changes between polls while every action stays the same does not end the wait" {
+  github <<'JSON'
+{
+  "default_branch": {"checks": {"test": "success"}},
+  "issues": [{"number": 5, "title": "Old title", "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "in_progress"}}]}]
+}
+JSON
+  github_at_second_poll <<'JSON'
+{
+  "default_branch": {"checks": {"test": "success"}},
+  "issues": [{"number": 5, "title": "New title", "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "in_progress"}}]}]
+}
+JSON
+
+  run bash "${oe}" wait o/r 1 --timeout 4
+
+  [ "${status}" -eq 5 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(awk -F '\t' '{ print $5 }' <<<"${lines[0]}")" = "New title" ]
+}
+
 @test "wait returns at the timeout with the unchanged next actions when nothing changes" {
   pr_15_checks_running
 
@@ -493,15 +514,31 @@ JSON
   [ "$(issue_reads_of 5)" -eq 2 ]
 }
 
-@test "a working marker that reaches its 2 hours between two polls makes the next poll read the Issue again, with nothing else changed" {
+@test "a working marker that reaches its 6 hours between two polls makes the next poll read the Issue again, with nothing else changed" {
   github <<'JSON'
 {"issues": [{"number": 5}]}
 JSON
   agent_runs 5
   clock_starts_at_eight
-  two_hours=7200
+  five_hours=18000
 
-  OE_CLOCK_STEP="${two_hours}" run bash "${oe}" wait o/r 1 --timeout 36000
+  # The marker started at 07:30, so the poll at 13:00 is before its 6 hours and the poll at 18:00 is after them.
+  OE_CLOCK_STEP="${five_hours}" run bash "${oe}" wait o/r 1 --timeout 72000
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+  [ "$(wc -l <"${OE_GITHUB}.polls")" -eq 3 ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a working marker that ended 1 minute ago reaches its end plus 2 minutes between two polls, which makes the next poll read the Issue again, with nothing else changed" {
+  github <<'JSON'
+{"issues": [{"number": 5, "body": "<!-- oe:working role=owner at=2027-01-15T07:30:00Z ended=2027-01-15T07:59:00Z -->"}]}
+JSON
+  clock_starts_at_eight
+  one_minute=60
+
+  OE_CLOCK_STEP="${one_minute}" run bash "${oe}" wait o/r 1 --timeout 3600
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = hold ]
