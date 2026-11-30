@@ -29,7 +29,9 @@
 #
 # Output
 #
-# - On success, the agent's prompt: the canonical path of the agent's SKILL.md on the first line, then the brief.
+# - On success, the agent's prompt, then the oe end command for this start as the last line:
+#   the canonical path of the agent's SKILL.md on the first line, then the brief, then `bash '<path>/oe' end <owner/repo> <issue-number> <start time>`.
+# - The last line is the session's, never the agent's: the session runs it when the agent ends, and gives the agent the lines before it.
 # - The steps' own output is dropped on success, and goes to stderr when a step fails.
 #
 # Exit codes
@@ -132,8 +134,9 @@ harness_session_id() {
 
 # Writes the working marker of this start at the end of the Issue body, with the SHA $1 for a Verifier.
 # Every earlier marker line is dropped, and every other line of the body stays as it was.
+# It sets at, the start time, for the oe end command.
 write_marker() {
-  local at session marker body updated
+  local session marker body updated
   at="$(jq -nr --argjson t "${now}" '$t | todate')" || fail "cannot format the start time"
   session="$(harness_session_id)"
   marker="<!-- oe:working role=${role} at=${at}${1:+ sha=$1}${session:+ session=${session}} -->"
@@ -156,4 +159,4 @@ else
   brief="$(bash "${dir}/oe" brief verifier "${repo}" "${n}" "${worktree}")" || exit $?
   write_marker "$(git -C "${worktree}" rev-parse HEAD)"
 fi
-printf '%s\n%s\n' "${skill}" "${brief}"
+printf '%s\n%s\n%s\n' "${skill}" "${brief}" "$(end_command "${dir}" "${repo}" "${n}" "${at}")"

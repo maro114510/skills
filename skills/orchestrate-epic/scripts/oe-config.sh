@@ -50,6 +50,13 @@ gh_read() {
   return "${rc}"
 }
 
+# Prints the oe end command, run through the oe in directory $1, for the agent whose working marker has the start time $4
+# on Issue $3 of repository $2. The path is quoted so a shell reads it back unchanged.
+end_command() {
+  local q="'\\''"
+  printf "bash '%s' end %s %s %s" "${1//\'/${q}}/oe" "$2" "$3" "$4"
+}
+
 # Prints the marker that starts the body of a record of kind $1, such as hold.
 # It must equal marker($kind) in oe-records.jq, which reads what this writes.
 record_marker() {
