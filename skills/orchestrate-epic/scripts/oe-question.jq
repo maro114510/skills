@@ -93,6 +93,12 @@ def decision_entry($decision; $answer; $url):
     (if $decision then "  - " + $url else empty end)]
   | join("\n");
 
+# One request as the decisions section holds it: the label and the change as the person gave it, with its later lines indented under the first.
+# A request has no question, so it carries no URL: it is told apart from an entry already in the section by its text.
+def request_entry($label; $change):
+  ($change | gsub("\r"; "") | sub("^\\s+"; "") | sub("\\s+$"; "") | split("\n")) as $lines
+  | (["- " + $label + ": " + $lines[0]] + ($lines[1:] | map(if . == "" then "" else "  " + . end))) | join("\n");
+
 # The Issue body, a string, with $entry appended at the end of its section headed `## $heading`.
 # A body without that section gets it at its end, with $note under the heading.
 # Every other line stays as it was, and the body's own line ending joins the new lines.

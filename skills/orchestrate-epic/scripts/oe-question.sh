@@ -2,7 +2,8 @@
 # oe question
 #
 # Writes an Owner's question on its Issue as a question record, or records the person's answer to it as an answer record,
-# or the person's request to judge the same head again as a re-run request record.
+# the person's request to judge the same head again as a re-run request record,
+# or a change the person asks for as a request record.
 # oe ready then waits on the Issue until the person answers, through this command or with an unmarked comment.
 #
 # Usage
@@ -10,6 +11,7 @@
 #   oe question <owner/repo> <issue-number> < question
 #   oe question <owner/repo> <issue-number> --answer <reply>
 #   oe question <owner/repo> <issue-number> --rerun [<decision>]
+#   oe question <owner/repo> <issue-number> --request <change>
 #
 # Asking
 #
@@ -69,15 +71,36 @@
 #
 #   <the decision, when given>
 #
+# Requesting a change
+#
+# - Only the orchestrate-epic session runs --request, with the change the person asked for in its conversation.
+#   A change asked for on the PR or in a plain Issue comment never reaches the Verifier, which reads only the Issue body.
+# - It is accepted only while the Issue does not wait on the person, because a reply to a wait is an answer,
+#   and its working marker is not live, because an agent already working never reads it.
+#   The marker is live as oe ready reads it, so an Owner that pushed, a Verifier that gave its verdict, or an agent that ended no longer holds it.
+#   A request refused for a live marker is asked again once the agent ends.
+# - The change goes into the decisions section as a `Request:` entry, or `依頼:` in ja, before the record, like an answer's decision,
+#   and an entry with the same text is not appended again.
+#   The Verifier judges each such entry as a criterion.
+# - oe ready reads the record as an answer for the repair signals, the repair cap, and the failure verdict's once, and for nothing else:
+#   it ends neither a wait nor a working marker.
+#
+#   <!-- oe:request -->
+#   ### Request, recorded by the orchestrate-epic session
+#
+#   <the change>
+#
 # Exit codes
 #
 # | Code | Meaning | Changed on GitHub |
 # |---|---|---|
-# | 0 | The question, the answer, or the re-run request was written, and its kind and URL printed, separated by a tab | The record, and for an answer or a re-run request its decision in the Issue body |
+# | 0 | The question, the answer, the re-run request, or the request was written, and its kind and URL printed, separated by a tab | The record, and for an answer, a re-run request, or a request its decision in the Issue body |
 # | 1 | A GitHub read or write failed, or the reader's language could not be resolved | Nothing, or only the decision when the record failed after it; a rerun then writes the record alone |
-# | 2 | The arguments are invalid, the question breaks the template, or the reply or the decision is empty or a letter no option has | Nothing |
+# | 2 | The arguments are invalid, the question breaks the template, or the reply, the decision, or the change is empty or a letter no option has | Nothing |
 # | 3 | The Issue has no hold or question to answer, or for --rerun, none newer than the latest answer and re-run request | Nothing |
 # | 4 | For --rerun, the Issue branch has no open PR, or its head has no failure verdict | Nothing |
+# | 5 | For --request, the Issue waits on the person, who answers it instead | Nothing |
+# | 6 | For --request, the Issue's working marker is live | Nothing |
 set -uo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -91,6 +114,7 @@ usage() {
   echo "Usage: oe question <owner/repo> <issue-number> < question" >&2
   echo "       oe question <owner/repo> <issue-number> --answer <reply>" >&2
   echo "       oe question <owner/repo> <issue-number> --rerun [<decision>]" >&2
+  echo "       oe question <owner/repo> <issue-number> --request <change>" >&2
   exit 2
 }
 
@@ -99,8 +123,8 @@ fail() {
   exit 1
 }
 
-[[ $# -eq 2 || ($# -eq 4 && "$3" == --answer) || (($# -eq 3 || $# -eq 4) && "$3" == --rerun) ]] ||
-  usage "Expected <owner/repo> <issue-number> [--answer <reply> | --rerun [<decision>]]"
+[[ $# -eq 2 || ($# -eq 4 && ("$3" == --answer || "$3" == --request)) || (($# -eq 3 || $# -eq 4) && "$3" == --rerun) ]] ||
+  usage "Expected <owner/repo> <issue-number> [--answer <reply> | --rerun [<decision>] | --request <change>]"
 [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage "Invalid repository: $1"
 [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage "Invalid Issue number: $2"
 repo="$1"
@@ -130,22 +154,33 @@ issue_comments() {
     <<<"${comments}" 2>"${err}" || fail "the comments of Issue #${n} are unreadable: $(head -n1 "${err}")"
 }
 
-# Appends the decision entry the JSON object on stdin gives, with decision, answer, and url, to the decisions section of the Issue body.
+# Appends the decision entry the JSON object on stdin gives, with decision, answer, and url, or with request alone, to the decisions section of the Issue body.
 # An entry already in the section is not appended again, so a rerun after the record write failed changes nothing.
 add_to_decisions() {
-  local entry body updated section note
+  local entry body updated section note label request
   entry="$(cat)"
+  request="$(jq 'has("request")' <<<"${entry}")" || fail "the decision for Issue #${n} is unreadable"
   if [[ "${lang}" == ja ]]; then
     section="決定事項"
-    note="このIssueの質問にエンジニアが出した決定です。各決定は矛盾する基準より優先し、後の決定は先の決定より優先します。"
+    label="依頼"
+    if [[ "${request}" == true ]]; then
+      note="このIssueの質問にエンジニアが出した決定と、エンジニアが頼んだ変更です。各決定は矛盾する基準より優先し、後の決定は先の決定より優先します。各依頼はそれ自体が基準です。"
+    else
+      note="このIssueの質問にエンジニアが出した決定です。各決定は矛盾する基準より優先し、後の決定は先の決定より優先します。"
+    fi
   else
     section="Decisions"
-    note="Decisions the engineer made on this Issue's questions. Each takes precedence over the criteria it contradicts, and a later one over an earlier one."
+    label="Request"
+    if [[ "${request}" == true ]]; then
+      note="Decisions the engineer made on this Issue, and changes the engineer asked for. Each takes precedence over the criteria it contradicts, a later one over an earlier one, and each request is a criterion of its own."
+    else
+      note="Decisions the engineer made on this Issue's questions. Each takes precedence over the criteria it contradicts, and a later one over an earlier one."
+    fi
   fi
   body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" ||
     fail "reading the body of Issue #${n} failed: $(head -n1 "${err}")"
-  updated="$(jq -r --arg body "${body}" --arg heading "${section}" --arg note "${note}" \
-    "${rules}"$'\n''decision_entry(.decision; .answer; .url) as $entry
+  updated="$(jq -r --arg body "${body}" --arg heading "${section}" --arg note "${note}" --arg label "${label}" \
+    "${rules}"$'\n''(if has("request") then request_entry($label; .request) else decision_entry(.decision; .answer; .url) end) as $entry
     | if ($body | gsub("\r"; "") + "\n" | contains($entry + "\n")) then empty else $body | add_decision($heading; $note; $entry) end' \
     <<<"${entry}" 2>"${err}")" || fail "composing the decision for Issue #${n} failed: $(head -n1 "${err}")"
   if [[ -n "${updated}" ]]; then
@@ -162,14 +197,15 @@ post() {
   printf '%s\t%s\n' "$2" "${url}"
 }
 
-if [[ "${3-}" == --rerun ]]; then
-  decision="${4-}"
-  [[ $# -eq 3 || "${decision}" =~ [^[:space:]] ]] || usage "The decision is empty"
+# Prints, as one JSON object, whether the Issue waits on the person, from its comments $1 in the shape issue_comments prints
+# and the jq definition of oe_bot in $bot, which the caller sets with bot_def:
+# wait and decision are the URL and the Decision line of the hold or question it waits on, or null when it waits on none,
+# and answered_at and rerun_at are the time of the latest answer and of the latest re-run request, or null.
+# The wait is open when a hold or a question is newer than every answer and every re-run request, as oe ready's row 2 reads it.
+wait_state() {
+  local trust
   trust="$(<"${dir}/oe-records.jq")" || fail "cannot read oe-records.jq"
-  bot="$(bot_def)" || usage "Invalid git config skills.bot"
-  comments="$(issue_comments)" || exit 1
-  # The wait is open when a hold or a question is newer than every answer and every re-run request, as oe ready's row 2 reads it.
-  open="$(jq -c "${bot}"$'\n'"${trust}"$'\n'"${rules}"$'\n''
+  jq -c "${bot}"$'\n'"${trust}"$'\n'"${rules}"$'\n''
     . as $c
     | [range(0; length) | select($c[.] | record("question") or record("hold"))] as $waits
     | [range(0; length) | select(. as $i | $c[$i] | record("answer") or ($waits[0] != null and $i > $waits[0] and engineer_input))] as $answers
@@ -177,8 +213,17 @@ if [[ "${3-}" == --rerun ]]; then
     | ($waits | last) as $wait
     | ($wait != null and $wait > ([$answers[-1], $reruns[-1]] | map(. // -1) | max)) as $waiting
     | {wait: (if $waiting then $c[$wait].url else null end), decision: (if $waiting then $c[$wait].body | decision_line else null end),
-        rerun_at: (if ($reruns | length) > 0 then $c[$reruns[-1]].createdAt else null end)}' <<<"${comments}" 2>"${err}")" ||
+        answered_at: (if ($answers | length) > 0 then $c[$answers[-1]].createdAt else null end),
+        rerun_at: (if ($reruns | length) > 0 then $c[$reruns[-1]].createdAt else null end)}' <<<"$1" 2>"${err}" ||
     fail "the comments of Issue #${n} are unreadable: $(head -n1 "${err}")"
+}
+
+if [[ "${3-}" == --rerun ]]; then
+  decision="${4-}"
+  [[ $# -eq 3 || "${decision}" =~ [^[:space:]] ]] || usage "The decision is empty"
+  bot="$(bot_def)" || usage "Invalid git config skills.bot"
+  comments="$(issue_comments)" || exit 1
+  open="$(wait_state "${comments}")" || exit 1
   url="$(jq -r '.wait // empty' <<<"${open}")"
   if [[ -z "${url}" ]]; then
     echo "oe question: Issue #${n} does not wait on the person, so no re-run request was written" >&2
@@ -221,6 +266,86 @@ ${decision}
   post "${record}
 ---
 ${closing}" rerun
+  exit 0
+fi
+
+if [[ "${3-}" == --request ]]; then
+  change="${4-}"
+  [[ "${change}" =~ [^[:space:]] ]] || usage "The request is empty"
+  bot="$(bot_def)" || usage "Invalid git config skills.bot"
+  comments="$(issue_comments)" || exit 1
+  open="$(wait_state "${comments}")" || exit 1
+  url="$(jq -r '.wait // empty' <<<"${open}")"
+  if [[ -n "${url}" ]]; then
+    echo "oe question: Issue #${n} waits on the person at ${url}, so no request was written; answer it instead" >&2
+    exit 5
+  fi
+  # The marker is live as oe ready reads it, with oe-marker.jq's rules and the result the agent's role gives.
+  now="${OE_NOW:-$(date -u +%s)}"
+  [[ "${now}" =~ ^[0-9]+$ ]] || usage "OE_NOW must be epoch seconds"
+  marker_rules="def now_s: ${now}; def marker_ttl: ${marker_ttl}; def marker_grace: ${marker_grace};"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")" ||
+    fail "cannot read oe-marker.jq"
+  body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" ||
+    fail "reading the body of Issue #${n} failed: $(head -n1 "${err}")"
+  working="$(jq -nc --arg body "${body}" "${marker_rules}"$'\n''$body | working_marker' 2>"${err}")" ||
+    fail "the working marker of Issue #${n} is unreadable: $(head -n1 "${err}")"
+  pushed=null
+  statuses='[]'
+  case "$(jq -r '.role // empty' <<<"${working}")" in
+  owner)
+    # The Owner's result is a push of the PR's head after its start, as oe ready reads it from repository activity.
+    # A push that activity does not list counts as none, so the marker stays live and the request is refused, which is the safe side.
+    found="$(open_pr_head "${repo}" "${branch_prefix}${n}" 2>"${err}")" || fail "$(head -n1 "${err}")"
+    if [[ -n "${found}" ]]; then
+      pushed="$(gh api "repos/${repo}/activity?ref=refs/heads/${branch_prefix}${n}&per_page=100" \
+        --jq '[.[] | select(.after == "'"${found#*$'\t'}"'")] | first | .timestamp // empty | sub("\\.[0-9]+"; "") | fromdateiso8601' 2>"${err}")" ||
+        fail "activity read for ${branch_prefix}${n} failed: $(head -n1 "${err}")"
+      pushed="${pushed:-null}"
+    fi
+    ;;
+  verifier)
+    # The Verifier's result is a verdict on its SHA, as oe ready reads it from the statuses.
+    statuses="$(gh api "repos/${repo}/commits/$(jq -r .sha <<<"${working}")/statuses?per_page=100" --paginate \
+      --jq '.[] | select(.context == "'"${verify_context}"'" and .state != "pending") | {at: .created_at, state}' 2>"${err}" | jq -cs . 2>>"${err}")" ||
+      fail "status read for the marker's SHA failed: $(head -n1 "${err}")"
+    ;;
+  *) ;;
+  esac
+  live="$(jq -nr --arg body "${body}" --argjson comments "${comments}" --argjson open "${open}" --argjson pushed "${pushed}" --argjson statuses "${statuses}" \
+    "${bot}"$'\n'"${marker_rules}"$'\n''
+    ($body | working_marker) as $marker
+    | if $marker == null then empty else
+        ($marker.at | epoch) as $started
+        | (if $open.rerun_at == null then null else $open.rerun_at | epoch end) as $rerun_at
+        | (if $open.answered_at == null then null else $open.answered_at | epoch end) as $answered_at
+        | (if $marker.role == "owner" then
+             ($pushed != null and $pushed > $started)
+             or any($comments[]; record("question") and (.createdAt | epoch) > $started)
+           else any($statuses[]; $rerun_at == null or (.at | epoch) > $rerun_at) end) as $result
+        | working_state($marker; $result; $answered_at; $rerun_at)
+        | select(.state == "live") | "\(.role) started at \(.at)"
+      end' 2>"${err}")" || fail "the working marker of Issue #${n} is unreadable: $(head -n1 "${err}")"
+  if [[ -n "${live}" ]]; then
+    echo "oe question: an agent works on Issue #${n} (${live}), so no request was written; ask again once it ends" >&2
+    exit 6
+  fi
+  if [[ "${lang}" == ja ]]; then
+    heading="### orchestrate-epicのセッションが記録した変更の依頼"
+    closing="この依頼はセッションの会話で人が出したものです。次のエージェントが読んで、PRを直します。"
+  else
+    heading="### Request, recorded by the orchestrate-epic session"
+    closing="The person asked for this in the session's conversation. The next agent reads it and repairs the PR."
+  fi
+  # The request goes into the body before the record, so the Verifier sees it whenever the next Owner starts.
+  # A rerun after the record write failed finds its entry already there and appends nothing.
+  jq -nc --arg request "${change}" '{request: $request}' | add_to_decisions || exit 1
+  post "$(record_marker request)
+${heading}
+
+${change}
+
+---
+${closing}" request
   exit 0
 fi
 
