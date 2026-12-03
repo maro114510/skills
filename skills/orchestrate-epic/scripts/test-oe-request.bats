@@ -149,6 +149,19 @@ ${note}
   [ "$(body_of_5 | grep -c '^- Request: Rename the flag to --force$')" -eq 1 ]
 }
 
+@test "an identical entry outside the decisions section does not stop the request from being appended to it" {
+  issue "${criteria_body}
+
+\`\`\`
+- Request: Add CSV export
+\`\`\`" '[]'
+
+  run bash "${oe}" question o/r 5 --request "Add CSV export"
+
+  [ "${status}" -eq 0 ]
+  [ "$(body_of_5 | sed -n '/^## Decisions$/,$p' | grep -c '^- Request: Add CSV export$')" -eq 1 ]
+}
+
 @test "when writing the record fails after the decision, a rerun records the request without a second decision" {
   issue "${criteria_body}" '[]'
 
@@ -268,6 +281,41 @@ $(marker owner 07:20 '' 07:59)" '[]'
   run --separate-stderr bash "${oe}" question o/r 5 --request "Rename the flag"
 
   [ "${status}" -eq 6 ]
+}
+
+@test "an Owner's marker takes the head's commit time as its push when repository activity lists none, as oe ready does" {
+  jq -n --arg body "${criteria_body}
+
+$(marker owner 07:30)" '{issues: [{number: 5, branch: true, body: $body,
+    pull_requests: [{number: 50, opened: "07:10", committed: "07:45", no_activity: true, checks: {test: "success"}}]}]}' >"${OE_GITHUB}"
+  [ "$(action_of_5)" = start-verifier ]
+
+  run bash "${oe}" question o/r 5 --request "Rename the flag"
+
+  [ "${status}" -eq 0 ]
+}
+
+@test "an Owner's marker whose head was committed before its start and has no activity entry stays live" {
+  jq -n --arg body "${criteria_body}
+
+$(marker owner 07:30)" '{issues: [{number: 5, branch: true, body: $body,
+    pull_requests: [{number: 50, opened: "07:10", committed: "07:20", no_activity: true, checks: {test: "success"}}]}]}' >"${OE_GITHUB}"
+
+  run --separate-stderr bash "${oe}" question o/r 5 --request "Rename the flag"
+
+  [ "${status}" -eq 6 ]
+  [ "$(comment_count)" -eq 0 ]
+}
+
+@test "the refusal for a live marker says the marker is live, not that an agent works" {
+  issue "${criteria_body}
+
+$(marker owner 07:50)" '[]'
+
+  run --separate-stderr bash "${oe}" question o/r 5 --request "Rename the flag"
+
+  [ "${status}" -eq 6 ]
+  [ "${stderr}" != "${stderr#*working marker of Issue #5 is live}" ]
 }
 
 @test "a marker with no end time that is older than 6 hours accepts a request" {

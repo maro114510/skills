@@ -92,8 +92,8 @@ When the person asks in this conversation for a change to an Issue's work, such 
 |---|---|
 | 0 | The request is recorded, and the next `oe ready` reads it as an answer for its repair signals |
 | 5 | The Issue waits on the person, so tell them to answer its hold or question instead, and show it again |
-| 6 | An agent works on the Issue, and it never reads the request, so tell the person to ask again once the agent ends |
-| Other | Nothing was written: show the error, and go on |
+| 6 | The Issue's working marker is live, and the agent never reads the request, so tell the person to ask again once the marker is no longer live, which is when the agent ends or has pushed |
+| Other | Show the error and go on. A failed comment write can leave the request in the Issue body without its record, so tell the person to ask for it again, which writes the record without a second entry |
 
 A person who wants an Issue started over deletes its branch on GitHub and answers its hold here, and a person who repairs it by hand does that on GitHub. Never start a general agent to repair an Issue, because it leaves no working marker.
 

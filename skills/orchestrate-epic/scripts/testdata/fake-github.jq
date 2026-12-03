@@ -16,6 +16,7 @@
 # | comments | Issue number | The comments on that Issue, oldest first |
 # | issue_rest | Issue number | The REST read of one Issue, with its number and body |
 # | pull_rest | Pull request number | The REST read of one pull request, with its number, body, and head SHA |
+# | commit | Commit SHA | The REST read of that commit, with its commit time |
 # | checks | Commit SHA and cursor, as SHA:CURSOR | The page of checks on that commit after the cursor |
 # | commits | Pull request number and cursor, as N:CURSOR | The page of 50 commits of that pull request before the cursor |
 # | compare | Two commits, as BASE...HEAD | Whether HEAD contains BASE: ahead when it does, and diverged when it does not |
@@ -72,6 +73,7 @@
 # | from_fork | Whether its branch lives in a fork | false |
 # | conflicting | Whether it conflicts with its base | false |
 # | pushed | When its head was pushed | Same as opened |
+# | no_activity | Whether repository activity lists no push of its head, so a reader falls back to its commit time | false |
 # | pushed_during_read | Whether a new head arrived after the pull request list was read | false |
 # | committed | The commit time of its head | Same as opened |
 # | commits | Earlier commits of the pull request, oldest first, each with sha, committed, and optionally checks and verdicts | None |
@@ -242,7 +244,7 @@ def statuses($sha):
 def pushes($branch):
   if $branch == "main" then [{after: default_sha, timestamp: (.default_branch.pushed // "07:00" | time)}]
   else [.issues[] | select("feat/issue-\(.number)" == $branch) | .pull_requests[]?
-      | select((.state // "open") == "open") | {after: pr_sha, timestamp: (.pushed // .opened | time)}]
+      | select((.state // "open") == "open" and .no_activity != true) | {after: pr_sha, timestamp: (.pushed // .opened | time)}]
   end;
 
 def branch_head($branch):
@@ -255,6 +257,11 @@ def issue_comments($n):
     | {author_association: .by, body, created_at: (.at | time),
       html_url: "https://github.com/o/r/issues/\($n)#issuecomment-\($i + 1)",
       user: {login: ((.login // "") + (if .type == "Bot" then "[bot]" else "" end)), type: (.type // "User")}}];
+
+# The REST read of the commit $sha of an open pull request, with its commit time.
+def commit_rest($sha):
+  [.issues[].pull_requests[]? | select(pr_sha == $sha)] | first // error("unknown commit \($sha)")
+  | {commit: {committer: {date: (.committed // .opened | time)}}};
 
 def issue_rest($n):
   [.issues[] | select(.number == $n)] | first // error("Issue #\($n) not found")
@@ -295,6 +302,7 @@ $state
     else error("HTTP 403: You must authenticate with an installation access token") end
   elif $call == "ref" then branch_head($arg)
   elif $call == "comments" then issue_comments($arg | tonumber)
+  elif $call == "commit" then commit_rest($arg)
   elif $call == "issue_rest" then issue_rest($arg | tonumber)
   elif $call == "pull_rest" then pull_rest($arg | tonumber)
   elif $call == "commits" then ($arg | split(":")) as [$n, $before] | commits_response($n | tonumber; $before | tonumber)

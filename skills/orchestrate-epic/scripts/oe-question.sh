@@ -155,7 +155,8 @@ issue_comments() {
 }
 
 # Appends the decision entry the JSON object on stdin gives, with decision, answer, and url, or with request alone, to the decisions section of the Issue body.
-# An entry already in the section is not appended again, so a rerun after the record write failed changes nothing.
+# An entry already in that section, as whole lines, is not appended again, so a rerun after the record write failed changes nothing.
+# The same text elsewhere in the body, as in an example, is no entry.
 add_to_decisions() {
   local entry body updated section note label request
   entry="$(cat)"
@@ -181,7 +182,8 @@ add_to_decisions() {
     fail "reading the body of Issue #${n} failed: $(head -n1 "${err}")"
   updated="$(jq -r --arg body "${body}" --arg heading "${section}" --arg note "${note}" --arg label "${label}" \
     "${rules}"$'\n''(if has("request") then request_entry($label; .request) else decision_entry(.decision; .answer; .url) end) as $entry
-    | if ($body | gsub("\r"; "") + "\n" | contains($entry + "\n")) then empty else $body | add_decision($heading; $note; $entry) end' \
+    | if ("\n" + ($body | section_text($heading) | gsub("\r"; "")) + "\n" | contains("\n" + $entry + "\n")) then empty
+      else $body | add_decision($heading; $note; $entry) end' \
     <<<"${entry}" 2>"${err}")" || fail "composing the decision for Issue #${n} failed: $(head -n1 "${err}")"
   if [[ -n "${updated}" ]]; then
     gh api -X PATCH "repos/${repo}/issues/${n}" -f body="${updated}" >/dev/null 2>"${err}" ||
@@ -294,13 +296,17 @@ if [[ "${3-}" == --request ]]; then
   case "$(jq -r '.role // empty' <<<"${working}")" in
   owner)
     # The Owner's result is a push of the PR's head after its start, as oe ready reads it from repository activity.
-    # A push that activity does not list counts as none, so the marker stays live and the request is refused, which is the safe side.
+    # A push that activity does not list is taken at the head's commit time, as oe ready takes it, so both read the same result.
     found="$(open_pr_head "${repo}" "${branch_prefix}${n}" 2>"${err}")" || fail "$(head -n1 "${err}")"
     if [[ -n "${found}" ]]; then
       pushed="$(gh api "repos/${repo}/activity?ref=refs/heads/${branch_prefix}${n}&per_page=100" \
         --jq '[.[] | select(.after == "'"${found#*$'\t'}"'")] | first | .timestamp // empty | sub("\\.[0-9]+"; "") | fromdateiso8601' 2>"${err}")" ||
         fail "activity read for ${branch_prefix}${n} failed: $(head -n1 "${err}")"
-      pushed="${pushed:-null}"
+      if [[ -z "${pushed}" ]]; then
+        pushed="$(gh api "repos/${repo}/commits/${found#*$'\t'}" \
+          --jq '.commit.committer.date | sub("\\.[0-9]+"; "") | fromdateiso8601' 2>"${err}")" ||
+          fail "commit read for ${found#*$'\t'} failed: $(head -n1 "${err}")"
+      fi
     fi
     ;;
   verifier)
@@ -326,7 +332,7 @@ if [[ "${3-}" == --request ]]; then
         | select(.state == "live") | "\(.role) started at \(.at)"
       end' 2>"${err}")" || fail "the working marker of Issue #${n} is unreadable: $(head -n1 "${err}")"
   if [[ -n "${live}" ]]; then
-    echo "oe question: an agent works on Issue #${n} (${live}), so no request was written; ask again once it ends" >&2
+    echo "oe question: the working marker of Issue #${n} is live (${live}), so no request was written; ask again once it is no longer live" >&2
     exit 6
   fi
   if [[ "${lang}" == ja ]]; then

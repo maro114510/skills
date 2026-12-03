@@ -99,6 +99,17 @@ def request_entry($label; $change):
   ($change | gsub("\r"; "") | sub("^\\s+"; "") | sub("\\s+$"; "") | split("\n")) as $lines
   | (["- " + $label + ": " + $lines[0]] + ($lines[1:] | map(if . == "" then "" else "  " + . end))) | join("\n");
 
+# The lines under the heading `## $heading` of the Issue body, a string, up to the next heading of level 1 or 2, or an empty string when it has no such section.
+def section_text($heading):
+  (if test("\r\n") then "\r\n" else "\n" end) as $nl
+  | split($nl) as $lines
+  | ([$lines | to_entries[] | select(.value | sub("[ \t]+$"; "") == "## " + $heading) | .key] | first) as $h
+  | if $h == null then ""
+    else
+      ([range($h + 1; $lines | length) | select($lines[.] | test("^#{1,2} "))] | first // ($lines | length)) as $end
+      | $lines[$h + 1:$end] | join("\n")
+    end;
+
 # The Issue body, a string, with $entry appended at the end of its section headed `## $heading`.
 # A body without that section gets it at its end, with $note under the heading.
 # Every other line stays as it was, and the body's own line ending joins the new lines.
