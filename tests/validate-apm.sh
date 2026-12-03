@@ -152,7 +152,7 @@ check_opencode() {
   done
 
   if grep -q "${OPENCODE_REJECT_MARKER}" "${log_file}" ||
-    tr '\n' ' ' <"${log_file}" | tr -s ' ' | grep -q "${OPENCODE_REJECT_MARKER}"; then
+    grep -q "${OPENCODE_REJECT_MARKER}" < <(tr '\n' ' ' <"${log_file}" | tr -s ' '); then
     fail "[opencode] APM reported an incompatible-frontmatter warning:"
     grep '\[!\]' "${log_file}" | sed 's/^/  /' >&2
   fi

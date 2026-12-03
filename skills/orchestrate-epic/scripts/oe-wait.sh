@@ -144,10 +144,11 @@ actions() {
 # A hold line is always actionable, because oe hold starts no agent and the cap counts agents.
 # The agents running are the wait-agent lines, whose working marker is live.
 startable() {
-  local agents
-  agents="$(cut -f2 <<<"${current}" | grep -cx wait-agent)"
-  cut -f2 <<<"${current}" | grep -qx hold ||
-    { ((agents < max_agents)) && cut -f2 <<<"${current}" | grep -qxE 'start-owner|start-verifier'; }
+  local actions agents
+  actions="$(cut -f2 <<<"${current}")"
+  agents="$(grep -cx wait-agent <<<"${actions}")"
+  grep -qx hold <<<"${actions}" ||
+    { ((agents < max_agents)) && grep -qxE 'start-owner|start-verifier' <<<"${actions}"; }
 }
 
 current=""
