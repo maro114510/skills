@@ -1885,15 +1885,15 @@ JSON
   [ "$(action_of 5)" = start-verifier ]
 }
 
-@test "--running is accepted and changes nothing, so a caller written for it still runs" {
+@test "--running, which no caller passes any more, is refused as an unknown argument" {
   github <<'JSON'
 {"issues": [{"number": 5}, {"number": 6}]}
 JSON
 
-  run bash "${oe}" ready o/r 1 --running 6
+  run --separate-stderr bash "${oe}" ready o/r 1 --running 6
 
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 6)" = start-owner ]
+  [ "${status}" -eq 2 ]
+  [ -z "${output}" ]
 }
 
 @test "--facts, whose only reader is gone, is refused as an unknown argument" {

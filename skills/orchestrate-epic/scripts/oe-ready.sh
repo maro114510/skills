@@ -7,9 +7,8 @@
 #
 # Usage
 #
-#   oe ready <owner/repo> <epic-number> [--running <issue-number>]...
+#   oe ready <owner/repo> <epic-number>
 #
-# - --running is accepted and ignored, so a caller written for it still runs: the working marker in each Issue body shows a running agent.
 # - OE_NOW sets the current time in epoch seconds.
 # - OE_READ_TIMEOUT sets the seconds one GitHub read may take, read_timeout by default.
 #   A read that has not returned by then fails as any failed read does, so a run fails within that time of starting the read that hangs.
@@ -72,7 +71,7 @@ source "${dir}/oe-config.sh"
 
 usage() {
   echo "$1" >&2
-  echo "Usage: oe ready <owner/repo> <epic-number> [--running <issue-number>]..." >&2
+  echo "Usage: oe ready <owner/repo> <epic-number>" >&2
   exit 2
 }
 
@@ -87,10 +86,7 @@ fail() {
 repo="$1"
 epic="$2"
 shift 2
-while [[ $# -gt 0 ]]; do
-  [[ "$1" == --running && "${2:-}" =~ ^[1-9][0-9]*$ ]] || usage "Expected --running <issue-number>, got: $*"
-  shift 2
-done
+[[ $# -eq 0 ]] || usage "Unknown argument: $1"
 
 now="${OE_NOW:-$(date -u +%s)}"
 [[ "${now}" =~ ^[0-9]+$ ]] || usage "OE_NOW must be epoch seconds"

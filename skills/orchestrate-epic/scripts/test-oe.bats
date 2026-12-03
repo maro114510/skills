@@ -15,6 +15,6 @@ setup() {
     run --separate-stderr bash "${oe}" "${sub}"
 
     [ "${status}" -eq 2 ]
-    [ "${stderr_lines[0]}" = "Usage: oe ready <owner/repo> <epic-number> [--running <issue-number>]..." ]
+    [ "${stderr_lines[0]}" = "Usage: oe ready <owner/repo> <epic-number>" ]
   done
 }
