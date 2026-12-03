@@ -6,16 +6,13 @@
 #
 # Usage
 #
-#   oe wait <owner/repo> <epic-number> [--running <issue-number>]... [--max-agents <n>] [--timeout <seconds>] [--idle-since <epoch>]
+#   oe wait <owner/repo> <epic-number> [--max-agents <n>] [--timeout <seconds>]
 #
-# - --running is accepted and ignored, so a caller written for it still runs: the agents running are oe ready's wait-agent lines,
-#   so an agent that pushes, asks, or gives a verdict during a wait changes its Issue's line and returns that wait.
 # - --max-agents is how many agents the session can run at once, 3 by default as in the skill.
 #   The session passes its running count after a start failed, so the failed Issue does not end the wait at once.
 # - --timeout bounds this call, wait_timeout seconds by default.
 #   No pause runs past the deadline, and the deadline is checked after each poll, so the call can run up to one poll past it.
 #   A poll whose reads never return ends within twice OE_READ_TIMEOUT, oe ready's read and the rate_limit read, which is one poll interval by default.
-# - --idle-since is accepted and ignored, so a caller written for the idle limit still runs; the wait never ends the session for idling.
 # - OE_NOW sets the current time in epoch seconds, as in oe ready.
 # - OE_WAIT_INTERVAL sets the seconds between two polls, wait_interval by default.
 # - OE_READ_TIMEOUT sets the seconds one GitHub read may take, as in oe ready.
@@ -54,7 +51,7 @@ source "${dir}/oe-config.sh"
 
 usage() {
   echo "$1" >&2
-  echo "Usage: oe wait <owner/repo> <epic-number> [--running <issue-number>]... [--max-agents <n>] [--timeout <seconds>] [--idle-since <epoch>]" >&2
+  echo "Usage: oe wait <owner/repo> <epic-number> [--max-agents <n>] [--timeout <seconds>]" >&2
   exit 2
 }
 
@@ -68,9 +65,6 @@ max_agents=3
 timeout="${wait_timeout}"
 while [[ $# -gt 0 ]]; do
   case "$1" in
-  --running)
-    [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || usage "Expected --running <issue-number>"
-    ;;
   --timeout)
     [[ "${2:-}" =~ ^[0-9]+$ ]] || usage "Expected --timeout <seconds>"
     timeout="$2"
@@ -78,9 +72,6 @@ while [[ $# -gt 0 ]]; do
   --max-agents)
     [[ "${2:-}" =~ ^(0|[1-9][0-9]*)$ ]] || usage "Expected --max-agents <n>"
     max_agents="$2"
-    ;;
-  --idle-since)
-    [[ "${2:-}" =~ ^[0-9]+$ ]] || usage "Expected --idle-since <epoch>"
     ;;
   *) usage "Unknown argument: $1" ;;
   esac

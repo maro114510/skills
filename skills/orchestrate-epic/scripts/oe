@@ -28,9 +28,9 @@ ready | wait | start | hold | question | brief | verdict | worktree)
   ;;
 *)
   cat >&2 <<'EOF'
-Usage: oe ready <owner/repo> <epic-number> [--running <issue-number>]...
-       oe wait <owner/repo> <epic-number> [--running <issue-number>]... [--max-agents <n>] [--timeout <seconds>] [--idle-since <epoch>]
-       oe start owner <owner/repo> <issue-number> [--claim] [<reason>]
+Usage: oe ready <owner/repo> <epic-number>
+       oe wait <owner/repo> <epic-number> [--max-agents <n>] [--timeout <seconds>]
+       oe start owner <owner/repo> <issue-number> [<reason>]
        oe start verifier <owner/repo> <issue-number>
        oe hold <owner/repo> <issue-number> <reason>
        oe question <owner/repo> <issue-number> < question
