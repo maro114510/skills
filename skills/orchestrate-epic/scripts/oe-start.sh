@@ -6,12 +6,11 @@
 #
 # Usage
 #
-#   oe start owner <owner/repo> <issue-number> [--claim] [<reason>]
+#   oe start owner <owner/repo> <issue-number> [<reason>]
 #   oe start verifier <owner/repo> <issue-number>
 #
 # - Run it from the shared checkout, as oe worktree requires.
 # - oe ready prints this command, filled in, as the fourth field of each line that starts an agent.
-# - --claim is accepted and ignored, so a caller written for it still runs: oe worktree creates a missing Issue branch.
 #
 # | Role | Steps, in order | Agent type |
 # |---|---|---|
@@ -50,7 +49,7 @@ source "${dir}/oe-bot.sh"
 
 usage() {
   echo "$1" >&2
-  echo "Usage: oe start owner <owner/repo> <issue-number> [--claim] [<reason>]" >&2
+  echo "Usage: oe start owner <owner/repo> <issue-number> [<reason>]" >&2
   echo "       oe start verifier <owner/repo> <issue-number>" >&2
   exit 2
 }
@@ -70,7 +69,6 @@ shift 3
 reason=""
 case "${role}" in
 owner)
-  [[ "${1:-}" != "--claim" ]] || shift
   [[ $# -le 1 ]] || usage "Expected at most one <reason>"
   reason="${1:-}"
   ;;

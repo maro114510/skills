@@ -155,7 +155,7 @@ JSON
 {"issues": [{"number": 6}]}
 JSON
 
-  run --separate-stderr bash "${oe}" start owner o/r 6 --claim "no PR yet"
+  run --separate-stderr bash "${oe}" start owner o/r 6 "no PR yet"
 
   [ "${status}" -eq 0 ]
   [ "$(git -C "${tmp}/shared-oe/issue-6" branch --show-current)" = feat/issue-6 ]
@@ -205,6 +205,10 @@ JSON
 
 @test "invalid arguments start nothing" {
   run --separate-stderr bash "${oe}" start owner o/r five
+
+  [ "${status}" -eq 2 ]
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 --claim "no PR yet"
 
   [ "${status}" -eq 2 ]
 
