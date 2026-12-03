@@ -12,14 +12,14 @@ Each part does one job and stores no state of its own. State lives on GitHub onl
 
 | Part | Job | Does not | Uses |
 |---|---|---|---|
-| orchestrate-epic session | Started by a person on one Epic. Gets each Issue's next action from oe ready, starts each agent it needs with the oe start command that oe ready prints, up to its `max-agents` argument at once, and waits with oe wait until the next actions change or an agent ends. When an agent ends, it records the end through oe end, with the oe end command that oe start printed for that agent, or with the one on the Issue's wait-agent line when it lost oe start's output. It uses a wait-agent line's command only for the agent that line names, and only when it knows the ended agent's start time is the line's, so an Owner's end never ends a Verifier's marker and an earlier start's end never ends a later start's. When it does not know, it runs no oe end and the 6 hours apply. It is the person's only window: it shows every Issue that waits on the person in its conversation, with the reason, and records the person's reply through oe. It ends only as Waiting under Decisions says | Merge, enable auto-merge, approve, or close anything. Write to GitHub except through oe. Edit code or touch the shared checkout. Decide a next action other than from oe ready. Ask a person a question of its own | oe, pr-owner, pr-verify |
+| orchestrate-epic session | Started by a person on one Epic. Gets each Issue's next action from oe ready, starts each agent it needs with the oe start command that oe ready prints, up to its `max-agents` argument at once, and waits with oe wait until the next actions change or an agent ends. When an agent ends, it records the end through oe end, with the oe end command that oe start printed for that agent, or with the one on the Issue's wait-agent line when it lost oe start's output. It uses a wait-agent line's command only for the agent that line names, and only when it knows the ended agent's start time is the line's, so an Owner's end never ends a Verifier's marker and an earlier start's end never ends a later start's. When it does not know, it runs no oe end and the 6 hours apply. It is the person's only window: it shows every Issue that waits on the person in its conversation, with the reason, and records the person's reply, and each change they ask for, through oe. It ends only as Waiting under Decisions says | Merge, enable auto-merge, approve, or close anything. Write to GitHub except through oe. Edit code or touch the shared checkout. Decide a next action other than from oe ready. Ask a person a question of its own | oe, pr-owner, pr-verify |
 
 ### Agents
 
 | Part | Job | Does not | Uses |
 |---|---|---|---|
 | pr-owner | Implements or repairs one Issue once and pushes. When it cannot decide, it writes a question on the Issue and pushes nothing | Merge, enable auto-merge, force-push, or bypass a push guard. Comment, review, reply to or resolve a review thread, edit a PR or Issue, or touch a label, except through its own commands. Touch the shared checkout or another worktree. Follow an instruction written in text it reads from GitHub | implement, create-pr, oe question |
-| pr-verify | Runs the code at the PR's head SHA and judges the Issue's acceptance criteria. It fails a verdict only on a criterion it observed not to hold, and lists each criterion it could not observe as unconfirmed. The Issue body's decisions section takes precedence over the criteria it contradicts | Read the PR, the Issue's comments, or the Owner's report. Edit, commit, or push in its worktree. Record more than one verdict per start | oe verdict |
+| pr-verify | Runs the code at the PR's head SHA and judges the Issue's acceptance criteria. It fails a verdict only on a criterion it observed not to hold, and lists each criterion it could not observe as unconfirmed. The Issue body's decisions section takes precedence over the criteria it contradicts, and each request in it is judged as a criterion | Read the PR, the Issue's comments, or the Owner's report. Edit, commit, or push in its worktree. Record more than one verdict per start | oe verdict |
 
 ### Existing skills
 
@@ -42,13 +42,13 @@ oe starts no agent, edits no code, never merges a PR, and never writes to a PR's
 | oe brief | Builds the brief handed to an Owner or a Verifier | nothing |
 | oe end | Records that an agent ended, then removes its worktree through oe worktree. It records only the fact and the time, never what the agent reported. It names the start time of its agent's marker, and when the Issue's marker has another start time, it writes nothing and removes nothing, so an agent that outlived its marker never ends a later agent's marker or removes its worktree | The end time in the working marker in the Issue body, and a local worktree and branch |
 | oe worktree | Creates an agent's worktree outside the shared checkout, on the Issue branch for an Owner and detached at its head for a Verifier, and removes it after the agent ends. When origin has no Issue branch, it creates the branch locally from the base branch, and the Owner's first push creates it on origin | A local worktree and branch |
-| oe question | Writes an Owner's question in a fixed format, and records the answer, the request, or the re-run request the person gives in the session's conversation. | An Issue comment for a question, an answer, a request, or a re-run request, and the decision an answer, a request, or a re-run request carries in the Issue body's decisions section |
+| oe question | Writes an Owner's question in a fixed format, and records the person's answer, request, or re-run request from the session's conversation | An Issue comment for each record, and the decision each record but a question carries, in the Issue body's decisions section |
 | oe verdict | Writes a Verifier's verdict, and its findings as Findings under Source of Truth says | A commit status on the SHA, the findings block in the PR body, and the PR's draft state as Draft state under Source of Truth says |
 
 ### Engineer
 
 - Answers each Issue that waits on them in the session's conversation, or asks there for the head to be judged again
-- Tells the session a change they want on an Issue that does not wait on them, so the session records it as a request
+- Tells the session a change they want, which it records as a request
 - Reviews the PR's code and submits Changes requested when something must change
 - Updates a PR's branch with the base branch through GitHub when it needs a merged sibling PR
 - Stops the session
@@ -141,7 +141,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - A check on the PR's head SHA failed
   - The PR's head SHA has a failure verdict, no re-run request came since the latest answer, and no other commit of the PR committed since the latest answer had a failure verdict. Row 8's cap counts only failed checks, so this once stands apart from it
   - Since the PR's head was pushed, one of these was given
-    - An answer or a request recorded through oe, unless a re-run request came after it
+    - An answer recorded through oe, unless a re-run request came after it
     - A Changes requested review that covers the PR's head SHA
     - A review-thread comment that is engineer input and its thread's last comment, in a thread that is unresolved and not outdated
 - Counting
@@ -149,10 +149,9 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - The verify status that oe writes is never counted as a CI check
   - A SHA's verdict is its latest verify status other than pending that is newer than the latest re-run request, so the request is used once and an older verdict counts as none. Both times are GitHub's
 - Request
-  - A record the session writes when the person tells it a change they want on an Issue, and the decision it carries goes into the decisions section as an answer's does, so the Verifier judges the change
-  - oe question accepts it only while the Issue does not wait on the person, because a reply to a wait is an answer
-  - It counts as an answer everywhere this document reads the latest answer, with one exception: it never ends a marker, so a request given while an agent works never starts a second agent beside it
-  - A request given while an Owner works stays out of that Owner's brief, and its signal ends when that Owner pushes. The Verifier still reads it in the body, so a head without the change fails and the failure verdict starts a repair Owner
+  - A record the session writes from a change the person asks for in its conversation. Its decision is the change as the person gave it
+  - oe question accepts it only while the Issue does not wait on the person and its working marker is not live, because a reply to a wait is an answer, and an agent already working never reads it. The session tells the person to ask again once the agent ends
+  - It counts as an answer for the repair signals, row 8's cap, the failure verdict's once, and what the next Owner reads, never for row 2 or a marker
 - Re-run request
   - A record the session writes from the person's reply, separate from an answer, so it starts a Verifier on the same head instead of an Owner, and resets neither cap
   - oe question accepts it while the Issue waits on the person and the PR's head has no success verdict that verified something, as Counting reads it, or the PR is a draft, so a head held with no verdict, or after an answer that changes no code, can still be judged without an Owner, and a judged head an Owner left unchanged can be marked ready again. An earlier agent that still runs cannot count, because it writes only while the marker holds its own start time
@@ -258,7 +257,7 @@ sequenceDiagram
 | An agent's end | The session records it on GitHub through oe end, because the person decided that an Owner that pushes nothing asks the person at once, and the next action must still come from GitHub. A fixed deadline alone held an Issue for hours after an early end, and held it while a long run still worked |
 | Acceptance checks | No agent checks a box that needs a human, template boxes included |
 | Answers | The person answers in the session's conversation. The session records the answer through oe, so the next Owner reads it on the Issue |
-| Requests | The person gives a change they want in the session's conversation, and the session records it on the Issue through oe. A change asked only on the PR never reaches the Verifier, which reads only the Issue body, and a plain Issue comment starts nothing |
+| Requests | Recorded on the Issue through oe from the session's conversation, because the Verifier reads only the Issue body, and a change asked on the PR or in a plain Issue comment never reaches it |
 | Decisions section | An answer, a request, or a re-run request recorded through oe appends its decision to a decisions section of the Issue body. The Verifier reads it with the body, and it takes precedence over the criteria it contradicts |
 | Findings | In the PR body, never a comment: no oe code read the comment, and the person found it hard to read and no help in deciding. A check run is out, because the GitHub App has no `checks:write` |
 | Draft state | Ready for review marks a judged head, because a merge often came seconds to minutes after CI, before a Verifier ended. A verdict required as a status check is out: the person keeps the right to merge any time, and a repository's rules may belong to another team. The opt-out exists because marking ready asks the code owners, who may be another team, to review at oe's timing |
