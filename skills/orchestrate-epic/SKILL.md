@@ -86,6 +86,15 @@ A `wait-answer` line holds an open hold or an Owner's open question in its reaso
 - When the person instead asks for the PR's head to be judged again, record a re-run request, never an answer, because an answer starts an Owner and a re-run request starts a Verifier on the same head: run `bash <skill-dir>/scripts/oe question <repo> <n> --rerun`, adding the decision their reply carries, shell-quoted, as a last argument only when it carries one, and go to 2.1. Exit 3 or 4 wrote nothing because the Issue does not wait on the person or its PR's head has no failure verdict: tell the person so, and go on.
 - The person may answer with a comment on the Issue instead; the next `oe ready` reads it the same way.
 
+When the person asks in this conversation for a change to an Issue's work, such as something its PR should do or do differently, record it as a request, never as an answer or a plain Issue comment, because the Verifier reads only the Issue body and an agent reads a request only from the record: run `bash <skill-dir>/scripts/oe question <repo> <n> --request`, adding the change as the person gave it, shell-quoted, as the last argument, and go to 2.1. Record only the person's own words. Act on the exit code:
+
+| Exit | Action |
+|---|---|
+| 0 | The request is recorded, and the next `oe ready` reads it as an answer for its repair signals |
+| 5 | The Issue waits on the person, so tell them to answer its hold or question instead, and show it again |
+| 6 | An agent works on the Issue, and it never reads the request, so tell the person to ask again once the agent ends |
+| Other | Nothing was written: show the error, and go on |
+
 A person who wants an Issue started over deletes its branch on GitHub and answers its hold here, and a person who repairs it by hand does that on GitHub. Never start a general agent to repair an Issue, because it leaves no working marker.
 
 For each line to start, run its start command exactly as printed, an `oe start` call that runs every step the start needs.
