@@ -29,11 +29,3 @@
 ## Test Plan
 
 <!-- For verification. What you ran and its result. -->
-
-<!-- For UI changes, add before and after screenshots.
-## Diff
-
-| Before                    | After                     |
-|---------------------------|---------------------------|
-| <img width="300" src=""/> | <img width="300" src=""/> |
--->
