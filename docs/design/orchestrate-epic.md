@@ -12,7 +12,7 @@ Each part does one job and stores no state of its own. State lives on GitHub onl
 
 | Part | Job | Does not | Uses |
 |---|---|---|---|
-| orchestrate-epic session | Started by a person on one Epic. Gets each Issue's next action from oe ready, starts each agent it needs with the oe start command that oe ready prints, up to its `max-agents` argument at once, and waits with oe wait until the next actions change or an agent ends. When an agent ends, it records the end through oe end, with the oe end command that oe start printed for that agent, or with the one on the Issue's wait-agent line when it lost oe start's output. It uses a wait-agent line's command only for the agent that line names, and only when it knows the ended agent's start time is the line's, so an Owner's end never ends a Verifier's marker and an earlier start's end never ends a later start's. When it does not know, it runs no oe end and the 6 hours apply. It is the person's only window: it shows every Issue that waits on the person in its conversation, with the reason, and records the person's reply through oe. It ends only as Waiting under Decisions says | Merge, enable auto-merge, approve, or close anything. Write to GitHub except through oe. Edit code or touch the shared checkout. Decide a next action other than from oe ready. Ask a person a question of its own | oe, pr-owner, pr-verify |
+| orchestrate-epic session | Started by a person on one Epic. Gets each Issue's next action from oe ready, starts each agent it needs with the oe start command that oe ready prints, up to its `max-agents` argument at once, and waits with oe wait until the next actions change or an agent ends. When an agent ends, it records the end through oe end, with the oe end command that oe start printed for that agent, or with the one on the Issue's wait-agent line when it lost oe start's output. It uses a wait-agent line's command only for the agent that line names, and only when it knows the ended agent's start time is the line's, so an Owner's end never ends a Verifier's marker and an earlier start's end never ends a later start's. When it does not know, it runs no oe end and the hour applies. It is the person's only window: it shows every Issue that waits on the person in its conversation, with the reason, and records the person's reply through oe. It ends only as Waiting under Decisions says | Merge, enable auto-merge, approve, or close anything. Write to GitHub except through oe. Edit code or touch the shared checkout. Decide a next action other than from oe ready. Ask a person a question of its own | oe, pr-owner, pr-verify |
 
 ### Agents
 
@@ -130,8 +130,8 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - A push, a question, or a verdict gives a marker its result only when the start the marker records wrote it. An agent writes one only while the Issue's marker still holds its own start time, read just before it writes, and otherwise ends without writing, so a late write from an expired or replaced start never counts for a newer one
   - A marker that gives its result never holds the Issue, whether or not it has an end time
   - A marker with an end time and no result stays live for 2 minutes after the end, one poll interval, so a push or a verdict that GitHub shows late is not held, and ended with no result after that
-  - A marker with no end time is live until it gives its result or 6 hours pass since its start time, and expired with no result after that. The 6 hours cover only a session that died with its agents, and a session that lost oe start's output and cannot tell which start an ended agent's was, so it is far longer than a run
-  - When oe end cannot write, the marker keeps no end time, so a failed write never holds an Issue and only the 6 hours apply
+  - A marker with no end time is live until it gives its result or 1 hour passes since its start time, and expired with no result after that. The hour covers a session that died with its agents, a session that lost oe start's output and cannot tell which start an ended agent's was, and an agent that hangs without ending, so each reaches the person within an hour. It is longer than most runs, not all, as Accepted Risks says
+  - When oe end cannot write, the marker keeps no end time, so a failed write never holds an Issue and only the hour applies
   - oe end writes an end time only into the marker its own agent's start wrote, matched by the start time, and leaves any other marker as it is. An Owner that pushed can still be running when a Verifier's start replaces its marker, and the Owner's end must not end the Verifier's
   - An answer or a re-run request newer than a marker ends it, so it starts the next agent instead of holding the Issue again
 - Repair signals
@@ -211,7 +211,7 @@ sequenceDiagram
 | Case | What happens |
 |---|---|
 | An Owner ends with no push and no question | The session runs oe end. 2 minutes later oe ready holds the Issue, and the session asks the person |
-| The session dies with its agents | No end is recorded. A session started later waits on each live marker until 6 hours pass since its start, then holds the Issue |
+| The session dies with its agents | No end is recorded. A session started later waits on each live marker until 1 hour passes since its start, then holds the Issue |
 | Sibling merged | Nothing starts. When the engineer wants B's head to contain A, they update B's branch with GitHub's button, and CI and a Verifier run on the new head |
 
 ## Accepted Risks
@@ -225,9 +225,9 @@ sequenceDiagram
 - oe does not scan for secrets
 - A comment the AI forgot to mark is read as engineer input
 - Writing the working marker is not atomic, so two sessions on the same Epic can start two agents on one Issue. One host runs an Epic at a time
-- When a session dies with its agents, their markers stay live until 6 hours pass since their start: their Issues wait, and a session started in the meantime counts them as running agents
-- When a session that lost oe start's output cannot tell which start an ended agent's was, it records no end, so that Issue waits until 6 hours pass since the marker's start
-- An agent that runs longer than 6 hours has its Issue held while it still works, and an answer then starts a second agent beside it; the first one writes nothing once the second start replaces its marker. Measured Owner runs took at most 89 minutes, and one under an older oe took about 3 hours
+- When a session dies with its agents, their markers stay live until 1 hour passes since their start: their Issues wait, and a session started in the meantime counts them as running agents
+- When a session that lost oe start's output cannot tell which start an ended agent's was, it records no end, so that Issue waits until 1 hour passes since the marker's start
+- An agent that runs longer than 1 hour has its Issue held while it still works, and the person is asked about a run that may have finished on its own; an answer then starts a second agent beside it, and the first one writes nothing once the second start replaces its marker. Of 370 measured Owner and Verifier runs that gave a result, 14 took longer than an hour, and the person accepted those extra questions in exchange for reaching a hung agent within the hour instead of 6 hours
 - An agent reads the marker and then writes, so a start that replaces the marker between the two lets one late write count for the newer start
 - When the agents and the person write as one account, a person's push counts as an Owner's result, and a person's comment or review cannot be told from an agent's
 - oe ready reads only the newest PR with an Issue's branch name, so a newer PR from a fork with that name hides the Issue's own PR
@@ -257,6 +257,6 @@ sequenceDiagram
 | Draft state | Ready for review marks a judged head, because a merge often came seconds to minutes after CI, before a Verifier ended. A verdict required as a status check is out: the person keeps the right to merge any time, and a repository's rules may belong to another team. The opt-out exists because marking ready asks the code owners, who may be another team, to review at oe's timing |
 | A failure verdict | Repaired by an Owner once per answer, because the person wants the agents to fix it and to be asked only when stuck. Two failures are never compared by criterion, because comparing a model's wording is unreliable |
 | Starting agents | Through oe start, which oe ready prints for each line that starts an agent, because a session that lost the skill to a compaction rebuilt the steps from memory and passed the Epic number as the Issue |
-| Polling | One light read every 2 minutes. Every child Issue is read only on a change to it, its PR, or its checks, or at a deadline such as a head with no checks for 10 minutes, 2 minutes after a marker's end, or a marker's 6 hours |
+| Polling | One light read every 2 minutes. Every child Issue is read only on a change to it, its PR, or its checks, or at a deadline such as a head with no checks for 10 minutes, 2 minutes after a marker's end, or a marker's hour |
 | Open PRs | oe ready reads only the PRs of the child Issues' branches |
 | Rate limit | oe wait waits until the reset time. Any other failed read is tried again at the next poll, and the wait goes on |

@@ -61,7 +61,7 @@ def passesKnown (known : List Known) (view : View) (sw : Switches) : IO Bool := 
 /-- The six events after which an expired Owner's late write counts for the next Owner. -/
 def lateOwnerWrite (write : String) : List String := [
   "oe ready row 8: start an Owner, start 1",
-  "6 hours pass since the marker's start",
+  "1 hour passes since the marker's start",
   "oe ready row 7: hold the Issue",
   "the person answers that the code must change",
   "oe ready row 8: start an Owner, start 2",

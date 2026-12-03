@@ -62,7 +62,7 @@ structure Marker where
   endedBy : Option Nat
   /-- DD: "stays live for 2 minutes after the end" has passed. -/
   graceOver : Bool
-  /-- DD: "6 hours pass since its start time" has passed. -/
+  /-- DD: "1 hour passes since its start time" has passed. -/
   expired : Bool
   deriving BEq, Hashable, Repr
 
@@ -212,7 +212,7 @@ def markerState (cfg : Config) (s : St) (m : Marker) : MarkerState :=
     -- DD: "A marker with an end time and no result stays live for 2 minutes after the end, ... and ended
     -- with no result after that"
     | some _ => if m.graceOver then .endedNoResult else .live
-    -- DD: "A marker with no end time is live until it gives its result or 6 hours pass since its start
+    -- DD: "A marker with no end time is live until it gives its result or 1 hour passes since its start
     -- time, and expired with no result after that"
     | none => if m.expired then .endedNoResult else .live
 
@@ -350,7 +350,7 @@ def Event.label : Event → String
   | .agentDies a => s!"start {a} dies without writing"
   | .ci sha ok => s!"CI on commit {sha} {if ok then "succeeds" else "fails"}"
   | .grace => "2 minutes pass after the marker's end"
-  | .expire => "6 hours pass since the marker's start"
+  | .expire => "1 hour passes since the marker's start"
   | .answer k => match k with
     | .change => "the person answers that the code must change"
     | .noCode => "the person answers that no code changes"
