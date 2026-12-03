@@ -59,8 +59,9 @@ The repository ID is `R_kgDOR_3Rlw`. The category ID is `DIC_kwDOR_3Rl84DKbjP` f
 gh api graphql -f query='query($q:String!){search(type:DISCUSSION,query:$q,first:10){nodes{... on Discussion{number title url}}}}' \
   -f q='repo:maro114510/skills <words>'
 # Read a Discussion: its ID, body, state, and comments
-gh api graphql -f query='query($n:Int!){repository(owner:"maro114510",name:"skills"){discussion(number:$n){id title body closed comments(first:100){nodes{url body}}}}}' \
+gh api graphql -f query='query($n:Int!,$after:String){repository(owner:"maro114510",name:"skills"){discussion(number:$n){id title body closed comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{url body replies(first:100){nodes{url body}}}}}}}' \
   -F n=<number>
+# While hasNextPage is true, repeat it with -f after=<endCursor> before deciding anything
 # Post
 gh api graphql -f query='mutation($r:ID!,$c:ID!,$t:String!,$b:String!){createDiscussion(input:{repositoryId:$r,categoryId:$c,title:$t,body:$b}){discussion{url}}}' \
   -f r=R_kgDOR_3Rlw -f c=<category> -f t='<title>' -F b=@<body-file>
@@ -102,6 +103,6 @@ gh api graphql -f query='mutation($d:ID!,$r:DiscussionCloseReason!){closeDiscuss
 
 ### Close
 
-1. Read the Discussion, and pick the close reason as AGENTS.md defines them. Link the Issue, Design Doc pull request, or other Discussion on it first. For Duplicate, summarize in a sentence what this one held instead of copying it; the original stays readable.
+1. Read the Discussion, and pick the close reason as AGENTS.md defines them. Link the Issue, Design Doc pull request, or other Discussion on it first, when the reason has one; a Discussion the owner declined may have none. For Duplicate, summarize in a sentence what this one held instead of copying it; the original stays readable.
 2. Add the closing comment, which states the reason AGENTS.md requires.
 3. Close the Discussion with that reason, only after the comment exists.
