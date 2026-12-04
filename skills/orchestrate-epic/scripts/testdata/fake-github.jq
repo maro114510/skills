@@ -206,7 +206,7 @@ def issue_response($n):
         stateReason: (if $i.closed then "COMPLETED" else null end),
         blockedBy: blocked_by($i),
         comments: {totalCount: (($i.comments // [] | length) + ($i.older_comments // 0)),
-          nodes: [$i.comments // [] | to_entries[] | .key as $c | .value | author + {createdAt: (.at | time),
+          nodes: [$i.comments // [] | to_entries | .[-100:][] | .key as $c | .value | author + {createdAt: (.at | time),
             url: "https://github.com/o/r/issues/\($n)#issuecomment-\($c + 1)",
             author: {login: (.login // ""), __typename: (.type // "User")}}]}},
       ref: (if $i.branch then {name: "feat/issue-\($n)", target: {oid: ($i.branch_sha // ([$i.pull_requests // [] | sort_by(.opened) | reverse | .[0] | select(. != null) | read_sha] | first) // default_sha)}} else null end),

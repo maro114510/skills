@@ -17,8 +17,9 @@
 # | Answer | `<!-- oe:answer -->` | oe question --answer, run only by the session |
 # | Re-run request | `<!-- oe:rerun -->` | oe question --rerun, run only by the session |
 # | Request | `<!-- oe:request -->` | oe question --request, run only by the session |
+# | End | `<!-- oe:end -->` | oe end |
 #
-# The working marker is no comment: oe start writes it in the Issue body, and oe-ready.jq reads it.
+# oe start writes the working marker in the Issue body. oe end comments with the end record for that start.
 # A marked comment from an older oe is no record, and its marker still keeps it from counting as engineer input.
 # GitHub gives the agents' bot no association, so it counts only for records; a user who takes its login is no Bot.
 def trusted: (.authorAssociation // "") as $a | $a == "OWNER" or $a == "MEMBER" or $a == "COLLABORATOR";
