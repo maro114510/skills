@@ -15,6 +15,7 @@ setup() {
   chmod +x "${BATS_TEST_TMPDIR}/bin/parallel"
   # A bats that reports FAKE_BATS_VERSION and otherwise runs the real one, so each test chooses the local version.
   real_bats="$(command -v bats)"
+  # shellcheck disable=SC2016 # the shim body expands in the shim, not here.
   printf '#!/bin/sh\n[ "$1" = --version ] && { echo "Bats ${FAKE_BATS_VERSION}"; exit 0; }\nexec "%s" "$@"\n' "${real_bats}" >"${BATS_TEST_TMPDIR}/bin/bats"
   chmod +x "${BATS_TEST_TMPDIR}/bin/bats"
   export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
