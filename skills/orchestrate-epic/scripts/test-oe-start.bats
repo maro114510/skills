@@ -77,9 +77,10 @@ JSON
 
   [ "${status}" -eq 0 ]
   [ "${lines[0]}" = "${skills}/pr-owner/SKILL.md" ]
-  [ "${lines[1]}" = "repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
-  [ "${lines[2]}" = "bash '${BATS_TEST_DIRNAME}/oe' end o/r 5 2027-01-15T08:00:00Z" ]
-  [ "${#lines[@]}" -eq 3 ]
+  [ "${lines[1]}" = 'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' ]
+  [ "${lines[2]}" = "repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
+  [ "${lines[3]}" = "bash '${BATS_TEST_DIRNAME}/oe' end o/r 5 2027-01-15T08:00:00Z" ]
+  [ "${#lines[@]}" -eq 4 ]
   [ "$(git -C "${wt}" branch --show-current)" = feat/issue-5 ]
   [ "$(jq -r '.issues[0].body' "${OE_GITHUB}")" = "## Requirements
 
@@ -95,9 +96,10 @@ JSON
 
   [ "${status}" -eq 0 ]
   [ "${lines[0]}" = "${skills}/pr-verify/SKILL.md" ]
-  [ "${lines[1]}" = "repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
-  [ "${lines[2]}" = "bash '${BATS_TEST_DIRNAME}/oe' end o/r 5 2027-01-15T08:00:00Z" ]
-  [ "${#lines[@]}" -eq 3 ]
+  [ "${lines[1]}" = 'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' ]
+  [ "${lines[2]}" = "repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
+  [ "${lines[3]}" = "bash '${BATS_TEST_DIRNAME}/oe' end o/r 5 2027-01-15T08:00:00Z" ]
+  [ "${#lines[@]}" -eq 4 ]
   [ "$(git -C "${wt}" rev-parse HEAD)" = "${head}" ]
   [ "$(marker_lines)" = "<!-- oe:working role=verifier at=2027-01-15T08:00:00Z sha=${head} -->" ]
 }
@@ -109,7 +111,7 @@ JSON
   run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
   [ "${status}" -eq 0 ]
 
-  OE_NOW=1800000060 run --separate-stderr bash -c "${lines[2]}"
+  OE_NOW=1800000060 run --separate-stderr bash -c "${lines[${#lines[@]}-1]}"
 
   [ "${status}" -eq 0 ]
   [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z ended=2027-01-15T08:01:00Z -->" ]
@@ -172,7 +174,7 @@ JSON
 {"issues": [{"number": 6}]}
 JSON
 
-  run --separate-stderr bash "${oe}" start owner o/r 6 --claim "no PR yet"
+  run --separate-stderr bash "${oe}" start owner o/r 6 "no PR yet"
 
   [ "${status}" -eq 0 ]
   [ "$(git -C "${tmp}/shared-oe/issue-6" branch --show-current)" = feat/issue-6 ]
@@ -222,6 +224,10 @@ JSON
 
 @test "invalid arguments start nothing" {
   run --separate-stderr bash "${oe}" start owner o/r five
+
+  [ "${status}" -eq 2 ]
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 --claim "no PR yet"
 
   [ "${status}" -eq 2 ]
 

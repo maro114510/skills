@@ -23,7 +23,6 @@ setup() {
   unset OE_WORKTREE_ROOT
   # 2027-01-15 08:00 UTC
   export OE_NOW=1800000000
-  four_hours=14400
 }
 
 # Saves the GitHub state from stdin.
@@ -159,11 +158,10 @@ issue_5_waits_for_an_answer() {
 JSON
 }
 
-@test "with every Issue waiting on a person and nothing changing for hours, wait runs until its timeout" {
+@test "with every Issue waiting on a person, wait runs until its timeout" {
   issue_5_waits_for_an_answer
-  unchanged_since_four_hours_ago="$((OE_NOW - four_hours))"
 
-  run bash "${oe}" wait o/r 1 --timeout 1 --idle-since "${unchanged_since_four_hours_ago}"
+  run bash "${oe}" wait o/r 1 --timeout 1
 
   [ "${status}" -eq 5 ]
   [ "$(action_of 5)" = wait-answer ]
@@ -413,6 +411,20 @@ JSON
   run --separate-stderr bash "${oe}" wait o/r 1 --timeout soon
 
   [ "${status}" -eq 2 ]
+}
+
+@test "--running and --idle-since, which no caller passes any more, are refused as unknown arguments" {
+  pr_15_checks_running
+
+  run --separate-stderr bash "${oe}" wait o/r 1 --running 6
+
+  [ "${status}" -eq 2 ]
+  [ -z "${output}" ]
+
+  run --separate-stderr bash "${oe}" wait o/r 1 --idle-since 1700000000
+
+  [ "${status}" -eq 2 ]
+  [ -z "${output}" ]
 }
 
 @test "a second wait for the same Epic while one runs waits on its own, and returns at its timeout" {

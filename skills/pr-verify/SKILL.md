@@ -40,7 +40,9 @@ If any of the five is missing, end without a verdict and say which.
 
    List the checks to judge verbatim: every item of the `Verification` or `検証方法` section, whatever heading it sits under, and every other acceptance criterion. Only if the Issue states none, derive them from its requirements and prefix each with `(derived)`.
 
-   The body's `Decisions` or `決定事項` section, which only oe writes from the engineer's answers, overrides every criterion it contradicts, and a later decision overrides an earlier one. Judge such a criterion as the decision changed it, and quote it on its line as `<criterion>; per decision: <the decision's answer>`.
+   The body's `Decisions` or `決定事項` section, which only oe writes from the engineer's answers and requests, overrides every criterion it contradicts, and a later decision overrides an earlier one. Judge such a criterion as the decision changed it, and quote it on its line as `<criterion>; per decision: <the decision's answer>`.
+
+   Each list item of that section that starts with `Request:` or `依頼:` is a change the engineer asked for, which adds behavior no criterion names. Judge it as a check of its own, with the same evidence as any other, and quote it on its line as `(request) <the change>`. A request the head lacks is `-> failed:` when you observe the head without it, and `-> unconfirmed:` when you cannot observe either way.
 3. Find what changed with `git -C <worktree> diff "$(git -C <worktree> merge-base origin/<base> HEAD)"`. If it fails, end without a verdict.
 4. Read `<skills-root>/implement/references/evidence.md` and gather evidence for each check to judge in the worktree as it defines. Write one line per check:
 

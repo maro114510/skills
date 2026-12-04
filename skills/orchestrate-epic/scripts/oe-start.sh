@@ -6,12 +6,11 @@
 #
 # Usage
 #
-#   oe start owner <owner/repo> <issue-number> [--claim] [<reason>]
+#   oe start owner <owner/repo> <issue-number> [<reason>]
 #   oe start verifier <owner/repo> <issue-number>
 #
 # - Run it from the shared checkout, as oe worktree requires.
 # - oe ready prints this command, filled in, as the fourth field of each line that starts an agent.
-# - --claim is accepted and ignored, so a caller written for it still runs: oe worktree creates a missing Issue branch.
 #
 # | Role | Steps, in order | Agent type |
 # |---|---|---|
@@ -29,9 +28,10 @@
 #
 # Output
 #
-# - On success, the agent's prompt, then the oe end command for this start as the last line:
-#   the canonical path of the agent's SKILL.md on the first line, then the brief, then `bash '<path>/oe' end <owner/repo> <issue-number> <start time>`.
-# - The last line is the session's, never the agent's: the session runs it when the agent ends, and gives the agent the lines before it.
+# - On success, the agent's prompt: the canonical path of the agent's SKILL.md on the first line,
+#   an instruction to read and follow it, then the brief to use as its arguments.
+# - The last line is `bash '<path>/oe' end <owner/repo> <issue-number> <start time>`.
+#   The session runs it when the agent ends and gives the agent the lines before it.
 # - The steps' own output is dropped on success, and goes to stderr when a step fails.
 #
 # Exit codes
@@ -52,7 +52,7 @@ source "${dir}/oe-bot.sh"
 
 usage() {
   echo "$1" >&2
-  echo "Usage: oe start owner <owner/repo> <issue-number> [--claim] [<reason>]" >&2
+  echo "Usage: oe start owner <owner/repo> <issue-number> [<reason>]" >&2
   echo "       oe start verifier <owner/repo> <issue-number>" >&2
   exit 2
 }
@@ -72,7 +72,6 @@ shift 3
 reason=""
 case "${role}" in
 owner)
-  [[ "${1:-}" != "--claim" ]] || shift
   [[ $# -le 1 ]] || usage "Expected at most one <reason>"
   reason="${1:-}"
   ;;
@@ -159,4 +158,6 @@ else
   brief="$(bash "${dir}/oe" brief verifier "${repo}" "${n}" "${worktree}")" || exit $?
   write_marker "$(git -C "${worktree}" rev-parse HEAD)"
 fi
-printf '%s\n%s\n%s\n' "${skill}" "${brief}" "$(end_command "${dir}" "${repo}" "${n}" "${at}")"
+printf '%s\n%s\n%s\n%s\n' "${skill}" \
+  'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' \
+  "${brief}" "$(end_command "${dir}" "${repo}" "${n}" "${at}")"

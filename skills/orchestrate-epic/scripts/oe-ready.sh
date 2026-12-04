@@ -7,9 +7,8 @@
 #
 # Usage
 #
-#   oe ready <owner/repo> <epic-number> [--running <issue-number>]...
+#   oe ready <owner/repo> <epic-number>
 #
-# - --running is accepted and ignored, so a caller written for it still runs: the working marker in each Issue body shows a running agent.
 # - OE_NOW sets the current time in epoch seconds.
 # - OE_READ_TIMEOUT sets the seconds one GitHub read may take, read_timeout by default.
 #   A read that has not returned by then fails as any failed read does, so a run fails within that time of starting the read that hangs.
@@ -45,7 +44,8 @@
 # | oe-ready-commits.graphql | One more page of the commits of a pull request |
 # | oe-ready-head.graphql | The light read of one open pull request |
 # | oe-ready.jq | Every rule that turns a response into an action |
-# | oe-records.jq | Which comments count as holds, questions, answers, and engineer input |
+# | oe-records.jq | Which comments count as holds, questions, answers, requests, and engineer input |
+# | oe-marker.jq | The working marker and whether it is live, which oe question reads too |
 # | oe-config.sh | The limits and names shared with oe's writers |
 #
 # Reads, in order
@@ -72,7 +72,7 @@ source "${dir}/oe-config.sh"
 
 usage() {
   echo "$1" >&2
-  echo "Usage: oe ready <owner/repo> <epic-number> [--running <issue-number>]..." >&2
+  echo "Usage: oe ready <owner/repo> <epic-number>" >&2
   exit 2
 }
 
@@ -87,10 +87,7 @@ fail() {
 repo="$1"
 epic="$2"
 shift 2
-while [[ $# -gt 0 ]]; do
-  [[ "$1" == --running && "${2:-}" =~ ^[1-9][0-9]*$ ]] || usage "Expected --running <issue-number>, got: $*"
-  shift 2
-done
+[[ $# -eq 0 ]] || usage "Unknown argument: $1"
 
 now="${OE_NOW:-$(date -u +%s)}"
 [[ "${now}" =~ ^[0-9]+$ ]] || usage "OE_NOW must be epoch seconds"
@@ -102,8 +99,9 @@ checks_query="$(<"${dir}/oe-ready-checks.graphql")" || fail "cannot read oe-read
 commits_query="$(<"${dir}/oe-ready-commits.graphql")" || fail "cannot read oe-ready-commits.graphql"
 head_query="$(<"${dir}/oe-ready-head.graphql")" || fail "cannot read oe-ready-head.graphql"
 trust="$(<"${dir}/oe-records.jq")" || fail "cannot read oe-records.jq"
+marker="$(<"${dir}/oe-marker.jq")" || fail "cannot read oe-marker.jq"
 rules="$(<"${dir}/oe-ready.jq")" || fail "cannot read oe-ready.jq"
-rules="${trust}"$'\n'"${rules}"
+rules="${trust}"$'\n'"${marker}"$'\n'"${rules}"
 bot="$(bot_def)" || usage "Invalid git config skills.bot"
 
 # Prints the jq program that runs the entry point $1 of oe-ready.jq, with pr_heads set to $2.
