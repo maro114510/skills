@@ -13,7 +13,14 @@ setup() {
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
   printf '#!/bin/sh\necho used >"%s/parallel-used"\nexit 127\n' "${BATS_TEST_TMPDIR}" >"${BATS_TEST_TMPDIR}/bin/parallel"
   chmod +x "${BATS_TEST_TMPDIR}/bin/parallel"
+  # A bats that reports FAKE_BATS_VERSION and otherwise runs the real one, so each test chooses the local version.
+  real_bats="$(command -v bats)"
+  printf '#!/bin/sh\n[ "$1" = --version ] && { echo "Bats ${FAKE_BATS_VERSION}"; exit 0; }\nexec "%s" "$@"\n' "${real_bats}" >"${BATS_TEST_TMPDIR}/bin/bats"
+  chmod +x "${BATS_TEST_TMPDIR}/bin/bats"
   export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+  # The repository pins 1.2.3, and the local bats reports it unless a test says otherwise.
+  echo 1.2.3 >"${repo}/tests/bats-version"
+  export FAKE_BATS_VERSION=1.2.3
 }
 
 # suite <path> <test body>: writes a one-test bats file at <path> under the fixture checkout.
@@ -58,4 +65,29 @@ suite() {
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"ok skills/b/scripts/test-b.bats"* ]] || false
   [ ! -e "${BATS_TEST_TMPDIR}/parallel-used" ]
+}
+
+@test "run-bats prints a warning naming both versions and still exits 0 when the local bats differs from the pinned one" {
+  suite tests/top.bats true
+  FAKE_BATS_VERSION=1.2.4 run bash "${runner}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"warning"* ]] || false
+  [[ "${output}" == *"1.2.4"* ]] || false
+  [[ "${output}" == *"1.2.3"* ]] || false
+  [[ "${output}" == *"ok tests/top.bats"* ]] || false
+}
+
+@test "run-bats prints no warning when the local bats is the pinned version" {
+  suite tests/top.bats true
+  run bash "${runner}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"warning"* ]] || false
+}
+
+@test "run-bats still exits non-zero on a failing suite when the local bats differs from the pinned one" {
+  suite tests/top.bats false
+  FAKE_BATS_VERSION=1.2.4 run bash "${runner}"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"warning"* ]] || false
+  [[ "${output}" == *"FAIL tests/top.bats"* ]] || false
 }
