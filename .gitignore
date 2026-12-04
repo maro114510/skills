@@ -10,10 +10,8 @@
 # *.json
 
 
-### APM install output (Pullfrog setup hook) ###
+### Skills installed by the Pullfrog setup hook ###
 .agents/
-.codex/
-.opencode/
 
 ### macOS ###
 # General
