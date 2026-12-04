@@ -14,10 +14,6 @@
 .agents/
 .codex/
 .opencode/
-.apm-local/
-apm.yml
-apm.lock.yaml
-apm_modules/
 
 ### macOS ###
 # General
