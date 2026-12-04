@@ -28,7 +28,8 @@
 #
 # Output
 #
-# - On success, the agent's prompt: the canonical path of the agent's SKILL.md on the first line, then the brief.
+# - On success, the agent's prompt: the canonical path of the agent's SKILL.md on the first line,
+#   an instruction to read and follow it, then the brief to use as its arguments.
 # - The steps' own output is dropped on success, and goes to stderr when a step fails.
 #
 # Exit codes
@@ -154,4 +155,6 @@ else
   brief="$(bash "${dir}/oe" brief verifier "${repo}" "${n}" "${worktree}")" || exit $?
   write_marker "$(git -C "${worktree}" rev-parse HEAD)"
 fi
-printf '%s\n%s\n' "${skill}" "${brief}"
+printf '%s\n%s\n%s\n' "${skill}" \
+  'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' \
+  "${brief}"
