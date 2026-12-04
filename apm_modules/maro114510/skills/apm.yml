@@ -1,0 +1,9 @@
+name: skills
+version: 1.2.0
+description: Personal skills for Claude Code — pr-review-pe, pr-doc-review-pe, create-pr
+  and more.
+author: Atsuki Nohira
+license: MIT
+repository: https://github.com/maro114510/skills
+homepage: https://github.com/maro114510/skills
+type: hybrid

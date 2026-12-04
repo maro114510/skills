@@ -1,0 +1,41 @@
+# prek (https://github.com/j178/prek) — pre-commit hook runner
+# Setup: prek install
+
+[[repos]]
+repo = "local"
+
+  [[repos.hooks]]
+  id = "shellcheck"
+  name = "ShellCheck"
+  language = "system"
+  entry = "shellcheck"
+  args = ["--severity=info"]
+  types = ["shell"]
+
+[[repos]]
+repo = "local"
+
+  [[repos.hooks]]
+  id = "shfmt"
+  name = "shfmt"
+  language = "system"
+  entry = "shfmt"
+  args = ["-d", "-i", "2"]
+  types = ["shell"]
+
+[[repos]]
+repo = "https://github.com/rhysd/actionlint"
+rev = "v1.7.12"
+
+  [[repos.hooks]]
+  id = "actionlint"
+
+[[repos]]
+repo = "local"
+
+  [[repos.hooks]]
+  id = "gitleaks"
+  name = "Gitleaks"
+  language = "system"
+  entry = "gitleaks protect --staged --redact --no-banner --verbose"
+  pass_filenames = false

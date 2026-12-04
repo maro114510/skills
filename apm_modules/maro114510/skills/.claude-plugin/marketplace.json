@@ -1,0 +1,21 @@
+{
+  "name": "maro114510-agent-skills",
+  "version": "1.2.0",
+  "owner": {
+    "name": "Atsuki Nohira"
+  },
+  "metadata": {
+    "description": "Personal skills for Claude Code — pr-review-pe, pr-doc-review-pe, create-pr and more."
+  },
+  "plugins": [
+    {
+      "name": "skills",
+      "source": {
+        "source": "github",
+        "repo": "maro114510/skills",
+        "ref": "v1.2.0"
+      },
+      "description": "Personal skills for Claude Code — pr-review-pe, pr-doc-review-pe, create-pr and more."
+    }
+  ]
+}

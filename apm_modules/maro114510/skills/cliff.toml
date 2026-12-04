@@ -1,0 +1,49 @@
+# git-cliff configuration for SemVer release bumps.
+# Tags use a leading "v" (for example, v0.28.0), while manifest versions do not.
+
+[changelog]
+body = """
+{% set breaking = commits | filter(attribute="breaking", value=true) %}\
+{% if breaking | length > 0 %}\
+### Breaking changes
+
+{% for commit in breaking %}\
+{% set notes = commit.footers | filter(attribute="breaking", value=true) %}\
+- {% if notes | length > 0 %}{{ notes | first | get(key="value") }}{% else %}{{ commit.raw_message | split(pat="\\n") | first }}{% endif %}
+{% endfor %}
+{% endif %}\
+{% for group, commits in commits | group_by(attribute="group") %}\
+### {{ group | striptags | trim | upper_first }}
+
+{% for commit in commits %}\
+- {% if commit.scope %}*({{ commit.scope }})* {% endif %}{% if commit.breaking %}**breaking:** {% endif %}{{ commit.message | upper_first }}
+{% endfor %}
+{% endfor %}
+"""
+trim = true
+
+[bump]
+features_always_bump_minor = true
+breaking_always_bump_major = true
+initial_tag = "v0.27.0"
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+# tag_pattern is an unanchored regex.
+# Without the anchor, v[0-9]* also matches a prefixed tag such as foo-v1.0.0.
+tag_pattern = "^v[0-9]"
+commit_parsers = [
+    { message = "^feat", group = "Features" },
+    { message = "^fix", group = "Fixes" },
+    { message = "^perf", group = "Performance" },
+    { message = "^refactor", group = "Refactoring" },
+    { message = "^revert", group = "Reverts" },
+    { message = "^docs", group = "Documentation" },
+    { message = "^ci", group = "CI" },
+    { message = "^test", group = "Tests" },
+    { message = "^chore", group = "Chores" },
+]
+filter_commits = false
+fail_on_unmatched_commit = false
+sort_commits = "oldest"
