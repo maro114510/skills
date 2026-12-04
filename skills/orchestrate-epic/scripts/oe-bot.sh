@@ -7,6 +7,7 @@
 # | bot_identity_login | Prints the Bot login this worktree carries, or nothing |
 # | bot_identity_apply <worktree> | Applies the identity to one fresh worktree, or does nothing when the clone does not opt in |
 # | bot_git <git args...> | Runs git with the Bot as its only credential source in an opted-in clone |
+# | bot_export_token <owner/repo> | Requires a fresh Bot token and puts it in GH_TOKEN |
 # | bot_env <owner/repo> | Puts a fresh Bot token in GH_TOKEN when this worktree carries the identity |
 # | bot_env_start <owner/repo> | Puts a fresh Bot token in GH_TOKEN for the steps a start runs, in an opted-in clone |
 # | bot_require_ready <owner/repo> | Refuses with a reason when the clone opts in but a start could not act as the Bot |
@@ -100,21 +101,24 @@ bot_git() {
   git "${scoped[@]}" "$@"
 }
 
-# Puts a fresh token in GH_TOKEN when this worktree carries the identity, and does nothing otherwise.
-bot_env() {
+# Mints and exports a token after the caller has checked whether it should act as the Bot.
+bot_export_token() {
   local token
-  [[ -n "$(bot_identity_login)" ]] || return 0
   token="$(bot_token "$1")" || return 1
   export GH_TOKEN="${token}"
+}
+
+# Puts a fresh token in GH_TOKEN when this worktree carries the identity, and does nothing otherwise.
+bot_env() {
+  [[ -n "$(bot_identity_login)" ]] || return 0
+  bot_export_token "$1"
 }
 
 # Puts a fresh Bot token in GH_TOKEN for the steps a start runs, so the branch, the assignee, and the
 # pending status they write carry the Bot, and does nothing outside an opted-in clone.
 bot_env_start() {
-  local token
   [[ -n "$(bot_login)" ]] || return 0
-  token="$(bot_token "$1")" || return 1
-  export GH_TOKEN="${token}"
+  bot_export_token "$1"
 }
 
 # Checks, without a network read, that the worktree at $1, or the current one when $1 is omitted,
