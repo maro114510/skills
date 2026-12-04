@@ -49,9 +49,9 @@ Run `bash <skills-root>/create-pr/scripts/lang.sh` in the checkout. On a non-zer
 
 ## Step 2: Loop
 
-Take the running agents and each Issue's next command from the latest output of `oe ready` or `oe wait`, never from memory, so a session that lost its context goes on from that output alone.
+Take the `wait-agent` lines and each Issue's next action and start command from the latest output of `oe ready` or `oe wait`.
 Take every "now" below from `date +%s`, never from memory.
-Everything else is read again from GitHub on every pass.
+Keep each start's `oe end` command as in 2.2. Read the Issue state again from GitHub on every pass.
 
 ### 2.1 Read
 
@@ -89,15 +89,17 @@ A `wait-answer` line holds an open hold or an Owner's open question in its reaso
 A person who wants an Issue started over deletes its branch on GitHub and answers its hold here, and a person who repairs it by hand does that on GitHub. Never start a general agent to repair an Issue, because it leaves no working marker.
 
 For each line to start, run its start command exactly as printed, an `oe start` call that runs every step the start needs.
-On exit 0 it printed the agent's whole prompt; on any other exit, start no agent for that Issue this pass, because the next `oe ready` reads it again.
+On a nonzero exit, start no agent for that Issue this pass, because the next `oe ready` reads it again.
+On exit 0, keep the last line as the `oe end` command for this start. Pass all preceding lines, in order, as the agent's whole prompt.
 Start the agent in the background where your harness can, so the loop keeps running while it works:
 
 | Start command | Agent type | Prompt |
 |---|---|---|
-| `oe start owner …` | `pr-owner` | Exactly what `oe start` printed |
-| `oe start verifier …` | `pr-verify` | Exactly what `oe start` printed |
+| `oe start owner …` | `pr-owner` | All lines before the last |
+| `oe start verifier …` | `pr-verify` | All lines before the last |
 
 - Start it with the tool the Harnesses table below names for the tools you have.
+- Keep the end command with the harness's identity for this agent until its completion is handled, even if the Issue moves on to another agent. If the harness runs the agent to completion in the start call, handle that completion as in 2.3.
 - Never give an agent anything else: no PR body, earlier report, or summary, because a Verifier must see only the Issue and the code.
 
 ### Harnesses
@@ -108,7 +110,7 @@ Pick the first row whose tools you have, by the tool names and parameters you se
 |---|---|---|
 | Claude Code: `Agent` tool | `Agent` with `run_in_background: true`. A plugin install registers the agent as `skills:pr-owner` or `skills:pr-verify`; use the bare name when only that resolves | Bash with `run_in_background: true` |
 | OpenCode V2: `subagent` tool with an `agent` parameter | `subagent` with `agent` set to the agent type and `background: true` | `shell` with `background: true` |
-| DSH: `subagent` tool without an `agent` parameter | `subagent` with `name` set to `<role>-<n>`, `<role>` being `owner` or `verifier` and `<n>` the Issue number, `description` naming the role and the Issue, and `prompt` set to exactly what `oe start` printed. DSH has no agent types, so the prompt alone defines the agent, and the call returns its name at once while it runs in the background | `bash` with `run_in_background: true`, and `--timeout 1800` added to the `oe wait` command, because DSH puts no time limit on a background command |
+| DSH: `subagent` tool without an `agent` parameter | `subagent` with `name` set to `<role>-<n>`, `<role>` being `owner` or `verifier` and `<n>` the Issue number, `description` naming the role and the Issue, and `prompt` set to the prompt from 2.2. DSH has no agent types, so the prompt alone defines the agent, and the call returns its name at once while it runs in the background | `bash` with `run_in_background: true`, and `--timeout 1800` added to the `oe wait` command, because DSH puts no time limit on a background command |
 
 ### 2.3 Wait
 
@@ -125,14 +127,16 @@ The harness wakes you when an agent ends or the wait returns, and whichever come
 
 | Wake | Action |
 |---|---|
-| An agent ended | Run `oe worktree remove <n>` for its Issue, and go to 2.1. Its final line goes into the summary only |
+| An agent ended | Run the retained `oe end` command for that exact start as printed, then go to 2.1. Its final line goes into the summary only |
 | The wait exited 0 or 5 | Go to 2.1 |
 | The wait exited 1 | Every read failed until its timeout: go to 2.1 |
 | The harness stopped the wait, as on a time limit | Go to 2.1 |
 
+If the command for that exact start is unavailable or exits 4 because its marker is missing or belongs to another start, continue. Only `oe end` may clean up after an agent runs. If `oe end` fails with any other exit code, show the Issue and the error, then continue.
+
 ## Step 3: End the session
 
-1. Start nothing new, and stop the wait if one is still running, so it never wakes the session after it ends. Wait for each agent the latest `wait-agent` lines name to end, then run `oe worktree remove <n>` for it.
+1. Start nothing new, and stop the wait if one is still running, so it never wakes the session after it ends. For each agent this session started whose completion is still pending, wait for it to end and run its retained `oe end` command, handling the exit code as in 2.3.
 2. Report to the user in Japanese with the format below, from the last `oe ready` output and the agents' final lines. Show first each open hold or question that 2.2 has not shown yet, and record a reply to it as 2.2 says.
 
 ```markdown
