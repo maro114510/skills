@@ -10,6 +10,15 @@
 # *.json
 
 
+### APM install output (Pullfrog setup hook) ###
+.agents/
+.codex/
+.opencode/
+.apm-local/
+apm.yml
+apm.lock.yaml
+apm_modules/
+
 ### macOS ###
 # General
 .DS_Store
