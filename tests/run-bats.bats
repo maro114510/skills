@@ -14,7 +14,8 @@ setup() {
   printf '#!/bin/sh\necho used >"%s/parallel-used"\nexit 127\n' "${BATS_TEST_TMPDIR}" >"${BATS_TEST_TMPDIR}/bin/parallel"
   chmod +x "${BATS_TEST_TMPDIR}/bin/parallel"
   # A bats that reports FAKE_BATS_VERSION and otherwise runs the real one, so each test chooses the local version.
-  real_bats="$(command -v bats)"
+  # A running bats puts its libexec copy first on PATH, and that copy fails when called directly, so take the installed launcher.
+  real_bats="$(type -ap bats | grep -v '/libexec/bats-core/bats$' | head -n 1)"
   # shellcheck disable=SC2016 # the shim body expands in the shim, not here.
   printf '#!/bin/sh\n[ "$1" = --version ] && { echo "Bats ${FAKE_BATS_VERSION}"; exit 0; }\nexec "%s" "$@"\n' "${real_bats}" >"${BATS_TEST_TMPDIR}/bin/bats"
   chmod +x "${BATS_TEST_TMPDIR}/bin/bats"
@@ -33,9 +34,6 @@ suite() {
   suite skills/a/scripts/test-a.bats true
   suite tests/top.bats true
   run bash "${runner}"
-  echo "DEBUG status=${status} output=${output}" >&3
-  echo "DEBUG shim: $(cat "${BATS_TEST_TMPDIR}/bin/bats")" >&3
-  echo "DEBUG real=${real_bats}" >&3
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"ok skills/a/scripts/test-a.bats"* ]] || false
   [[ "${output}" == *"ok tests/top.bats"* ]] || false
