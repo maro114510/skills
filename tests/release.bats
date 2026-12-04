@@ -544,3 +544,28 @@ bump_for() {
   [ "${status}" -ne 0 ]
   output_has "No release bump"
 }
+
+make_next_version() {
+  (
+    cd "${repo}" &&
+      jq . .claude-plugin/plugin.json >plugin.json.tmp && mv plugin.json.tmp .claude-plugin/plugin.json &&
+      jq . .claude-plugin/marketplace.json >marketplace.json.tmp && mv marketplace.json.tmp .claude-plugin/marketplace.json &&
+      make -f "${root}/Makefile" next-version
+  )
+}
+
+@test "next-version previews the next release through the shared bump logic" {
+  flow_sandbox
+  run --separate-stderr make_next_version
+  [ "${status}" -eq 0 ]
+  [ "$(printf '%s\n' "${output}" | tail -n 1)" = "1.3.0" ]
+}
+
+@test "next-version does not count a Back-merge PR as a release bump" {
+  flow_sandbox
+  git reset -q --hard v1.2.0
+  back_merge 1.2.1
+  run make_next_version
+  [ "${status}" -ne 0 ]
+  output_has "No release bump"
+}
