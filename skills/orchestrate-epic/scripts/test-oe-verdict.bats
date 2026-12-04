@@ -161,6 +161,30 @@ EOF
   cmp "${OE_GITHUB}.before" "${OE_GITHUB}"
 }
 
+@test "a verdict still requires a token when the Bot identity disappears after the first lookup" {
+  use_bot_worktree
+  pr_15_passed_checks
+  cp "${OE_GITHUB}" "${OE_GITHUB}.before"
+  export OE_TEST_GIT
+  OE_TEST_GIT="$(command -v git)"
+  cat >"${BATS_TEST_TMPDIR}/bin/git" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == 'config --get skills.bot.identity' ]]; then
+  "${OE_TEST_GIT}" config --worktree --get skills.bot.identity || exit 1
+  exec "${OE_TEST_GIT}" config --worktree --unset-all skills.bot.identity
+fi
+exec "${OE_TEST_GIT}" "$@"
+EOF
+  chmod +x "${BATS_TEST_TMPDIR}/bin/git"
+
+  run env GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=person-token \
+    bash "${oe}" verdict o/r 5 "${head_of_pr_15}" failure <<<"Criterion -> failed: observed a failure"
+
+  [ "${status}" -eq 1 ]
+  [ "${lines[0]}" = "git config --global skills.bot.helper is unset, so no Bot token can be minted" ]
+  cmp "${OE_GITHUB}.before" "${OE_GITHUB}"
+}
+
 @test "a verdict in a clone without skills.bot writes findings and status with the person's token" {
   git init -q
   pr_15_passed_checks
