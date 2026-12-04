@@ -99,6 +99,10 @@ unexpected() {
 }
 
 if [[ "${method}" == POST || "${method}" == PATCH || "${method}" == PUT ]]; then
+  if [[ -n "${GH_EXPECT_WRITE_TOKEN:-}" && "${GH_TOKEN:-}" != "${GH_EXPECT_WRITE_TOKEN}" ]]; then
+    echo "fake gh: unexpected credential for ${method} ${path}" >&2
+    exit 1
+  fi
   case "${method} ${path}" in
   PATCH\ */issues/*) call=edit_issue arg="${path#*/issues/}" ;;
   PATCH\ */pulls/*) call=edit_pull arg="${path#*/pulls/}" ;;

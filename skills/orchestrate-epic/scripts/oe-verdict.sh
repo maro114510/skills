@@ -11,6 +11,7 @@
 # - The findings are read from stdin, one line per acceptance criterion, as pr-verify writes them.
 #   A line holding `-> unconfirmed` names a criterion the Verifier could not observe.
 # - The PR is the open PR from the Issue's branch in this repository.
+# - When skills.bot is set, the worktree must carry the Bot identity and mint a Bot token before any GitHub call.
 #
 # Writes, in order
 #
@@ -41,7 +42,7 @@
 # | Code | Meaning | Changed |
 # |---|---|---|
 # | 0 | The verdict was written | The PR body when its block changed, and the status |
-# | 1 | A GitHub read or write failed | Nothing, or only the PR body when stderr says the status failed |
+# | 1 | Bot authentication or a GitHub read or write failed | Nothing, or only the PR body when stderr says the status failed |
 # | 2 | The arguments are invalid, or the findings are empty | Nothing |
 # | 4 | The Issue's branch has no open PR, or its head is no longer the SHA | Nothing |
 #
@@ -77,6 +78,9 @@ state="$4"
 branch="${branch_prefix}${n}"
 # Characters of quoted findings the block holds, well under the 65536 GitHub allows in a PR body, so the rest of the body still fits.
 findings_cap=20000
+if [[ -n "$(bot_login)" && -z "$(bot_identity_login)" ]]; then
+  fail "git config skills.bot is set, but this worktree has no Bot identity; run from a Bot worktree"
+fi
 bot_env "${repo}" || fail "cannot act as the Bot on ${repo}"
 
 findings="$(cat)" || usage "Cannot read the findings from stdin"
