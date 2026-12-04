@@ -33,6 +33,9 @@ suite() {
   suite skills/a/scripts/test-a.bats true
   suite tests/top.bats true
   run bash "${runner}"
+  echo "DEBUG status=${status} output=${output}" >&3
+  echo "DEBUG shim: $(cat "${BATS_TEST_TMPDIR}/bin/bats")" >&3
+  echo "DEBUG real=${real_bats}" >&3
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"ok skills/a/scripts/test-a.bats"* ]] || false
   [[ "${output}" == *"ok tests/top.bats"* ]] || false
