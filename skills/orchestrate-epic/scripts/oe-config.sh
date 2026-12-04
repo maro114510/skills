@@ -90,7 +90,7 @@ open_pr_head() {
   rm -f "${ghe}"
   while IFS=$'\t' read -r number number_sha; do
     [[ -n "${number}" ]] || continue
-    if ! [[ "${number}" =~ ^[1-9][0-9]*$ && "${number_sha}" =~ ^[0-9a-f]{40}$ ]]; then
+    if ! [[ "${number}" =~ ^[1-9][0-9]*$ && "${number_sha}" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
       echo "pull request read for ${branch} unreadable" >&2
       return 1
     fi

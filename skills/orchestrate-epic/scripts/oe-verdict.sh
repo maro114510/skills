@@ -69,7 +69,7 @@ fail() {
 [[ $# -eq 4 ]] || usage "Expected <owner/repo> <issue-number> <sha> success|failure"
 [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage "Invalid repository: $1"
 [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage "Invalid Issue number: $2"
-[[ "$3" =~ ^[0-9a-f]{40}$ ]] || usage "Invalid SHA, expected 40 hex digits: $3"
+[[ "$3" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || usage "Invalid SHA, expected 40 or 64 hex digits: $3"
 [[ "$4" == success || "$4" == failure ]] || usage "Invalid verdict, expected success or failure: $4"
 repo="$1"
 n="$2"

@@ -280,6 +280,20 @@ EOF
   esac
 }
 
+@test "a success verdict on a 64-digit PR head of a SHA-256 repository shows up on that SHA, as on a 40-digit head" {
+  pr_15_passed_checks
+  sha256_head="$(printf 'f%.0s' {1..64})"
+  jq --arg sha "${sha256_head}" '.issues[0].pull_requests[0].head_sha = $sha' "${OE_GITHUB}" >"${OE_GITHUB}.new"
+  mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run bash "${oe}" verdict o/r 5 "${sha256_head}" success <<<"criterion 1 -> [behavior] ran it; observed ok"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${sha256_head}")" = success ]
+  run bash "${oe}" ready o/r 1
+  [ "$(action_of 5)" = wait-merge ]
+}
+
 @test "a verdict for a SHA that is no longer the PR head writes nothing and exits non-zero" {
   pr_15_passed_checks
   stale_head=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
@@ -326,6 +340,24 @@ JSON
 
   [ "${status}" -eq 2 ]
   [ -z "$(verdicts_on "${head_of_pr_15}")" ]
+}
+
+@test "a SHA of 41, 63, or 65 digits, or with uppercase digits, is refused and writes nothing" {
+  pr_15_passed_checks
+  cp "${OE_GITHUB}" "${OE_GITHUB}.before"
+  digits_41="$(printf 'f%.0s' {1..41})"
+  digits_63="$(printf 'f%.0s' {1..63})"
+  digits_65="$(printf 'f%.0s' {1..65})"
+  uppercase_40="$(printf 'F%.0s' {1..40})"
+  uppercase_64="$(printf 'F%.0s' {1..64})"
+
+  for sha in "${digits_41}" "${digits_63}" "${digits_65}" "${uppercase_40}" "${uppercase_64}"; do
+    run --separate-stderr bash "${oe}" verdict o/r 5 "${sha}" success <<<"criterion 1 -> [behavior] ok"
+
+    [ "${status}" -eq 2 ]
+    [ "${stderr_lines[0]}" = "Invalid SHA, expected 40 or 64 hex digits: ${sha}" ]
+    cmp "${OE_GITHUB}.before" "${OE_GITHUB}"
+  done
 }
 
 @test "a failed read of the pull request list writes nothing" {
