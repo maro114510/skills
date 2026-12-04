@@ -280,6 +280,20 @@ EOF
   esac
 }
 
+@test "a success verdict on a 64-digit PR head of a SHA-256 repository shows up on that SHA, as on a 40-digit head" {
+  pr_15_passed_checks
+  sha256_head="$(printf 'f%.0s' {1..64})"
+  jq --arg sha "${sha256_head}" '.issues[0].pull_requests[0].head_sha = $sha' "${OE_GITHUB}" >"${OE_GITHUB}.new"
+  mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run bash "${oe}" verdict o/r 5 "${sha256_head}" success <<<"criterion 1 -> [behavior] ran it; observed ok"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${sha256_head}")" = success ]
+  run bash "${oe}" ready o/r 1
+  [ "$(action_of 5)" = wait-merge ]
+}
+
 @test "a verdict for a SHA that is no longer the PR head writes nothing and exits non-zero" {
   pr_15_passed_checks
   stale_head=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee

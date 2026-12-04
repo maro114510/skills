@@ -648,6 +648,25 @@ JSON
   [ "$(action_of 5)" = wait-agent ]
 }
 
+@test "a Verifier's marker on a 64-digit head of a SHA-256 repository with no verdict yet waits for the agent" {
+  sha256_head="$(printf 'f%.0s' {1..64})"
+  github <<JSON
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "body": $(marker_body verifier 07:30 "${sha256_head}"),
+    "pull_requests": [{"number": 50, "head_sha": "${sha256_head}", "opened": "07:10", "checks": {"test": "success"}}]
+  }]
+}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
+}
+
 @test "an Owner's marker whose PR head was pushed after it has its result, so CI decides" {
   github <<JSON
 {
@@ -1535,11 +1554,37 @@ JSON
   [ -z "${output}" ]
 }
 
+@test "a failed check on the second page of a 64-digit PR head of a SHA-256 repository gets an Owner that names it" {
+  sha256_head="$(printf 'f%.0s' {1..64})"
+  github <<JSON
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "head_sha": "${sha256_head}", "opened": "07:10", "checks": $(checks_150 failure)}]}]}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+  [ "$(field_of 5 3)" = "checks failed on fffffff: check-150" ]
+}
+
 # Rows 8 and 11 to 13: the verdict on the head, and re-run requests
 
 @test "a head that passed its checks with no verdict gets a Verifier with the command that starts it" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+  [ "$(field_of 5 4)" = "bash '${oe}' start verifier o/r 5" ]
+}
+
+@test "a 64-digit head of a SHA-256 repository that passed its checks with no verdict gets a Verifier, as a 40-digit head does" {
+  sha256_head="$(printf 'f%.0s' {1..64})"
+  github <<JSON
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "head_sha": "${sha256_head}", "opened": "07:10", "checks": {"test": "success"}}]}]}
 JSON
 
   run bash "${oe}" ready o/r 1
