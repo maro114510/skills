@@ -4,7 +4,6 @@ SHELL := /bin/sh
 PLUGIN_MANIFEST := .claude-plugin/plugin.json
 MARKETPLACE_MANIFEST := .claude-plugin/marketplace.json
 MANIFESTS := $(PLUGIN_MANIFEST) $(MARKETPLACE_MANIFEST)
-GIT_CLIFF := git-cliff
 CLAUDE := claude
 
 .PHONY: help next-version check-version validate validate-plugin validate-agent-portability validate-skill-descriptions validate-apm release
@@ -13,25 +12,10 @@ help: ## Show available commands.
 	@awk 'BEGIN { FS = ":.*##"; printf "Usage:\n  make <command>\n\nCommands:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-20s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 next-version: check-version ## Show the next SemVer inferred from Conventional Commits.
-	@last_tag="$$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)"; \
-	if [ -z "$$last_tag" ]; then \
-		printf '%s\n' 'No v* release tag found.'; \
-		exit 1; \
-	fi; \
-	range="$$last_tag..HEAD"; \
-	if ! git log --format=%s "$$range" | grep -Eq '^(feat|fix|perf|refactor|docs)(\([^)]+\))?!?: .+|^[a-z]+(\([^)]+\))?!: .+' && \
-		! git log --format=%B "$$range" | grep -Eq '^BREAKING[ -]CHANGE: .+'; then \
-		printf 'No release bump commits found since %s. ci:, test:, and chore: do not trigger releases.\n' "$$last_tag"; \
-		exit 1; \
-	fi; \
-	current_version="$$(sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' $(PLUGIN_MANIFEST) | head -n 1)"; \
-	new_version="$$($(GIT_CLIFF) --bumped-version)"; \
-	new_version="$${new_version#v}"; \
-	if [ "$$new_version" = "$$current_version" ]; then \
-		printf 'No release bump: manifest version remains %s\n' "$$current_version"; \
-		exit 1; \
-	fi; \
-	printf '%s\n' "$$new_version"
+	@set -e; \
+	previous="$$(git tag --list 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | sort -V | tail -n 1 || true)"; \
+	test -n "$$previous" || { printf '%s\n' 'No v<major>.<minor>.<patch> release tag found.'; exit 1; }; \
+	bash "$(RELEASE_SCRIPT).github/scripts/release.sh" bump HEAD "$$previous"
 
 check-version: ## Check that plugin and marketplace manifest versions match.
 	@plugin_version="$$(sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' $(PLUGIN_MANIFEST) | head -n 1)"; \
