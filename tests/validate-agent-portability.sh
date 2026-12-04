@@ -1,36 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ALLOWED_AGENT_KEYS='name description mode'
 GUIDANCE='portable agents may only use: description, mode, name'
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/.." && pwd)"
 agents_dir="${repo_root}/agents"
 
-extract_keys() {
-  awk '
-    BEGIN { infront = 0 }
-    NR == 1 {
-      if ($0 ~ /^---[[:space:]]*$/) infront = 1
-      next
-    }
-    !infront { next }
-    /^---[[:space:]]*$/ { exit }
-    /^[[:space:]]*$/ { next }
-    /^[[:space:]]*#/ { next }
-    /^[[:space:]]/ { next }
-    {
-      if (match($0, /^[^:]+:/)) {
-        key = substr($0, 1, RLENGTH - 1)
-        sub(/[[:space:]]+$/, "", key)
-      } else {
-        key = $0
-      }
-      print key
-    }
-  ' "$1"
-}
+# shellcheck source=lib/agents.sh source-path=SCRIPTDIR
+source "${script_dir}/lib/agents.sh"
 
 status=0
 count=0
@@ -38,8 +16,8 @@ for agent_path in "${agents_dir}"/*.md; do
   [[ -f "${agent_path}" ]] || continue
   count=$((count + 1))
   agent_name="${agent_path##*/}"
-  for key in $(extract_keys "${agent_path}"); do
-    if [[ " ${ALLOWED_AGENT_KEYS} " != *" ${key} "* ]]; then
+  for key in $(frontmatter_keys "${agent_path}"); do
+    if [[ " ${PORTABLE_AGENT_KEYS} " != *" ${key} "* ]]; then
       printf 'agents/%s: non-portable frontmatter key "%s"\n' "${agent_name}" "${key}" >&2
       status=1
     fi

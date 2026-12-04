@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-AGENT_NAMES=(pr-owner pr-verify)
-PORTABLE_AGENT_KEYS='name description mode'
 # OpenCode V2 makes an agent without a mode a primary agent, which its subagent tool refuses to start.
 OPENCODE_AGENT_MODE='subagent'
 OPENCODE_REJECT_MARKER='OpenCode will reject this agent'
@@ -10,6 +8,18 @@ OPENCODE_CLI='opencode'
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/.." && pwd)"
+
+# shellcheck source=lib/agents.sh source-path=SCRIPTDIR
+source "${script_dir}/lib/agents.sh"
+
+AGENT_NAMES=()
+while IFS= read -r name; do
+  AGENT_NAMES+=("${name}")
+done < <(agent_names "${repo_root}/agents")
+if [[ "${#AGENT_NAMES[@]}" -eq 0 ]]; then
+  printf 'no agents/*.md found under %s\n' "${repo_root}" >&2
+  exit 1
+fi
 
 targets=("$@")
 if [[ "${#targets[@]}" -eq 0 || "${targets[0]}" == 'all' ]]; then
@@ -29,30 +39,6 @@ status=0
 fail() {
   printf 'FAIL: %s\n' "$*" >&2
   status=1
-}
-
-frontmatter_keys() {
-  awk '
-    BEGIN { infront = 0 }
-    NR == 1 {
-      if ($0 ~ /^---[[:space:]]*$/) infront = 1
-      next
-    }
-    !infront { exit }
-    /^---[[:space:]]*$/ { exit }
-    /^[[:space:]]*$/ { next }
-    /^[[:space:]]*#/ { next }
-    /^[[:space:]]/ { next }
-    {
-      if (match($0, /^[^:]+:/)) {
-        key = substr($0, 1, RLENGTH - 1)
-        sub(/[[:space:]]+$/, "", key)
-      } else {
-        key = $0
-      }
-      print key
-    }
-  ' "$1"
 }
 
 # Succeeds when the frontmatter of file $1 sets top-level key $2 to the plain value $3.
