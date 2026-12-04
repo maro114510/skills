@@ -59,9 +59,10 @@ The repository ID is `R_kgDOR_3Rlw`. The category ID is `DIC_kwDOR_3Rl84DKbjP` f
 gh api graphql -f query='query($q:String!){search(type:DISCUSSION,query:$q,first:10){nodes{... on Discussion{number title url}}}}' \
   -f q='repo:maro114510/skills <words>'
 # Read a Discussion: its ID, body, state, and comments
-gh api graphql -f query='query($n:Int!,$after:String){repository(owner:"maro114510",name:"skills"){discussion(number:$n){id title body closed comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{url body replies(first:100){nodes{url body}}}}}}}' \
+gh api graphql -f query='query($n:Int!,$after:String){repository(owner:"maro114510",name:"skills"){discussion(number:$n){id title body closed comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id url body author{login} replies(first:100){pageInfo{hasNextPage endCursor} nodes{url body author{login}}}}}}}}' \
   -F n=<number>
 # While hasNextPage is true, repeat it with -f after=<endCursor> before deciding anything
+# When a comment's replies report hasNextPage, read the rest through node(id:<comment id>){... on DiscussionComment{replies(first:100,after:<endCursor>){pageInfo{hasNextPage endCursor} nodes{url body author{login}}}}} before deciding anything
 # Post
 gh api graphql -f query='mutation($r:ID!,$c:ID!,$t:String!,$b:String!){createDiscussion(input:{repositoryId:$r,categoryId:$c,title:$t,body:$b}){discussion{url}}}' \
   -f r=R_kgDOR_3Rlw -f c=<category> -f t='<title>' -F b=@<body-file>
