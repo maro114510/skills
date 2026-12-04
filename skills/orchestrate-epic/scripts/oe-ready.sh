@@ -56,6 +56,7 @@
 # 4. Repository activity gives the push time of each head.
 # 5. One read per open Issue gives everything else, the working marker in its body included.
 #    A closed Issue is done on read 1 alone and gets no read of its own.
+#    If the Issue has a start ID and more than 100 comments, read all comments to find its first end record.
 # 6. With OE_READY_CACHE, one light read of each open pull request gives its update time, whether it conflicts,
 #    its review threads, and the state of its head's checks.
 #    An open Issue is read again only when its update time, its dependencies, the head of its pull request, that head's verdict or its time, or the light read changed,
@@ -308,6 +309,16 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
   response="$(gh_read api graphql -f query="${issue_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" -F num="${n}" \
     -f branch="${branch_prefix}${n}" -f ref="refs/heads/${branch_prefix}${n}" 2>"${err}")" ||
     fail "Issue #${n} read failed: $(head -n1 "${err}")"
+  # An active marker's end record can predate the last 100 comments.
+  if jq -e "$(program '.data.repository.issue
+    | (.comments.totalCount > (.comments.nodes | length)) and ((.body // "" | working_marker | .id) != null)')" \
+    <<<"${response}" >/dev/null; then
+    comments="$(read_issue_comments "${repo}" "${n}" 2>"${err}")" ||
+      fail "reading the comments of Issue #${n} failed: $(head -n1 "${err}")"
+    response="$(jq -c --slurpfile comments <(printf '%s' "${comments}") \
+      '.data.repository.issue.comments.nodes = $comments[0]' <<<"${response}")" ||
+      fail "the comments of Issue #${n} are unreadable"
+  fi
   response="$(all_commits "${response}")" || exit 1
   response="$(all_checks "${response}")" || exit 1
   line="$(jq -r "$(program classify "${pr_heads%,}")" <<<"${response}" 2>"${err}")" ||

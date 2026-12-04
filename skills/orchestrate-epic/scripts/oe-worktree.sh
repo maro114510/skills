@@ -6,8 +6,8 @@
 #
 # Usage
 #
-#   oe worktree add <issue-number> [--detach]
-#   oe worktree remove <issue-number>
+#   oe worktree add <issue-number> [--detach] [--start-id <id>]
+#   oe worktree remove <issue-number> [--start-id <id>]
 #
 # - Run it from the shared checkout or any worktree of the same clone.
 # - The worktree lives at <root>/issue-<number>, where <root> is what worktree_root in oe-config.sh prints.
@@ -20,6 +20,8 @@
 #
 # - add replaces a leftover worktree at the path, so a fresh agent starts from what origin holds.
 # - Only a worktree of this clone is ever replaced or removed; any other directory at the path stays.
+# - With --start-id, add marks the new worktree and remove checks the mark before removing it.
+# - A per-Issue file lock covers replacement and removal, including the ownership check.
 #
 # Exit codes
 #
@@ -28,6 +30,7 @@
 # | 0 | Done |
 # | 1 | Git failed, the branch is not on origin for add --detach, or the path holds something oe did not create |
 # | 2 | The arguments are invalid, or this is not a Git repository |
+# | 4 | The worktree exists but does not belong to the requested start |
 set -uo pipefail
 
 # A repository selected by the caller's environment must never reach these commands.
@@ -41,8 +44,8 @@ source "${dir}/oe-bot.sh"
 
 usage() {
   echo "$1" >&2
-  echo "Usage: oe worktree add <issue-number> [--detach]" >&2
-  echo "       oe worktree remove <issue-number>" >&2
+  echo "Usage: oe worktree add <issue-number> [--detach] [--start-id <id>]" >&2
+  echo "       oe worktree remove <issue-number> [--start-id <id>]" >&2
   exit 2
 }
 
@@ -51,22 +54,41 @@ fail() {
   exit 1
 }
 
-[[ $# -eq 2 || $# -eq 3 ]] || usage "Expected add|remove <issue-number>"
+[[ $# -ge 2 ]] || usage "Expected add|remove <issue-number>"
 [[ "$1" == add || "$1" == remove ]] || usage "Unknown subcommand: $1"
 [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage "Invalid Issue number: $2"
 cmd="$1"
 n="$2"
 detach=0
-if [[ $# -eq 3 ]]; then
-  [[ "${cmd}" == add && "$3" == --detach ]] || usage "Unknown option: $3"
+start_id=""
+shift 2
+if [[ "${cmd}" == add && "${1:-}" == --detach ]]; then
   detach=1
+  shift
 fi
+if [[ "${1:-}" == --start-id ]]; then
+  [[ "${2:-}" =~ ^[0-9a-f]{32}$ ]] || usage "Expected a 32-digit hexadecimal start ID"
+  start_id="$2"
+  shift 2
+fi
+[[ $# -eq 0 ]] || usage "Unknown option: $1"
 branch="${branch_prefix}${n}"
 
 common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || usage "Not inside a Git repository"
 root="$(worktree_root)" || fail "cannot find the main checkout"
 [[ "${root}" == /* ]] || usage "OE_WORKTREE_ROOT must be an absolute path"
 wt="${root}/issue-${n}"
+
+lock_worktree() {
+  exec 9>"${common}/oe-worktree-${n}.lock" || fail "cannot open the lock for Issue #${n}"
+  if command -v flock >/dev/null; then
+    flock -x 9 || fail "cannot lock the worktree for Issue #${n}"
+  else
+    # Perl can lock the same inherited descriptor on systems without the flock command.
+    perl -MFcntl=:flock -e 'flock STDIN, LOCK_EX or die "flock: $!\n"' <&9 ||
+      fail "cannot lock the worktree for Issue #${n}"
+  fi
+}
 
 # Succeeds when $wt is the top of a worktree of this clone, not just a directory that happens to sit there.
 is_our_worktree() {
@@ -87,6 +109,16 @@ remove_worktree() {
 }
 
 if [[ "${cmd}" == remove ]]; then
+  lock_worktree
+  if [[ -n "${start_id}" ]]; then
+    [[ -e "${wt}" || -L "${wt}" ]] || exit 0
+    if ! is_our_worktree ||
+      ! worktree_gitdir="$(git -C "${wt}" rev-parse --absolute-git-dir)" ||
+      [[ ! -f "${worktree_gitdir}/oe-start-id" || "$(<"${worktree_gitdir}/oe-start-id")" != "${start_id}" ]]; then
+      echo "oe worktree: ${wt} does not belong to start ${start_id}" >&2
+      exit 4
+    fi
+  fi
   remove_worktree
   if git show-ref --verify --quiet "refs/heads/${branch}"; then
     git branch --quiet -D "${branch}" || fail "removed ${wt}, but cannot delete the local branch ${branch}"
@@ -115,6 +147,7 @@ fetched="${tracking#refs/remotes/origin/}"
 bot_git fetch --quiet origin "+refs/heads/${fetched}:${tracking}" || fail "cannot fetch ${fetched} from origin"
 git rev-parse --verify --quiet "${tracking}^{commit}" >/dev/null || fail "cannot read the fetched ${fetched}"
 
+lock_worktree
 remove_worktree
 mkdir -p "${root}" || fail "cannot create ${root}"
 if ((detach)); then
@@ -125,6 +158,13 @@ elif [[ -n "${start}" ]]; then
 else
   git worktree add --quiet --no-track -B "${branch}" "${wt}" "${tracking}" ||
     fail "cannot create ${wt} on ${branch} from ${fetched}"
+fi
+if [[ -n "${start_id}" ]] && {
+  ! worktree_gitdir="$(git -C "${wt}" rev-parse --absolute-git-dir)" ||
+  ! printf '%s\n' "${start_id}" >"${worktree_gitdir}/oe-start-id"
+}; then
+  remove_worktree
+  fail "cannot record the start ID of ${wt}"
 fi
 bot_identity_apply "${wt}" || {
   git worktree remove --force "${wt}" >/dev/null 2>&1 || true
