@@ -77,8 +77,9 @@ JSON
 
   [ "${status}" -eq 0 ]
   [ "${lines[0]}" = "${skills}/pr-owner/SKILL.md" ]
-  [ "${lines[1]}" = "repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
-  [ "${#lines[@]}" -eq 2 ]
+  [ "${lines[1]}" = 'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' ]
+  [ "${lines[2]}" = "repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
+  [ "${#lines[@]}" -eq 3 ]
   [ "$(git -C "${wt}" branch --show-current)" = feat/issue-5 ]
   [ "$(jq -r '.issues[0].body' "${OE_GITHUB}")" = "## Requirements
 
@@ -94,7 +95,9 @@ JSON
 
   [ "${status}" -eq 0 ]
   [ "${lines[0]}" = "${skills}/pr-verify/SKILL.md" ]
-  [ "${lines[1]}" = "repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
+  [ "${lines[1]}" = 'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' ]
+  [ "${lines[2]}" = "repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
+  [ "${#lines[@]}" -eq 3 ]
   [ "$(git -C "${wt}" rev-parse HEAD)" = "${head}" ]
   [ "$(marker_lines)" = "<!-- oe:working role=verifier at=2027-01-15T08:00:00Z sha=${head} -->" ]
 }
