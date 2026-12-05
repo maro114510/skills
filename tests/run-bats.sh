@@ -3,10 +3,17 @@
 # Usage: tests/run-bats.sh, with BATS_JOBS files at a time, by default the CPU count.
 # Files run through xargs -P, not bats --jobs, because bats --jobs needs GNU parallel.
 # Tests within a file stay serial: no single file dominates the run, and splitting further risks order dependence.
+# A test-*.sh file is a second test format that no run would discover, so it fails the run before any suite starts.
 # tests/bats-version holds the one bats version CI installs; a local bats that differs prints a warning and the run goes on.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+stray="$(find skills tests -name 'test-*.sh' | sort)"
+if [[ -n "${stray}" ]]; then
+  echo "${stray}" | sed 's/^/FAIL /'
+  echo "error: write each shell test as a .bats file, which this runner discovers" >&2
+  exit 1
+fi
 pinned="$(tr -d '[:space:]' <tests/bats-version 2>/dev/null || true)"
 local_version="$(bats --version | sed 's/^Bats //')"
 if [[ "${local_version}" != "${pinned}" ]]; then
