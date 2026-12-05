@@ -3,9 +3,15 @@
 # Usage: tests/run-bats.sh, with BATS_JOBS files at a time, by default the CPU count.
 # Files run through xargs -P, not bats --jobs, because bats --jobs needs GNU parallel.
 # Tests within a file stay serial: no single file dominates the run, and splitting further risks order dependence.
+# tests/bats-version holds the one bats version CI installs; a local bats that differs prints a warning and the run goes on.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+pinned="$(tr -d '[:space:]' <tests/bats-version 2>/dev/null || true)"
+local_version="$(bats --version | sed 's/^Bats //')"
+if [[ "${local_version}" != "${pinned}" ]]; then
+  echo "warning: local bats is ${local_version}, but CI runs ${pinned} from tests/bats-version" >&2
+fi
 jobs="${BATS_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
 logs="$(mktemp -d)"
 trap 'rm -rf "${logs}"' EXIT

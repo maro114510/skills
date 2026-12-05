@@ -85,6 +85,19 @@ action_of_5() {
   [ "$(action_of_5)" = start-owner ]
 }
 
+@test "the person's answer in a clone that opts in writes the decision and comment with the person's token" {
+  git init -q
+  git config skills.bot 'example[bot]'
+  ask
+
+  run env GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=person-token bash "${oe}" question o/r 5 --answer A
+
+  [ "${status}" -eq 0 ]
+  [ "$(comment_count)" -eq 2 ]
+  last_comment | grep -Fxq 'A. Email the team on failure'
+  body_of_5 | grep -Fq 'A. Email the team on failure'
+}
+
 @test "an answer to a hold is written on the Issue against the hold, and oe ready then starts an Owner" {
   bash "${oe}" hold o/r 5 "PR #50 was closed without merging" >/dev/null
   [ "$(action_of_5)" = wait-answer ]
