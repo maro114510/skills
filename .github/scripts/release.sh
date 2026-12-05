@@ -159,7 +159,7 @@ bump() {
   # git-cliff bumps the patch version even when only ci:, test:, and chore: commits follow, and those do not trigger a release.
   while IFS= read -r sha; do
     [[ " ${skipped[*]-} " == *" ${sha} "* ]] && continue
-    if git log -n 1 --format=%s "${sha}" | grep -Eq "${bump_subject}" || git log -n 1 --format=%B "${sha}" | grep -Eq "${bump_footer}"; then
+    if grep -Eq "${bump_subject}" < <(git log -n 1 --format=%s "${sha}") || grep -Eq "${bump_footer}" < <(git log -n 1 --format=%B "${sha}"); then
       found=1
     fi
   done < <(git rev-list "${prev}..${run}")

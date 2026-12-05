@@ -44,7 +44,8 @@
 # | oe-ready-commits.graphql | One more page of the commits of a pull request |
 # | oe-ready-head.graphql | The light read of one open pull request |
 # | oe-ready.jq | Every rule that turns a response into an action |
-# | oe-records.jq | Which comments count as holds, questions, answers, and engineer input |
+# | oe-records.jq | Which comments count as holds, questions, answers, requests, and engineer input |
+# | oe-marker.jq | The working marker and whether it is live, which oe question reads too |
 # | oe-config.sh | The limits and names shared with oe's writers |
 #
 # Reads, in order
@@ -98,8 +99,9 @@ checks_query="$(<"${dir}/oe-ready-checks.graphql")" || fail "cannot read oe-read
 commits_query="$(<"${dir}/oe-ready-commits.graphql")" || fail "cannot read oe-ready-commits.graphql"
 head_query="$(<"${dir}/oe-ready-head.graphql")" || fail "cannot read oe-ready-head.graphql"
 trust="$(<"${dir}/oe-records.jq")" || fail "cannot read oe-records.jq"
+marker="$(<"${dir}/oe-marker.jq")" || fail "cannot read oe-marker.jq"
 rules="$(<"${dir}/oe-ready.jq")" || fail "cannot read oe-ready.jq"
-rules="${trust}"$'\n'"${rules}"
+rules="${trust}"$'\n'"${marker}"$'\n'"${rules}"
 bot="$(bot_def)" || usage "Invalid git config skills.bot"
 
 # Prints the jq program that runs the entry point $1 of oe-ready.jq, with pr_heads set to $2.
@@ -159,7 +161,7 @@ all_checks() {
     [[ -n "${at}" ]] || break
     IFS=$'\t' read -r oid cursor < <(jq -r --argjson at "${at}" \
       'getpath($at) | "\(.oid)\t\(.statusCheckRollup.contexts.pageInfo.endCursor)"' <<<"${response}")
-    [[ "${oid}" =~ ^[0-9a-f]{40}$ && -n "${cursor}" && "${cursor}" != null ]] || fail "checks unreadable"
+    [[ "${oid}" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && -n "${cursor}" && "${cursor}" != null ]] || fail "checks unreadable"
     page="$(gh_read api graphql -f query="${checks_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
       -f oid="${oid}" -f after="${cursor}" --jq '.data.repository.object.statusCheckRollup.contexts' 2>"${err}")" ||
       fail "checks read on ${oid} failed: $(head -n1 "${err}")"
@@ -247,7 +249,7 @@ pr_heads=""
 heads=""
 while IFS=$'\t' read -r n sha pr; do
   [[ -n "${n}" ]] || continue
-  [[ "${n}" =~ ^[1-9][0-9]*$ && "${sha}" =~ ^[0-9a-f]{40}$ && "${pr}" =~ ^[1-9][0-9]*$ ]] || fail "pull request list unreadable"
+  [[ "${n}" =~ ^[1-9][0-9]*$ && "${sha}" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && "${pr}" =~ ^[1-9][0-9]*$ ]] || fail "pull request list unreadable"
   [[ " ${sorted[*]-} " == *" ${n} "* ]] || continue
   states="$(gh_read api "repos/${repo}/commits/${sha}/statuses?per_page=100" --paginate \
     --jq '.[] | select(.context == "'"${verify_context}"'") | "\(.state)\t\(.created_at)"' 2>"${err}")" ||

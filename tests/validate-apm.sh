@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-AGENT_NAMES=(pr-owner pr-verify)
-PORTABLE_AGENT_KEYS='name description mode'
 # OpenCode V2 makes an agent without a mode a primary agent, which its subagent tool refuses to start.
 OPENCODE_AGENT_MODE='subagent'
 OPENCODE_REJECT_MARKER='OpenCode will reject this agent'
@@ -10,6 +8,19 @@ OPENCODE_CLI='opencode'
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/.." && pwd)"
+# shellcheck source-path=SCRIPTDIR
+source "${script_dir}/agent-frontmatter.sh"
+
+agent_names=()
+for agent_path in "${repo_root}"/agents/*.md; do
+  [[ -f "${agent_path}" ]] || continue
+  agent_name="${agent_path##*/}"
+  agent_names+=("${agent_name%.md}")
+done
+if [[ "${#agent_names[@]}" -eq 0 ]]; then
+  printf 'No agent files found under agents/\n' >&2
+  exit 1
+fi
 
 targets=("$@")
 if [[ "${#targets[@]}" -eq 0 || "${targets[0]}" == 'all' ]]; then
@@ -29,30 +40,6 @@ status=0
 fail() {
   printf 'FAIL: %s\n' "$*" >&2
   status=1
-}
-
-frontmatter_keys() {
-  awk '
-    BEGIN { infront = 0 }
-    NR == 1 {
-      if ($0 ~ /^---[[:space:]]*$/) infront = 1
-      next
-    }
-    !infront { exit }
-    /^---[[:space:]]*$/ { exit }
-    /^[[:space:]]*$/ { next }
-    /^[[:space:]]*#/ { next }
-    /^[[:space:]]/ { next }
-    {
-      if (match($0, /^[^:]+:/)) {
-        key = substr($0, 1, RLENGTH - 1)
-        sub(/[[:space:]]+$/, "", key)
-      } else {
-        key = $0
-      }
-      print key
-    }
-  ' "$1"
 }
 
 # Succeeds when the frontmatter of file $1 sets top-level key $2 to the plain value $3.
@@ -76,7 +63,7 @@ frontmatter_has() {
 
 check_claude() {
   local project_dir="$1" name
-  for name in "${AGENT_NAMES[@]}"; do
+  for name in "${agent_names[@]}"; do
     local deployed="${project_dir}/.claude/agents/${name}.md"
     local source_file="${repo_root}/agents/${name}.md"
     if [[ ! -f "${deployed}" ]]; then
@@ -89,13 +76,13 @@ check_claude() {
 
 check_codex() {
   local project_dir="$1" name
-  for name in "${AGENT_NAMES[@]}"; do
+  for name in "${agent_names[@]}"; do
     local deployed="${project_dir}/.codex/agents/${name}.toml"
     if [[ ! -s "${deployed}" ]]; then
       fail "[codex] ${name}.toml was not produced under .codex/agents/"
       continue
     fi
-    if ! grep -q "^name = \"${name}\"$" "${deployed}"; then
+    if ! grep -Fxq "name = \"${name}\"" "${deployed}"; then
       fail "[codex] ${name}.toml is missing a matching name field"
     fi
     if ! grep -q '^developer_instructions = ' "${deployed}"; then
@@ -134,25 +121,22 @@ check_opencode() {
   # OpenCode V2 resolves a project's `.opencode/agents/` only inside a Git worktree, and the temp
   # consumer project is a bare directory, so the agent-load probe below would see no project agents.
   git init -q "${project_dir}"
-  for name in "${AGENT_NAMES[@]}"; do
+  for name in "${agent_names[@]}"; do
     local deployed="${project_dir}/.opencode/agents/${name}.md"
     if [[ ! -f "${deployed}" ]]; then
       fail "[opencode] ${name}.md was not deployed under .opencode/agents/"
       continue
     fi
     while IFS= read -r key; do
-      [[ -n "${key}" ]] || continue
-      if [[ " ${PORTABLE_AGENT_KEYS} " != *" ${key} "* ]]; then
-        fail "[opencode] ${name}.md has non-portable frontmatter key \"${key}\""
-      fi
-    done < <(frontmatter_keys "${deployed}")
+      fail "[opencode] ${name}.md has non-portable frontmatter key \"${key}\""
+    done < <(nonportable_agent_keys "${deployed}")
     if ! frontmatter_has "${deployed}" mode "${OPENCODE_AGENT_MODE}"; then
       fail "[opencode] ${name}.md does not declare mode: ${OPENCODE_AGENT_MODE}, so OpenCode V2 cannot start it as a subagent"
     fi
   done
 
   if grep -q "${OPENCODE_REJECT_MARKER}" "${log_file}" ||
-    tr '\n' ' ' <"${log_file}" | tr -s ' ' | grep -q "${OPENCODE_REJECT_MARKER}"; then
+    grep -q "${OPENCODE_REJECT_MARKER}" < <(tr '\n' ' ' <"${log_file}" | tr -s ' '); then
     fail "[opencode] APM reported an incompatible-frontmatter warning:"
     grep '\[!\]' "${log_file}" | sed 's/^/  /' >&2
   fi
@@ -182,8 +166,8 @@ check_opencode() {
         return
       fi
       missing=0
-      for name in "${AGENT_NAMES[@]}"; do
-        if ! grep -q "${name}" "${list_file}"; then
+      for name in "${agent_names[@]}"; do
+        if ! grep -Fq -- "${name}" "${list_file}"; then
           missing=1
         fi
       done
@@ -202,8 +186,8 @@ check_opencode() {
     sed 's/^/  /' "${list_file}" >&2
     return
   fi
-  for name in "${AGENT_NAMES[@]}"; do
-    if ! grep -q "${name}" "${list_file}"; then
+  for name in "${agent_names[@]}"; do
+    if ! grep -Fq -- "${name}" "${list_file}"; then
       fail "[opencode] ${OPENCODE_CLI} does not list the agent ${name}"
       missing_agent=1
     fi

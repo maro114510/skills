@@ -41,8 +41,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # tests/bats-version is the one place the version lives; tests/run-bats.sh warns a local run when its bats differs.
       - name: Install bats
-        run: sudo apt-get update && sudo apt-get install -y bats
+        run: |
+          version="$(tr -d '[:space:]' < tests/bats-version)"
+          git clone --quiet --depth 1 --branch "v${version}" -c advice.detachedHead=false https://github.com/bats-core/bats-core.git "${RUNNER_TEMP}/bats-core"
+          sudo "${RUNNER_TEMP}/bats-core/install.sh" /usr/local
+          bats --version
 
       # tests/release.bats generates Release notes with the same git-cliff version the release workflow installs.
       - name: Install git-cliff
@@ -80,6 +85,8 @@ jobs:
         uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
         with:
           scandir: '.'
+          # Catches info-level issues (SC2086 quoting, SC2012 ls→find, etc.); ShellCheck 0.12.0 rejects `severity` in .shellcheckrc.
+          severity: info
 
   semgrep:
     name: Semgrep

@@ -9,6 +9,7 @@ repo = "local"
   name = "ShellCheck"
   language = "system"
   entry = "shellcheck"
+  args = ["--severity=info"]
   types = ["shell"]
 
 [[repos]]
