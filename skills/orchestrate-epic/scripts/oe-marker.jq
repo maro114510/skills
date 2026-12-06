@@ -8,7 +8,7 @@ def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
 # A line that does not hold every field in this form is no marker.
 # Older markers may carry their end time inline. New markers carry a unique start ID.
 def marker_pattern:
-  "^<!-- oe:working role=(?<role>owner|verifier) at=(?<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)( sha=(?<sha>[0-9a-f]{40}))?( session=(?<session>[^ ]+))?( start=(?<id>[0-9a-f]{32}))?( ended=(?<ended>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z))? -->$";
+  "^<!-- oe:working role=(?<role>owner|verifier) at=(?<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)( sha=(?<sha>[0-9a-f]{40}|[0-9a-f]{64}))?( session=(?<session>[^ ]+))?( start=(?<id>[0-9a-f]{32}))?( ended=(?<ended>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z))? -->$";
 def working_marker:
   [gsub("\r"; "") | split("\n")[] | sub("[ \t]+$"; "") | select(test(marker_pattern)) | capture(marker_pattern)]
   | last
