@@ -574,3 +574,84 @@ JSON
   [ "$(action_of 5)" = wait-ci ]
   [ "$(issue_reads_of 5)" -eq 1 ]
 }
+
+@test "a comment on an open Issue between two calls makes the next call read the Issue again" {
+  pr_15_checks_running
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  jq '.issues[0].comments = [{"by": "NONE", "at": "07:30", "body": "Thanks"}]' "${OE_GITHUB}" >"${OE_GITHUB}.new" &&
+    mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a head that reaches 10 minutes with no checks between two calls makes the next call read the Issue again, with nothing else changed" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:55"}]}]}
+JSON
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  seven_minutes=420
+
+  OE_NOW=$((OE_NOW + seven_minutes)) run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a call for another Epic reads its open Issue, though a call for the first Epic read the same Issue" {
+  pr_15_checks_running
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+
+  run bash "${oe}" ready o/r 2
+
+  [ "${status}" -eq 0 ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a change of git config skills.bot between two calls makes the next call read the Issue again" {
+  pr_15_checks_running
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.bot GIT_CONFIG_VALUE_0=oe-agent
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "an unreadable cache entry makes the next call read the Issue again" {
+  pr_15_checks_running
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  find "${XDG_CACHE_HOME}" -name 5.json -exec sh -c 'echo "not json" >"$1"' _ {} \;
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a cache that cannot be made still gives the next actions, and the next call reads the Issue again" {
+  pr_15_checks_running
+  # A file where the cache directory would go, as a sandbox that denies the write leaves it unmakeable.
+  touch "${XDG_CACHE_HOME}"
+  run --separate-stderr bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
