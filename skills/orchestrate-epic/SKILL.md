@@ -18,6 +18,10 @@ Drive an Epic's child Issues to verified PRs, one step per fresh agent, with eve
 `<skill-dir>` is the directory containing this file, and `<skills-root>` is its parent.
 `oe` below means `bash <skill-dir>/scripts/oe`; each subcommand's header documents its arguments, output, and exit codes.
 
+## Upgrading from a version without start IDs
+
+Pause new starts, let the running agents finish, and stop their older sessions. Upgrade every checkout that runs this skill for the repository before resuming. An older `oe ready` ignores markers with a start ID and can schedule a second agent for the same Issue.
+
 ## Rules
 
 - Never merge, enable auto-merge, approve, or close anything. An engineer merges.
@@ -98,13 +102,14 @@ When the person asks in this conversation for a change to an Issue's work, such 
 A person who wants an Issue started over deletes its branch on GitHub and answers its hold here, and a person who repairs it by hand does that on GitHub. Never start a general agent to repair an Issue, because it leaves no working marker.
 
 For each line to start, run its start command exactly as printed, an `oe start` call that runs every step the start needs.
-On exit 0 it printed the agent's whole prompt; on any other exit, start no agent for that Issue this pass, because the next `oe ready` reads it again.
+On a nonzero exit, start no agent for that Issue this pass, because the next `oe ready` reads it again.
+On exit 0, pass all lines before the last, in order, as the agent's whole prompt. The last line is the `oe end` command for this start, which is never part of the prompt.
 Start the agent in the background where your harness can, so the loop keeps running while it works:
 
 | Start command | Agent type | Prompt |
 |---|---|---|
-| `oe start owner …` | `pr-owner` | Exactly what `oe start` printed |
-| `oe start verifier …` | `pr-verify` | Exactly what `oe start` printed |
+| `oe start owner …` | `pr-owner` | All lines before the last |
+| `oe start verifier …` | `pr-verify` | All lines before the last |
 
 - Start it with the tool the Harnesses table below names for the tools you have.
 - Never give an agent anything else: no PR body, earlier report, or summary, because a Verifier must see only the Issue and the code.
@@ -117,7 +122,7 @@ Pick the first row whose tools you have, by the tool names and parameters you se
 |---|---|---|
 | Claude Code: `Agent` tool | `Agent` with `run_in_background: true`. A plugin install registers the agent as `skills:pr-owner` or `skills:pr-verify`; use the bare name when only that resolves | Bash with `run_in_background: true` |
 | OpenCode V2: `subagent` tool with an `agent` parameter | `subagent` with `agent` set to the agent type and `background: true` | `shell` with `background: true` |
-| DSH: `subagent` tool without an `agent` parameter | `subagent` with `name` set to `<role>-<n>`, `<role>` being `owner` or `verifier` and `<n>` the Issue number, `description` naming the role and the Issue, and `prompt` set to exactly what `oe start` printed. DSH has no agent types, so the prompt alone defines the agent, and the call returns its name at once while it runs in the background | `bash` with `run_in_background: true`, and `--timeout 1800` added to the `oe wait` command, because DSH puts no time limit on a background command |
+| DSH: `subagent` tool without an `agent` parameter | `subagent` with `name` set to `<role>-<n>`, `<role>` being `owner` or `verifier` and `<n>` the Issue number, `description` naming the role and the Issue, and `prompt` set to the prompt from 2.2. DSH has no agent types, so the prompt alone defines the agent, and the call returns its name at once while it runs in the background | `bash` with `run_in_background: true`, and `--timeout 1800` added to the `oe wait` command, because DSH puts no time limit on a background command |
 
 ### 2.3 Wait
 

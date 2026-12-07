@@ -50,10 +50,25 @@ gh_read() {
   return "${rc}"
 }
 
+# Prints the oe end command for Issue $3 of repository $2, with start time $4 and start ID $5.
+# The path to the oe in directory $1 is quoted so a shell reads it back unchanged.
+end_command() {
+  local q="'\\''"
+  printf "bash '%s' end %s %s %s %s" "${1//\'/${q}}/oe" "$2" "$3" "$4" "$5"
+}
+
 # Prints the marker that starts the body of a record of kind $1, such as hold.
 # It must equal marker($kind) in oe-records.jq, which reads what this writes.
 record_marker() {
   printf '<!-- oe:%s -->' "$1"
+}
+
+# Prints all Issue comments in the shape oe-records.jq reads, including the REST spelling of a Bot login.
+read_issue_comments() {
+  local repo="$1" n="$2" comments
+  comments="$(gh_read api "repos/${repo}/issues/${n}/comments?per_page=100" --paginate --jq '.[]')" || return 1
+  jq -cs 'map({authorAssociation: .author_association, body, url: .html_url, createdAt: .created_at,
+      author: {login: ((.user.login // "") | sub("\\[bot\\]$"; "")), __typename: (.user.type // "User")}})' <<<"${comments}"
 }
 
 # Prints the number and head SHA of the newest open PR from Issue branch $2 in repository $1, separated by a tab.
