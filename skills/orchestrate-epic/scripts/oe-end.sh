@@ -22,7 +22,7 @@
 # | 0 | The end is recorded and any matching worktree was removed with its local branch |
 # | 1 | A GitHub read or write, or removing the worktree, failed |
 # | 2 | The arguments are invalid |
-# | 4 | The working marker belongs to another start or is missing, or the local worktree belongs to another start |
+# | 4 | The working marker is missing or belongs to another start, or local cleanup no longer belongs to this start |
 set -uo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

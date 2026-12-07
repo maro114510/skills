@@ -18,6 +18,10 @@ Drive an Epic's child Issues to verified PRs, one step per fresh agent, with eve
 `<skill-dir>` is the directory containing this file, and `<skills-root>` is its parent.
 `oe` below means `bash <skill-dir>/scripts/oe`; each subcommand's header documents its arguments, output, and exit codes.
 
+## Upgrading from a version without start IDs
+
+Pause new starts, let the running agents finish, and stop their older sessions. Upgrade every checkout that runs this skill for the repository before resuming. An older `oe ready` ignores markers with a start ID and can schedule a second agent for the same Issue.
+
 ## Rules
 
 - Never merge, enable auto-merge, approve, or close anything. An engineer merges.

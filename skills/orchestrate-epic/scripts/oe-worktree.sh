@@ -21,6 +21,7 @@
 # - add replaces a leftover worktree at the path, so a fresh agent starts from what origin holds.
 # - Only a worktree of this clone is ever replaced or removed; any other directory at the path stays.
 # - With --start-id, add marks the new worktree and remove checks the mark before removing it.
+#   Once that worktree is gone, retries can finish deleting its branch until another add takes over.
 # - A per-Issue file lock covers replacement and removal, including the ownership check.
 #
 # Exit codes
@@ -30,7 +31,7 @@
 # | 0 | Done |
 # | 1 | Git failed, the branch is not on origin for add --detach, or the path holds something oe did not create |
 # | 2 | The arguments are invalid, or this is not a Git repository |
-# | 4 | The worktree exists but does not belong to the requested start |
+# | 4 | The worktree or pending branch cleanup no longer belongs to the requested start |
 set -uo pipefail
 
 # A repository selected by the caller's environment must never reach these commands.
@@ -73,11 +74,13 @@ if [[ "${1:-}" == --start-id ]]; then
 fi
 [[ $# -eq 0 ]] || usage "Unknown option: $1"
 branch="${branch_prefix}${n}"
+branch_ref="refs/heads/${branch}"
 
 common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || usage "Not inside a Git repository"
 root="$(worktree_root)" || fail "cannot find the main checkout"
 [[ "${root}" == /* ]] || usage "OE_WORKTREE_ROOT must be an absolute path"
 wt="${root}/issue-${n}"
+cleanup="${common}/oe-worktree-${n}.cleanup"
 
 lock_worktree() {
   exec 9>"${common}/oe-worktree-${n}.lock" || fail "cannot open the lock for Issue #${n}"
@@ -111,18 +114,35 @@ remove_worktree() {
 if [[ "${cmd}" == remove ]]; then
   lock_worktree
   if [[ -n "${start_id}" ]]; then
-    [[ -e "${wt}" || -L "${wt}" ]] || exit 0
-    if ! is_our_worktree ||
-      ! worktree_gitdir="$(git -C "${wt}" rev-parse --absolute-git-dir)" ||
-      [[ ! -f "${worktree_gitdir}/oe-start-id" || "$(<"${worktree_gitdir}/oe-start-id")" != "${start_id}" ]]; then
-      echo "oe worktree: ${wt} does not belong to start ${start_id}" >&2
-      exit 4
+    if [[ -e "${wt}" || -L "${wt}" ]]; then
+      if ! is_our_worktree ||
+        ! worktree_gitdir="$(git -C "${wt}" rev-parse --absolute-git-dir)" ||
+        [[ ! -f "${worktree_gitdir}/oe-start-id" || "$(<"${worktree_gitdir}/oe-start-id")" != "${start_id}" ]]; then
+        echo "oe worktree: ${wt} does not belong to start ${start_id}" >&2
+        exit 4
+      fi
+      # Git removes the start ID along with the worktree. Save the branch tip before that happens.
+      expected_head="$(git show-ref --verify --hash "${branch_ref}" 2>/dev/null)" || expected_head=""
+      printf '%s %s\n' "${start_id}" "${expected_head}" >"${cleanup}" ||
+        fail "cannot record branch cleanup for Issue #${n}"
+    else
+      [[ -f "${cleanup}" ]] || exit 0
+      read -r cleanup_id expected_head <"${cleanup}" || fail "cannot read branch cleanup for Issue #${n}"
+      if [[ "${cleanup_id}" != "${start_id}" ]]; then
+        echo "oe worktree: pending branch cleanup does not belong to start ${start_id}" >&2
+        exit 4
+      fi
     fi
   fi
   remove_worktree
-  if git show-ref --verify --quiet "refs/heads/${branch}"; then
+  if branch_head="$(git show-ref --verify --hash "${branch_ref}" 2>/dev/null)"; then
+    if [[ -n "${start_id}" && "${branch_head}" != "${expected_head}" ]]; then
+      echo "oe worktree: ${branch} moved since cleanup started, so it stays" >&2
+      exit 4
+    fi
     git branch --quiet -D "${branch}" || fail "removed ${wt}, but cannot delete the local branch ${branch}"
   fi
+  rm -f "${cleanup}" || fail "cannot clear branch cleanup for Issue #${n}"
   exit 0
 fi
 
@@ -149,6 +169,7 @@ git rev-parse --verify --quiet "${tracking}^{commit}" >/dev/null || fail "cannot
 
 lock_worktree
 remove_worktree
+rm -f "${cleanup}" || fail "cannot clear branch cleanup for Issue #${n}"
 mkdir -p "${root}" || fail "cannot create ${root}"
 if ((detach)); then
   git worktree add --quiet --detach "${wt}" "${tracking}" || fail "cannot create ${wt} at the head of ${branch}"

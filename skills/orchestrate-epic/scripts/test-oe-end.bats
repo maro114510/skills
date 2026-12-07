@@ -119,6 +119,51 @@ owner_worktree() {
   [ "$(end_records)" -eq 1 ]
 }
 
+@test "retrying oe end deletes the branch after an earlier deletion failure" {
+  owner_worktree
+  # A branch checked out elsewhere cannot be deleted, even with -D.
+  git worktree add -q --force "${tmp}/other-worktree" feat/issue-5
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}"
+  [ "${status}" -eq 1 ]
+  [ ! -e "${wt}" ]
+  git show-ref --verify --quiet refs/heads/feat/issue-5
+
+  git worktree remove "${tmp}/other-worktree"
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}"
+  [ "${status}" -eq 0 ]
+  [ "$(end_records)" -eq 1 ]
+  run git show-ref --verify --quiet refs/heads/feat/issue-5
+  [ "${status}" -ne 0 ]
+}
+
+@test "retrying oe end preserves a branch reused by a successor" {
+  owner_worktree
+  git worktree add -q --force "${tmp}/other-worktree" feat/issue-5
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}"
+  [ "${status}" -eq 1 ]
+  git worktree remove "${tmp}/other-worktree"
+
+  bash "${oe}" worktree add 5 --start-id "${OE_TEST_SUCCESSOR}" >/dev/null
+  git worktree remove "${wt}"
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}"
+  [ "${status}" -eq 0 ]
+  git show-ref --verify --quiet refs/heads/feat/issue-5
+}
+
+@test "retrying oe end preserves a branch that advanced after the worktree was removed" {
+  owner_worktree
+  git worktree add -q --force "${tmp}/other-worktree" feat/issue-5
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}"
+  [ "${status}" -eq 1 ]
+  git -C "${tmp}/other-worktree" commit -q --allow-empty -m 'new work'
+  head="$(git -C "${tmp}/other-worktree" rev-parse HEAD)"
+  git worktree remove "${tmp}/other-worktree"
+
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}"
+  [ "${status}" -eq 4 ]
+  [ "$(git rev-parse refs/heads/feat/issue-5)" = "${head}" ]
+}
+
 @test "readiness uses the first trusted completion even when newer comments fill the GraphQL page" {
   issue_body "<!-- oe:working role=owner at=${at} start=${start_id} -->"
   jq --arg id "${start_id}" '
