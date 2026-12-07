@@ -6,7 +6,6 @@
 # - OE_GITHUB_NEXT swaps in a second state at the second poll, so a change lands at a point the test controls.
 # - OE_WAIT_INTERVAL=0 polls without sleeping, so a test waits only as long as its --timeout.
 # - Every test runs at 08:00 on the same day.
-# - XDG_CACHE_HOME is the test's own directory, so oe ready's cache never outlives a test.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
 setup() {
@@ -20,6 +19,7 @@ setup() {
   export OE_WAIT_INTERVAL=0
   export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig"
   export GIT_CONFIG_NOSYSTEM=1
+  # oe ready keeps its cache here, so the cache never outlives a test.
   export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
   cd "${BATS_TEST_TMPDIR}" || return 1
   unset OE_WORKTREE_ROOT

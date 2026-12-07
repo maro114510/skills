@@ -35,9 +35,9 @@ oe starts no agent, edits no code, never merges a PR, and never writes to a PR's
 
 | Part | Job | Writes to |
 |---|---|---|
-| oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title. A wait-agent line carries the oe end command for the working marker's start, so a session that lost oe start's output to a compaction still records the end of an agent whose marker is live | nothing |
+| oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title. A wait-agent line carries the oe end command for the working marker's start, so a session that lost oe start's output to a compaction still records the end of an agent whose marker is live | A local cache of each open Issue's line, per repository and Epic, which only saves reads |
 | oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and prints the agent's prompt and the oe end command for this start | The working marker in the Issue body, and the PR's draft state as Draft state under Source of Truth says |
-| oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | nothing |
+| oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | oe ready's local cache |
 | oe hold | Records that an Issue waits on the person, with the reason oe ready gave | An Issue comment |
 | oe brief | Builds the brief handed to an Owner or a Verifier | nothing |
 | oe end | Records that an agent ended, then removes its worktree through oe worktree. It records only the fact and the time, never what the agent reported. It names the start time of its agent's marker, and when the Issue's marker has another start time, it writes nothing and removes nothing, so an agent that outlived its marker never ends a later agent's marker or removes its worktree | The end time in the working marker in the Issue body, and a local worktree and branch |

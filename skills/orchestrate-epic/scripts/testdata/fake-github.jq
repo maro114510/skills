@@ -49,6 +49,7 @@
 # | title | The Issue title, as the Epic read shows it | Issue N |
 # | closed | Whether the Issue is closed as completed | false |
 # | updated | When the Issue last changed, as the Epic read shows it | The latest comment, or 07:00 |
+# | writes | How many writes oe made to the Issue, each of which moves its update time on by a second | 0 |
 # | body | The Issue body, where oe start writes its working marker | Empty |
 # | blocked_by | Dependencies, each with a number and a state of open, completed, or not_planned | None |
 # | branch | Whether the branch feat/issue-N exists | false |
@@ -129,6 +130,8 @@ def rollup: rollup_nodes | contexts_page(0);
 
 # When GitHub shows an Issue as changed: a comment moves it, as it does on GitHub.
 def issue_updated: .updated // ([.comments[]?.at] + ["07:00"] | max);
+# Each write oe made moves the update time on by a second, as GitHub moves it on every write, though the fake clock stands still.
+def issue_updated_at: "2027-01-15T\(issue_updated):\(.writes // 0 | tostring | if length < 2 then "0" + . else . end)Z";
 
 def blocked_by($i):
   {totalCount: ($i.blocked_by // [] | length), nodes: [$i.blocked_by[]? | {number,
@@ -141,7 +144,7 @@ def epic_response:
       defaultBranchRef: {name: "main"},
       issue: {subIssues: {totalCount: (.issues | length),
         nodes: [.issues[] | . as $i | {number, title: (.title // "Issue \(.number)"), state: (if .closed then "CLOSED" else "OPEN" end),
-          updatedAt: (issue_updated | time), blockedBy: blocked_by($i),
+          updatedAt: issue_updated_at, blockedBy: blocked_by($i),
           repository: {nameWithOwner: "o/r"}}]}}}}};
 
 # The head the Issue read sees, which differs from the listed head after a push during the read.

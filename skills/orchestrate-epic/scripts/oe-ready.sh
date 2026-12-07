@@ -2,7 +2,7 @@
 # oe ready
 #
 # Prints the next action of every child Issue of an Epic.
-# It reads GitHub only, through gh, and writes nothing anywhere.
+# It reads GitHub only, through gh, and writes nothing but its own local cache.
 # The actions follow the next-action table in docs/design/orchestrate-epic.md.
 #
 # Usage
@@ -12,9 +12,12 @@
 # - OE_NOW sets the current time in epoch seconds.
 # - OE_READ_TIMEOUT sets the seconds one GitHub read may take, read_timeout by default.
 #   A read that has not returned by then fails as any failed read does, so a run fails within that time of starting the read that hangs.
-# - OE_READY_CACHE names a directory in which oe ready keeps what it read of each open Issue, which oe wait sets for the polls of one call.
-#   A later run reads an open Issue again only when what the lighter reads below show has changed, or a time that decides its action has passed.
-#   A run without it reads every open Issue.
+# - oe ready keeps what it read of each open Issue in a cache per repository and Epic, under $XDG_CACHE_HOME/orchestrate-epic/ready, ~/.cache by default,
+#   which every oe ready run and every poll of oe wait share, so a wake that runs oe ready and then oe wait reads no unchanged Issue twice.
+#   A later run reads an open Issue again only when what the lighter reads below show has changed, a time that decides its action has passed,
+#   or the rules, queries, limits, or skills.bot that made the cached line differ; a missing or unreadable entry is read again too.
+#   The cache only saves reads and can be deleted at any time. When it cannot be made, a run reads every open Issue.
+# - OE_READY_CACHE names another directory to use as that cache.
 #
 # Output
 #
@@ -56,7 +59,7 @@
 # 4. Repository activity gives the push time of each head.
 # 5. One read per open Issue gives everything else, the working marker in its body included.
 #    A closed Issue is done on read 1 alone and gets no read of its own.
-# 6. With OE_READY_CACHE, one light read of each open pull request gives its update time, whether it conflicts,
+# 6. With the cache, one light read of each open pull request gives its update time, whether it conflicts,
 #    its review threads, and the state of its head's checks.
 #    An open Issue is read again only when its update time, its dependencies, the head of its pull request, that head's verdict or its time, or the light read changed,
 #    or at the time next_deadline in oe-ready.jq gives: a head moved during the read, a working marker's end plus 2 minutes or its 6 hours, or a head's 10 minutes with no checks.
@@ -105,6 +108,16 @@ marker="$(<"${dir}/oe-marker.jq")" || fail "cannot read oe-marker.jq"
 rules="$(<"${dir}/oe-ready.jq")" || fail "cannot read oe-ready.jq"
 rules="${trust}"$'\n'"${marker}"$'\n'"${rules}"
 bot="$(bot_def)" || usage "Invalid git config skills.bot"
+
+# The cache directory of this repository and Epic, OE_READY_CACHE when set, and empty when none can be made.
+# It is made at the first write, so a run that reads no Issue leaves nothing behind.
+cache="${OE_READY_CACHE:-}"
+if [[ -z "${cache}" && -n "${XDG_CACHE_HOME:-${HOME:-}}" ]]; then
+  cache="${XDG_CACHE_HOME:-${HOME}/.cache}/orchestrate-epic/ready/$(tr '[:upper:]' '[:lower:]' <<<"${repo}")/${epic}"
+fi
+# A cached line holds only while the rules, queries, limits, and bot that made it are unchanged, so an upgraded skill never reuses an old line.
+rules_key="$(printf '%s\n' "${rules}" "${bot}" "${issue_query}" "${checks_query}" "${commits_query}" "${head_query}" \
+  "${no_checks_grace}" "${marker_ttl}" "${marker_grace}" "${repair_cap}" "${verify_context}" "${branch_prefix}" | cksum | tr -d ' \t')"
 
 # Prints the jq program that runs the entry point $1 of oe-ready.jq, with pr_heads set to $2.
 program() {
@@ -297,11 +310,11 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
     continue
   fi
   facts=""
-  if [[ -n "${OE_READY_CACHE:-}" ]]; then
+  if [[ -n "${cache}" ]]; then
     facts="$(facts_of "${n}")" || exit 1
-    if [[ -f "${OE_READY_CACHE}/${n}.json" ]] &&
-      line="$(jq -r --argjson facts "${facts}" --argjson now "${now}" \
-        'select(.facts == $facts and (.deadline == null or $now < .deadline)) | .line' "${OE_READY_CACHE}/${n}.json" 2>/dev/null)" &&
+    if [[ -f "${cache}/${n}.json" ]] &&
+      line="$(jq -r --argjson facts "${facts}" --argjson now "${now}" --arg key "${rules_key}" \
+        'select(.key == $key and .facts == $facts and (.deadline == null or $now < .deadline)) | .line' "${cache}/${n}.json" 2>/dev/null)" &&
       [[ -n "${line}" ]]; then
       out+="${line}"$'\n'
       continue
@@ -314,11 +327,20 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
   response="$(all_checks "${response}")" || exit 1
   line="$(jq -r "$(program classify "${pr_heads%,}")" <<<"${response}" 2>"${err}")" ||
     fail "Issue #${n} read failed: $(head -n1 "${err}")"
-  if [[ -n "${facts}" ]]; then
+  # A sandbox that denies writes outside the workspace must still get the actions, so a cache that cannot be made only costs reads.
+  if [[ -n "${facts}" ]] && ! mkdir -p "${cache}" 2>/dev/null; then
+    echo "oe ready: cannot make the cache ${cache}; reading every open Issue" >&2
+    cache=""
+  elif [[ -n "${facts}" ]]; then
     deadline="$(jq -r "$(program next_deadline "${pr_heads%,}")" <<<"${response}" 2>"${err}")" ||
       fail "Issue #${n} read failed: $(head -n1 "${err}")"
-    jq -n --argjson facts "${facts}" --arg line "${line}" --argjson deadline "${deadline:-null}" '{facts: $facts, line: $line, deadline: $deadline}' \
-      >"${OE_READY_CACHE}/${n}.json" || fail "cannot write the cache of Issue #${n}"
+    # The entry is written aside and renamed, so a run alongside never reads half of it.
+    entry="$(mktemp "${cache}/.${n}.json.XXXXXX")" || fail "cannot write the cache of Issue #${n}"
+    if ! jq -n --arg key "${rules_key}" --argjson facts "${facts}" --arg line "${line}" --argjson deadline "${deadline:-null}" \
+      '{key: $key, facts: $facts, line: $line, deadline: $deadline}' >"${entry}" || ! mv -f "${entry}" "${cache}/${n}.json"; then
+      rm -f "${entry}"
+      fail "cannot write the cache of Issue #${n}"
+    fi
   fi
   out+="${line}"$'\n'
 done

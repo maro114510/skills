@@ -10,6 +10,8 @@
 
 setup() {
   bats_require_minimum_version 1.5.0
+  # oe ready keeps its cache here, so the cache never outlives a test.
+  export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
   export OE_STATE_DIR="${BATS_TEST_TMPDIR}/state"
   oe="${BATS_TEST_DIRNAME}/oe"
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
@@ -169,6 +171,8 @@ JSON
 
   # The Epic read, the Issue read, the pull request list, the commit statuses, and the push activity.
   for read in subIssues "num=5" /pulls /statuses /activity; do
+    # A cached Issue is not read again, so each run starts without the cache.
+    rm -rf "${XDG_CACHE_HOME}"
     GH_FAIL="${read}" run --separate-stderr bash "${oe}" ready o/r 1
 
     [ "${status}" -eq 1 ]
@@ -771,7 +775,7 @@ JSON
 @test "an Owner's marker with no end time waits at 2 hours and at 5 hours 59 minutes, and is held as expired at 6 hours" {
   for started in 06:00 02:01; do
     github <<JSON
-{"issues": [{"number": 5, "body": $(marker_body owner "${started}")}]}
+{"issues": [{"number": 5, "updated": "${started}", "body": $(marker_body owner "${started}")}]}
 JSON
 
     run bash "${oe}" ready o/r 1
@@ -780,7 +784,7 @@ JSON
     [ "$(action_of 5)" = wait-agent ]
   done
   github <<JSON
-{"issues": [{"number": 5, "body": $(marker_body owner 02:00)}]}
+{"issues": [{"number": 5, "updated": "02:00", "body": $(marker_body owner 02:00)}]}
 JSON
 
   run bash "${oe}" ready o/r 1
@@ -797,6 +801,7 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
+    "updated": "${started}",
     "body": $(marker_body verifier "${started}" "${pr50}"),
     "pull_requests": [{"number": 50, "opened": "01:40", "checks": {"test": "success"}}]
   }]
@@ -813,6 +818,7 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
+    "updated": "02:00",
     "body": $(marker_body verifier 02:00 "${pr50}"),
     "pull_requests": [{"number": 50, "opened": "01:40", "checks": {"test": "success"}}]
   }]
@@ -854,6 +860,7 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
+    "updated": "07:58",
     "body": $(marker_body verifier 07:30 "${pr50}" 07:58),
     "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
   }]
@@ -870,6 +877,7 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
+    "updated": "07:59",
     "body": $(marker_body verifier 07:30 "${pr50}" 07:59),
     "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
   }]

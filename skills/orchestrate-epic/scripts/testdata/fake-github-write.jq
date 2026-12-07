@@ -26,7 +26,7 @@ def create_ref:
 def assign($n):
   $state
   | if ([.issues[] | select(.number == $n)] | length) == 0 then {error: "Not Found (HTTP 404)"}
-    else {state: (.issues |= map(if .number == $n then .assignees += [$fields["assignees[]"]] else . end)),
+    else {state: (.issues |= map(if .number == $n then .assignees += [$fields["assignees[]"]] | .writes += 1 else . end)),
       response: {number: $n}}
     end;
 
@@ -44,13 +44,13 @@ def comment($n):
 def edit_issue($n):
   $state
   | if ([.issues[] | select(.number == $n)] | length) == 0 then {error: "Not Found (HTTP 404)"}
-    else {state: (.issues |= map(if .number == $n then .body = $fields.body else . end)),
+    else {state: (.issues |= map(if .number == $n then .body = $fields.body | .writes += 1 else . end)),
       response: {number: $n, body: $fields.body}}
     end;
 
 def edit_pull($n):
   if ([$state.issues[].pull_requests[]? | select(.number == $n)] | length) == 0 then {error: "Not Found (HTTP 404)"}
-  else {state: ($state | .issues |= map(.pull_requests |= (if . == null then . else map(if .number == $n then .body = $fields.body else . end) end))),
+  else {state: ($state | .issues |= map(.pull_requests |= (if . == null then . else map(if .number == $n then .body = $fields.body | .writes += 1 else . end) end))),
     response: {number: $n, body: $fields.body}}
   end;
 

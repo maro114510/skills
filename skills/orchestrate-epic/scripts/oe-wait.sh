@@ -2,7 +2,7 @@
 # oe wait
 #
 # Blocks inside one call until oe ready's next actions change, so waiting for CI or a human costs the session no tokens.
-# It reads GitHub only through oe ready, and writes nothing.
+# It reads GitHub only through oe ready, and writes nothing but oe ready's local cache.
 #
 # Usage
 #
@@ -17,8 +17,7 @@
 # - OE_WAIT_INTERVAL sets the seconds between two polls, wait_interval by default.
 # - OE_READ_TIMEOUT sets the seconds one GitHub read may take, as in oe ready.
 #
-# The polls of one call share a cache that oe ready keeps, so an open Issue is read again only when oe ready's header says it changed.
-# The cache lives in a temporary directory that the call removes when it ends.
+# Its polls use the cache that oe ready keeps across calls, so an open Issue is read again only when oe ready's header says it changed.
 #
 # A failed oe ready run ends nothing: the next run comes one poll interval later.
 # The exception is a failure with the GraphQL rate limit exhausted, which another job on the same account can cause at any time:
@@ -94,8 +93,6 @@ utc_time() {
 }
 
 rate_reset=0
-cache="$(mktemp -d)" || usage "mktemp failed"
-trap 'rm -rf "${cache}"' EXIT
 
 # Sets rate_reset to the epoch second at which the exhausted GraphQL bucket refills, and shows it, or to 0 when the bucket is not exhausted.
 # A failed rate_limit read leaves it 0, so the failure is treated like any other.
@@ -122,7 +119,7 @@ pause() {
 # oe ready's own stderr names the failed read.
 poll() {
   local out rc
-  out="$(OE_READY_CACHE="${cache}" bash "${dir}/oe-ready.sh" "${repo}" "${epic}")" && rc=0 || rc=$?
+  out="$(bash "${dir}/oe-ready.sh" "${repo}" "${epic}")" && rc=0 || rc=$?
   rate_reset=0
   if ((rc == 1)); then
     check_rate_limit
