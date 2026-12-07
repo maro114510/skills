@@ -22,7 +22,7 @@ setup() {
   # forks.json the merged pull requests from forks whose head branch has the same name, which only GraphQL lists,
   # and issue.json the Issue.
   # A file exhausted.rest or exhausted.graphql makes every call of that API fail on the rate limit,
-  # exhausted.rest.pulls or exhausted.rest.issue only that REST read,
+  # exhausted.rest.issue only the Issue's REST read,
   # and fail.pulls or fail.issue makes that REST read fail for another reason.
   # A GraphQL-backed call fails the test in teardown unless the same read through REST failed on the rate limit first.
   gh_dir="${work}/gh"
