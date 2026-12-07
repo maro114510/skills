@@ -479,3 +479,116 @@ EOF
   [[ "${output}" == *"skills.bot.helper"* ]]
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
+
+# A value no GitHub login can be: it has a space and a semicolon.
+malformed_login='bad login;x'
+not_a_login="git config skills.bot is not a GitHub login: ${malformed_login}"
+
+# Asserts that a run read the malformed skills.bot, refused with the one message every reader shares,
+# and reached neither GitHub nor the Bot helper before it.
+refused_as_not_a_login() {
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"${not_a_login}"* ]]
+  [[ "${output}" != *"unexpected gh"* ]]
+  [ ! -e "${tmp}/helper-calls" ]
+}
+
+@test "bot_login prints the same login for the value with and without the [bot] suffix" {
+  git config skills.bot 'maronium[bot]'
+  run bot_login_in "${clone}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "maronium" ]
+
+  git config skills.bot maronium
+  run bot_login_in "${clone}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "maronium" ]
+}
+
+@test "bot_login refuses a value that is not a GitHub login, printing nothing on stdout" {
+  git config skills.bot "${malformed_login}"
+
+  run --separate-stderr bot_login_in "${clone}"
+  [ "${status}" -eq 1 ]
+  [ "${output}" = "" ]
+  [ "${stderr}" = "${not_a_login}" ]
+}
+
+@test "bot_env_start refuses a value that is not a GitHub login instead of acting as the person" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run bot_env_start_in "${clone}" maro/x
+  refused_as_not_a_login
+}
+
+@test "bot_require_ready refuses a value that is not a GitHub login before it asks the helper" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run require_in "${clone}" maro/x
+  refused_as_not_a_login
+}
+
+@test "bot_identity_apply refuses a value that is not a GitHub login and writes no identity" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run apply_in "${clone}" "${wt}"
+  refused_as_not_a_login
+  [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
+  [ "$(git -C "${wt}" config --get user.name)" = "owner" ]
+}
+
+@test "bot_git refuses a value that is not a GitHub login instead of running git as the person" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run bash -c 'cd "$1" && source "$2" && bot_git config --get user.name' _ "${clone}" "${script}"
+  refused_as_not_a_login
+  [[ "${output}" != *"owner"* ]]
+}
+
+@test "oe start refuses a value that is not a GitHub login and starts nothing" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run bash "${start}" owner maro/x 5
+  refused_as_not_a_login
+  [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
+}
+
+@test "oe ready refuses a value that is not a GitHub login" {
+  git config skills.bot "${malformed_login}"
+
+  run bash "${BATS_TEST_DIRNAME}/oe-ready.sh" maro/x 1
+  refused_as_not_a_login
+}
+
+@test "oe question refuses a value that is not a GitHub login before it writes a question" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run bash "${BATS_TEST_DIRNAME}/oe-question.sh" maro/x 5 <<<"What should it do?"
+  refused_as_not_a_login
+}
+
+@test "oe verdict refuses a value that is not a GitHub login in a clone without the Bot identity" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run bash "${BATS_TEST_DIRNAME}/oe-verdict.sh" maro/x 5 "$(printf 'a%.0s' {1..40})" success <<<"Criterion -> met"
+  refused_as_not_a_login
+}
+
+@test "oe verdict refuses a value that is not a GitHub login in a worktree that carries the Bot identity" {
+  opt_in
+  git config --global skills.bot.helper bot-helper
+  run apply_in "${clone}" "${wt}"
+  [ "${status}" -eq 0 ]
+  git config skills.bot "${malformed_login}"
+
+  run bash -c 'cd "$1" && bash "$2" maro/x 5 "$3" success <<<"Criterion -> met"' _ \
+    "${wt}" "${BATS_TEST_DIRNAME}/oe-verdict.sh" "$(printf 'a%.0s' {1..40})"
+  refused_as_not_a_login
+}
