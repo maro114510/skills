@@ -628,11 +628,13 @@ JSON
   [ "$(issue_reads_of 5)" -eq 2 ]
 }
 
-@test "an unreadable cache entry makes the next call read the Issue again" {
+@test "a half-written cache entry makes the next call read the Issue again" {
   pr_15_checks_running
   run bash "${oe}" ready o/r 1
   [ "${status}" -eq 0 ]
-  find "${XDG_CACHE_HOME}" -name 5.json -exec sh -c 'echo "not json" >"$1"' _ {} \;
+  entry="$(find "${XDG_CACHE_HOME}" -name 5.json)"
+  [ -n "${entry}" ]
+  head -c 20 "${entry}" >"${entry}.half" && mv "${entry}.half" "${entry}"
 
   run bash "${oe}" ready o/r 1
 
@@ -650,6 +652,21 @@ JSON
   [ "$(action_of 5)" = wait-ci ]
 
   run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a cached line written by another version of oe's scripts is not reused, and the next call reads the Issue again" {
+  pr_15_checks_running
+  cp -R "${BATS_TEST_DIRNAME}" "${BATS_TEST_TMPDIR}/oe-old"
+  run bash "${BATS_TEST_TMPDIR}/oe-old/oe" ready o/r 1
+  [ "${status}" -eq 0 ]
+  # The next version differs only in a comment, so the version alone decides the read.
+  printf '\n# A later version.\n' >>"${BATS_TEST_TMPDIR}/oe-old/oe-ready.sh"
+
+  run bash "${BATS_TEST_TMPDIR}/oe-old/oe" ready o/r 1
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = wait-ci ]
