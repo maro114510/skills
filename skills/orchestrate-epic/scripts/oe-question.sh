@@ -129,6 +129,8 @@ fail() {
 [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage "Invalid Issue number: $2"
 repo="$1"
 n="$2"
+# Read before bot_env mints a token, so a malformed value stops every mode of this command before it acts.
+bot_login >/dev/null || usage "Invalid git config skills.bot"
 bot_env "${repo}" || fail "cannot act as the Bot on ${repo}"
 
 lang="$(bash "${dir}/../../create-pr/scripts/lang.sh")"
