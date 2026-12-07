@@ -1,5 +1,5 @@
 # Who counts on GitHub, shared by every oe subcommand that reads Issue comments.
-# A subcommand puts this file in front of its own jq program, after the oe_bot definition that bot_def in oe-config.sh prints.
+# A subcommand puts this file in front of its own jq program, after the oe_bot definition that bot_def in oe-bot.sh prints.
 # Each comment or review is read as an object with authorAssociation, body, and, for a comment, author with login and __typename.
 #
 # | Signal | Rule |
