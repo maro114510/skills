@@ -29,11 +29,11 @@
 # Returns 1 with the reason on stderr when the value is not a GitHub login. A caller that reads the login
 # through a command substitution must test that status, or a malformed value passes for an unset one.
 bot_login() {
-  local login
-  login="$(git config --get skills.bot 2>/dev/null)" || login=""
-  login="${login%\[bot\]}"
-  if [[ -n "${login}" && ! "${login}" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]]; then
-    echo "git config skills.bot is not a GitHub login: ${login}" >&2
+  local value login
+  value="$(git config --get skills.bot 2>/dev/null)" || value=""
+  login="${value%\[bot\]}"
+  if [[ -n "${value}" && ! "${login}" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]]; then
+    echo "git config skills.bot is not a GitHub login: ${value}" >&2
     return 1
   fi
   printf '%s\n' "${login}"
