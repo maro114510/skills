@@ -85,6 +85,7 @@ The Harnesses table of the orchestrate-epic skill maps each need below onto one 
 | Executor need | Contract |
 |---|---|
 | Start | The harness starts a fresh agent with a prompt and a working directory, and tells the Coordinator when the agent stops |
+| Stop | Where the harness supports stopping one agent, the person targets that run. The Coordinator can confirm the stop from an end notification or a terminal state that identifies the same run |
 | Signal | The agent's end is the only signal. Everything else the Coordinator learns from GitHub |
 | Permissions | The permission policy is fixed at start, including the push to the Ticket's branch. The agent cannot widen it, and nothing waits for a person |
 | Questions | The agent has no interactive question tool. It writes a Question on the Ticket and stops |

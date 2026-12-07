@@ -217,7 +217,7 @@ sequenceDiagram
 |---|---|
 | An Owner ends with no push and no question | The session runs oe end. 2 minutes later oe ready holds the Issue, and the session asks the person |
 | The session dies with its agents | No end is recorded. A session started later waits on each live marker until 1 hour passes since its start, then holds the Issue |
-| A's marker expires while its Owner is still running, B is ready, and `max-agents` is 1 | The session holds A and asks the person. B waits for the slot, even if the person answers A. Once A's Owner ends or is confirmed stopped, B can start if it is still ready and the slot is free |
+| A's marker expires while its Owner is hung, B is ready, and `max-agents` is 1 | The session holds A and asks the person. B waits for the slot, even if the person answers A. The person stops A's Owner and confirms its exit as described under [Recovering a dispatch slot](#recovering-a-dispatch-slot). The Coordinator can then start B if it is still ready and selected by the normal dispatch order. With A's hold still open and B ready, B takes the slot |
 | Sibling merged | Nothing starts. When the engineer wants B's head to contain A, they update B's branch with GitHub's button, and CI and a Verifier run on the new head |
 
 ## Accepted Risks
@@ -251,7 +251,7 @@ sequenceDiagram
 | Signals that start a repair Owner | Only the repair signals above. Plain PR comments and review bots start nothing |
 | The default branch's checks | oe ready does not read them. A check run by changed paths shows only what the head commit triggered, so a gate on it missed a broken base and held Issues for checks no child PR runs |
 | Waiting | The session waits in oe wait until oe ready's next actions change or an agent it started ends. It ends only when the Epic is done or a person stops it, never after an idle time, failed reads, or every remaining Issue waiting on the person |
-| Agents running at once | 3 Owners and Verifiers combined per session by default, set by the skill's `max-agents` argument. Each agent the session starts keeps its slot until it ends or is confirmed stopped, even after a result, marker expiry, or a hold. A live marker the session cannot match to an agent it tracks also reserves a slot while it stays live |
+| Agents running at once | 3 Owners and Verifiers combined per session by default, set by the skill's `max-agents` argument. Each agent the session starts keeps its slot until it ends or is confirmed stopped, even after a result, marker expiry, or a hold. A live marker the session cannot match to an agent it tracks also reserves a slot while it stays live. See [Recovering a dispatch slot](#recovering-a-dispatch-slot) |
 | Harnesses | The skill's Harnesses table maps the Executor contract of `development-pipeline.md` onto Claude Code, DeepSeek Harness, and OpenCode V2. Agents start with no view of any other session. The target is a harness that runs oe wait in the background, so idle waiting spends no tokens |
 | Agent mode | The agents declare `mode: subagent`, because OpenCode V2 refuses to start an agent without it as a subagent |
 | Worktrees | A replacement leaves the earlier agent's worktree intact until that agent is confirmed stopped. If it starts sooner, it uses a separate worktree that keeps each agent's file writes in its own checkout. The marker guard checks the current start before a push. An agent's worktree is removed when the agent ends, and unpushed work is discarded |
@@ -267,3 +267,9 @@ sequenceDiagram
 | Polling | One light read every 2 minutes. Every child Issue is read only on a change to it, its PR, or its checks, or at a deadline such as a head with no checks for 10 minutes, 2 minutes after a marker's end, or a marker's hour |
 | Open PRs | oe ready reads only the PRs of the child Issues' branches |
 | Rate limit | oe wait waits until the reset time. Any other failed read is tried again at the next poll, and the wait goes on |
+
+### Recovering a dispatch slot
+
+When a hung agent still holds a slot, the person can stop that specific run through the harness. The slot stays occupied until the Coordinator sees the harness's end notification or a terminal state for that same run. The Coordinator handles the confirmed stop as an agent end and reads `oe ready` again. The person can answer the Issue's hold independently of stopping the run.
+
+If the harness cannot confirm an individual stop, the person shuts down the old session and its agents. Before starting a new Coordinator for the Epic, the person verifies that all of the old session's agents have exited, through the harness's run status or by confirming with the host supervisor that the runtime containing the session and all its agents has terminated. The new Coordinator reads Issue state from GitHub and applies the usual slot rules.
