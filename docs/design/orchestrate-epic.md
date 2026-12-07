@@ -35,9 +35,9 @@ oe starts no agent, edits no code, never merges a PR, and never writes to a PR's
 
 | Part | Job | Writes to |
 |---|---|---|
-| oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title. A wait-agent line carries the oe end command for the working marker's start, so a session that lost oe start's output to a compaction still records the end of an agent whose marker is live | nothing |
+| oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title. A wait-agent line carries the oe end command for the working marker's start, so a session that lost oe start's output to a compaction still records the end of an agent whose marker is live | A local cache of each open Issue's line, per repository and Epic, which only saves reads |
 | oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and prints the agent's prompt and the oe end command for this start | The working marker in the Issue body, and the PR's draft state as Draft state under Source of Truth says |
-| oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | nothing |
+| oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | oe ready's local cache |
 | oe hold | Records that an Issue waits on the person, with the reason oe ready gave | An Issue comment |
 | oe brief | Builds the brief handed to an Owner or a Verifier | nothing |
 | oe end | Records that an agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record contains the ID and takes its time from GitHub. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
@@ -264,6 +264,6 @@ sequenceDiagram
 | Draft state | Ready for review marks a judged head, because a merge often came seconds to minutes after CI, before a Verifier ended. A verdict required as a status check is out: the person keeps the right to merge any time, and a repository's rules may belong to another team. The opt-out exists because marking ready asks the code owners, who may be another team, to review at oe's timing |
 | A failure verdict | Repaired by an Owner once per answer, because the person wants the agents to fix it and to be asked only when stuck. Two failures are never compared by criterion, because comparing a model's wording is unreliable |
 | Starting agents | Through oe start, which oe ready prints for each line that starts an agent, because a session that lost the skill to a compaction rebuilt the steps from memory and passed the Epic number as the Issue |
-| Polling | One light read every 2 minutes. Every child Issue is read only on a change to it, its PR, or its checks, or at a deadline such as a head with no checks for 10 minutes, 2 minutes after a marker's end, or a marker's 6 hours |
+| Polling | Every 2 minutes, oe wait checks for changes with light reads. A warm cache uses one batched read of the open child Issues' branch heads. A child Issue is read again when it, its branch, its PR, or its checks change, or at a deadline such as a head with no checks for 10 minutes, 2 minutes after a marker's end, or a marker's 6 hours |
 | Open PRs | oe ready reads only the PRs of the child Issues' branches |
 | Rate limit | oe wait waits until the reset time. Any other failed read is tried again at the next poll, and the wait goes on |

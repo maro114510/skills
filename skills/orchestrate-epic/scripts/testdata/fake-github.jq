@@ -49,6 +49,7 @@
 # | title | The Issue title, as the Epic read shows it | Issue N |
 # | closed | Whether the Issue is closed as completed | false |
 # | updated | When the Issue last changed, as the Epic read shows it | The latest comment, or 07:00 |
+# | writes | How many writes oe made to the Issue, each of which moves its update time on by a second | 0 |
 # | body | The Issue body, where oe start writes its working marker | Empty |
 # | blocked_by | Dependencies, each with a number and a state of open, completed, or not_planned | None |
 # | branch | Whether the branch feat/issue-N exists | false |
@@ -129,6 +130,8 @@ def rollup: rollup_nodes | contexts_page(0);
 
 # When GitHub shows an Issue as changed: a comment moves it, as it does on GitHub.
 def issue_updated: .updated // ([.comments[]?.at] + ["07:00"] | max);
+# Each write oe made moves the update time on by a second, as GitHub moves it on every write, though the fake clock stands still.
+def issue_updated_at: "2027-01-15T\(issue_updated):\(.writes // 0 | tostring | if length < 2 then "0" + . else . end)Z";
 
 def blocked_by($i):
   {totalCount: ($i.blocked_by // [] | length), nodes: [$i.blocked_by[]? | {number,
@@ -141,7 +144,7 @@ def epic_response:
       defaultBranchRef: {name: "main"},
       issue: {subIssues: {totalCount: (.issues | length),
         nodes: [.issues[] | . as $i | {number, title: (.title // "Issue \(.number)"), state: (if .closed then "CLOSED" else "OPEN" end),
-          updatedAt: (issue_updated | time), blockedBy: blocked_by($i),
+          updatedAt: issue_updated_at, blockedBy: blocked_by($i),
           repository: {nameWithOwner: "o/r"}}]}}}}};
 
 # The head the Issue read sees, which differs from the listed head after a push during the read.
@@ -197,6 +200,16 @@ def pull_request:
     commits: (pr_commit_nodes | commits_page(20; null)),
     headRef: {target: {oid: $sha, committedDate: (.committed // .opened | time), statusCheckRollup: rollup}}};
 
+def issue_ref:
+  if .branch then
+    {name: "feat/issue-\(.number)", target: {oid: (.branch_sha // ([.pull_requests[]?] | sort_by(.opened) | last | select(. != null) | read_sha) // default_sha)}}
+  else null end;
+
+def issue_branches_response($query):
+  .issues as $issues
+  | {data: {repository: ([$query | scan("issue_([1-9][0-9]*): ref\\(qualifiedName: \"refs/heads/feat/issue-\\1\"\\)") | .[0] as $n
+    | {key: "issue_\($n)", value: ($issues[] | select(.number == ($n | tonumber)) | issue_ref)}] | from_entries)}};
+
 def issue_response($n):
   (.issues[] | select(.number == $n)) as $i
   | {data: {repository: {
@@ -209,7 +222,7 @@ def issue_response($n):
           nodes: [$i.comments // [] | to_entries | .[-100:][] | .key as $c | .value | author + {createdAt: (.at | time),
             url: "https://github.com/o/r/issues/\($n)#issuecomment-\($c + 1)",
             author: {login: (.login // ""), __typename: (.type // "User")}}]}},
-      ref: (if $i.branch then {name: "feat/issue-\($n)", target: {oid: ($i.branch_sha // ([$i.pull_requests // [] | sort_by(.opened) | reverse | .[0] | select(. != null) | read_sha] | first) // default_sha)}} else null end),
+      ref: ($i | issue_ref),
       pullRequests: {totalCount: (($i.pull_requests // [] | length) + ($i.older_pull_requests // 0)), nodes: [$i.pull_requests // [] | sort_by(.opened) | reverse | .[0:5][] | pull_request]}}}};
 
 # The state of a head's checks, as GitHub reduces them: a failure wins over a running check.
@@ -289,6 +302,7 @@ def compare_response($base; $head):
 
 $state
 | if $call == "epic" then epic_response
+  elif $call == "issue_branches" then issue_branches_response($arg)
   elif $call == "issue" then issue_response($arg | tonumber)
   elif $call == "head" then head_response($arg | tonumber)
   elif $call == "pulls" then open_pull_requests
