@@ -2,11 +2,11 @@
 
 ## Purpose
 
-orchestrate-epic turns an Epic's child Issues into verified PRs in dependency order without a person in the loop, repairing on its own and asking a person only where the table below says. It reads its state only from GitHub, and an engineer does the merging.
+orchestrate-epic turns an Epic's child Issues into verified PRs in dependency order without a person in the loop, repairing on its own and asking a person only where the table below says. It reads each Issue's state from GitHub, and an engineer does the merging.
 
 ## Responsibilities
 
-Each part does one job and stores no state of its own. State lives on GitHub only.
+Each part does one job. Issue state lives on GitHub, and the session uses the harness to track its running agents.
 
 ### Coordinator
 
@@ -217,6 +217,7 @@ sequenceDiagram
 |---|---|
 | An Owner ends with no push and no question | The session runs oe end. 2 minutes later oe ready holds the Issue, and the session asks the person |
 | The session dies with its agents | No end is recorded. A session started later waits on each live marker until 1 hour passes since its start, then holds the Issue |
+| A's marker expires while its Owner is still running, B is ready, and `max-agents` is 1 | The session holds A and asks the person. B waits for the slot, even if the person answers A. Once A's Owner ends or is confirmed stopped, B can start if it is still ready and the slot is free |
 | Sibling merged | Nothing starts. When the engineer wants B's head to contain A, they update B's branch with GitHub's button, and CI and a Verifier run on the new head |
 
 ## Accepted Risks
@@ -232,7 +233,7 @@ sequenceDiagram
 - Writing the working marker is not atomic, so two sessions on the same Epic can start two agents on one Issue. One host runs an Epic at a time
 - When a session dies with its agents, their markers stay live until 1 hour passes since their start: their Issues wait, and a session started in the meantime counts them as running agents
 - When a session that lost oe start's output cannot tell which start an ended agent's was, it records no end, so that Issue waits until 1 hour passes since the marker's start
-- An agent that runs longer than 1 hour has its Issue held while it still works, and the person is asked about a run that may have finished on its own; an answer then starts a second agent beside it, and the first one writes nothing once the second start replaces its marker. Of 370 measured Owner and Verifier runs that gave a result, 14 took longer than an hour, and the person accepted those extra questions in exchange for reaching a hung agent within the hour instead of 6 hours
+- An agent that runs longer than 1 hour without a result has its Issue held while it still works, and the person is asked about a run that may finish on its own. An answer makes a replacement eligible to start, subject to the agent limit and worktree rules below. Of 370 measured Owner and Verifier runs that gave a result, 14 took longer than an hour, and the person accepted those extra questions in exchange for reaching a hung agent within the hour instead of 6 hours
 - An agent reads the marker and then writes, so a start that replaces the marker between the two lets one late write count for the newer start
 - When the agents and the person write as one account, a person's push counts as an Owner's result, and a person's comment or review cannot be told from an agent's
 - oe ready reads only the newest PR with an Issue's branch name, so a newer PR from a fork with that name hides the Issue's own PR
@@ -250,10 +251,10 @@ sequenceDiagram
 | Signals that start a repair Owner | Only the repair signals above. Plain PR comments and review bots start nothing |
 | The default branch's checks | oe ready does not read them. A check run by changed paths shows only what the head commit triggered, so a gate on it missed a broken base and held Issues for checks no child PR runs |
 | Waiting | The session waits in oe wait until oe ready's next actions change or an agent it started ends. It ends only when the Epic is done or a person stops it, never after an idle time, failed reads, or every remaining Issue waiting on the person |
-| Agents running at once | 3 Owners and Verifiers combined per session by default, set by the skill's `max-agents` argument |
+| Agents running at once | 3 Owners and Verifiers combined per session by default, set by the skill's `max-agents` argument. Each agent the session starts keeps its slot until it ends or is confirmed stopped, even after a result, marker expiry, or a hold. A live marker the session cannot match to an agent it tracks also reserves a slot while it stays live |
 | Harnesses | The skill's Harnesses table maps the Executor contract of `development-pipeline.md` onto Claude Code, DeepSeek Harness, and OpenCode V2. Agents start with no view of any other session. The target is a harness that runs oe wait in the background, so idle waiting spends no tokens |
 | Agent mode | The agents declare `mode: subagent`, because OpenCode V2 refuses to start an agent without it as a subagent |
-| Worktrees | An agent's worktree is removed when the agent ends, and unpushed work is discarded |
+| Worktrees | A replacement leaves the earlier agent's worktree intact until that agent is confirmed stopped. If it starts sooner, it uses a separate worktree that keeps each agent's file writes in its own checkout. The marker guard checks the current start before a push. An agent's worktree is removed when the agent ends, and unpushed work is discarded |
 | An agent's end | The session records it on GitHub through oe end, because the person decided that an Owner that pushes nothing asks the person at once, and the next action must still come from GitHub. A fixed deadline alone held an Issue for hours after an early end, and held it while a long run still worked |
 | Acceptance checks | No agent checks a box that needs a human, template boxes included |
 | Answers | The person answers in the session's conversation. The session records the answer through oe, so the next Owner reads it on the Issue |

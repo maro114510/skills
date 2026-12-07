@@ -5,6 +5,8 @@ import Std.Data.HashMap
 
 The model holds one Issue, as `docs/design/design-verification.md` § Scope says, and is written from
 `docs/design/orchestrate-epic.md` alone. Each rule quotes the Design Doc text it encodes, marked `DD:`.
+The start events stand for the next action selected by `oe ready`. Session capacity and worktree
+availability are outside the model.
 
 Times: every event GitHub records takes the next time `now + 4`. A time the host writes, the start and
 end times of the working marker, is that time plus `5 * skew`, so with a skew it lands after the next
