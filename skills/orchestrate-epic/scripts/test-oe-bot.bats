@@ -592,3 +592,26 @@ refused_as_not_a_login() {
     "${wt}" "${BATS_TEST_DIRNAME}/oe-verdict.sh" "$(printf 'a%.0s' {1..40})"
   refused_as_not_a_login
 }
+
+@test "bot_def names the same oe_bot for the value with and without the [bot] suffix" {
+  for value in 'example[bot]' example; do
+    git config skills.bot "${value}"
+    run bash -c 'cd "$1" && source "$2" && bot_def' _ "${clone}" "${script}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = 'def oe_bot: "example";' ]
+  done
+}
+
+@test "oe start, ready, question, and verdict accept the value with and without the [bot] suffix" {
+  for value in 'example[bot]' example; do
+    git config skills.bot "${value}"
+    for run_one in \
+      "bash ${start} owner maro/x 5" \
+      "bash ${BATS_TEST_DIRNAME}/oe-ready.sh maro/x 1" \
+      "bash ${BATS_TEST_DIRNAME}/oe-question.sh maro/x 5" \
+      "bash ${BATS_TEST_DIRNAME}/oe-verdict.sh maro/x 5 $(printf 'a%.0s' {1..40}) success"; do
+      run bash -c "${run_one} <<<'Criterion -> met'"
+      [[ "${output}" != *"is not a GitHub login"* ]]
+    done
+  done
+}
