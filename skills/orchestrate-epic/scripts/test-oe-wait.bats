@@ -672,3 +672,22 @@ JSON
   [ "$(action_of 5)" = wait-ci ]
   [ "$(issue_reads_of 5)" -eq 2 ]
 }
+
+@test "a cache made earlier that can no longer be written still gives the next actions when an Issue changed" {
+  pr_15_checks_running
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  entry="$(find "${XDG_CACHE_HOME}" -name 5.json)"
+  [ -n "${entry}" ]
+  # A later run under a sandbox that denies writes outside the workspace finds the directory but cannot write in it.
+  chmod 555 "$(dirname "${entry}")"
+  jq '.issues[0].comments = [{"by": "NONE", "at": "07:30", "body": "Thanks"}]' "${OE_GITHUB}" >"${OE_GITHUB}.new" &&
+    mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+  chmod 755 "$(dirname "${entry}")"
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
