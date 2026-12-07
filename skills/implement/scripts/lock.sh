@@ -48,9 +48,12 @@ worktree="$(git worktree list --porcelain | awk -v ref="${ref}" '
 # A merged pull request ends the unit only when it merged the branch as it stands now: GitHub keeps a merged pull
 # request under its branch name after the branch is deleted and created again, and that branch is held by a new run.
 # A squash merge leaves the Issue open when the unit did not finish it; the caller decides what comes next.
-merged="$(gh pr list --head "${branch}" --state merged --json headRefOid --jq '.[].headRefOid' 2>/dev/null)" || die "Reading pull requests of ${branch} failed"
+# Both reads go through REST, not gh pr list or gh issue view: those spend the GraphQL limit, which runs out apart
+# from the REST one and would stop the Lock while REST still answers.
+merged="$(gh api --paginate "repos/{owner}/{repo}/pulls?head={owner}:${branch}&state=closed&per_page=100" \
+  --jq '.[] | select(.merged_at != null) | .head.sha' 2>/dev/null)" || die "Reading pull requests of ${branch} failed"
 if grep -qx "${head_sha}" <<<"${merged}"; then
-  state="$(gh issue view "${issue}" --json state --jq .state 2>/dev/null)" || die "Reading Issue ${issue} failed"
-  [[ "${state}" == OPEN ]] && exit 10
+  state="$(gh api "repos/{owner}/{repo}/issues/${issue}" --jq .state 2>/dev/null)" || die "Reading Issue ${issue} failed"
+  [[ "${state}" == open ]] && exit 10
 fi
 exit 20
