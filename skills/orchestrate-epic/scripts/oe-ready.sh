@@ -15,7 +15,7 @@
 # - oe ready keeps what it read of each open Issue in a cache per repository and Epic, under $XDG_CACHE_HOME/orchestrate-epic/ready, ~/.cache by default,
 #   which every oe ready run and every poll of oe wait share, so a wake that runs oe ready and then oe wait reads no unchanged Issue twice.
 #   A later run reads an open Issue again only when what the lighter reads below show has changed, a time that decides its action has passed,
-#   or the rules, queries, limits, or skills.bot that made the cached line differ; a missing or unreadable entry is read again too.
+#   or the version of oe's scripts or skills.bot that made the cached line differ; a missing or unreadable entry is read again too.
 #   The cache only saves reads and can be deleted at any time. When it cannot be made, a run reads every open Issue.
 # - OE_READY_CACHE names another directory to use as that cache.
 #
@@ -115,9 +115,10 @@ cache="${OE_READY_CACHE:-}"
 if [[ -z "${cache}" && -n "${XDG_CACHE_HOME:-${HOME:-}}" ]]; then
   cache="${XDG_CACHE_HOME:-${HOME}/.cache}/orchestrate-epic/ready/$(tr '[:upper:]' '[:lower:]' <<<"${repo}")/${epic}"
 fi
-# A cached line holds only while the rules, queries, limits, and bot that made it are unchanged, so an upgraded skill never reuses an old line.
-rules_key="$(printf '%s\n' "${rules}" "${bot}" "${issue_query}" "${checks_query}" "${commits_query}" "${head_query}" \
-  "${no_checks_grace}" "${marker_ttl}" "${marker_grace}" "${repair_cap}" "${verify_context}" "${branch_prefix}" | cksum | tr -d ' \t')"
+# A cached line holds only while the version of oe's scripts and the bot that made it are unchanged, so an upgraded skill never reuses an old line.
+# The version is the content of every file oe ready reads, since the skill carries no version number of its own.
+rules_key="$({ cat "${dir}"/oe-ready* "${dir}/oe-config.sh" "${dir}/oe-bot.sh" "${dir}/oe-records.jq" "${dir}/oe-marker.jq" &&
+  printf '%s\n' "${bot}"; } | cksum | tr -d ' \t')" || fail "cannot read the version of oe's scripts"
 
 # Prints the jq program that runs the entry point $1 of oe-ready.jq, with pr_heads set to $2.
 program() {
