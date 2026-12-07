@@ -6,6 +6,8 @@ setup() {
   # The developer's own git config and hooks must not reach the repositories built here.
   export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig" GIT_CONFIG_NOSYSTEM=1
   unset GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+  export GH_HOST=github.com
+  unset GH_REPO
   : >"${GIT_CONFIG_GLOBAL}"
   target="${BATS_TEST_DIRNAME}/lock.sh"
   work="${BATS_TEST_TMPDIR}"
@@ -33,30 +35,45 @@ setup() {
   cat >"${work}/bin/gh" <<'GH'
 #!/usr/bin/env bash
 d="${FAKE_GH_DIR}"
+repository="${GH_REPO:-acme/widgets}"
+[[ "${repository}" == */*/* ]] || repository="${GH_HOST}/${repository}"
 call="$*"
 case "$1" in
+browse)
+  [ "${GH_BROWSER:-}" = echo ] || exit 2
+  printf 'https://%s\n' "${repository}"
+  exit 0
+  ;;
 api) cmd=api && shift ;;
 *) cmd="$1 $2" && shift 2 ;;
 esac
-target="" filter="." paginate="" head="" state="" fields=""
+target="" filter="." paginate="" hostname="${GH_HOST}" selected_repo="" fields="" branch="" owner="" repo=""
 while [ $# -gt 0 ]; do
   case "$1" in
   --jq) filter="$2" && shift ;;
-  --head) head="$2" && shift ;;
-  --state) state="$2" && shift ;;
+  --hostname) hostname="$2" && shift ;;
+  --repo) selected_repo="$2" && shift ;;
   --json) fields="$2" && shift ;;
   --paginate) paginate=1 ;;
+  -f)
+    case "$2" in
+    branch=*) branch="${2#branch=}" ;;
+    owner=*) owner="${2#owner=}" ;;
+    repo=*) repo="${2#repo=}" ;;
+    esac
+    shift
+    ;;
   -*) ;;
   *) target="$1" ;;
   esac
   shift
 done
+[ "${cmd}" != api ] || [ "${hostname}" = "${repository%%/*}" ] || exit 1
 [ "${cmd}" = api ] && [ "${target}" = graphql ] && cmd="api graphql"
 case "${cmd}" in
-"api graphql" | "pr list" | "issue view")
-  read="none"
-  [ "${cmd}" = "pr list" ] && read=pulls
-  [ "${cmd}" = "issue view" ] && read=issue
+"api graphql" | "issue view")
+  read=pulls
+  [ "${cmd}" != "issue view" ] || read=issue
   [ -e "${d}/rest-limited.${read}" ] || echo "${call}" >>"${d}/violations"
   if [ -e "${d}/exhausted.graphql" ]; then
     echo "GraphQL: API rate limit already exceeded for user ID 1." >&2
@@ -66,8 +83,8 @@ case "${cmd}" in
 api)
   read="other"
   case "${target}" in
-  "repos/{owner}/{repo}/pulls?"*) read=pulls ;;
-  "repos/{owner}/{repo}/issues/"*) read=issue ;;
+  "repos/acme/widgets/pulls?"*) read=pulls ;;
+  "repos/acme/widgets/issues/"*) read=issue ;;
   esac
   if [ -e "${d}/exhausted.rest" ] || [ -e "${d}/exhausted.rest.${read}" ]; then
     : >"${d}/rest-limited.${read}"
@@ -87,27 +104,33 @@ case "${cmd}" in
 api)
   case "${target}" in
   # Without state=closed the endpoint lists only open pull requests, so a merged one never shows.
-  "repos/{owner}/{repo}/pulls?"*"head={owner}:feat/issue-7"*"state=closed"* | "repos/{owner}/{repo}/pulls?"*"state=closed"*"head={owner}:feat/issue-7"*)
+  "repos/acme/widgets/pulls?"*"head=acme:feat/issue-7"*"state=closed"* | "repos/acme/widgets/pulls?"*"state=closed"*"head=acme:feat/issue-7"*)
     for page in "${d}"/pulls.*.json; do
       jq -r "${filter}" "${page}" || exit 1
       [ -n "${paginate}" ] || break
     done
     ;;
-  "repos/{owner}/{repo}/pulls?"*) echo '[]' | jq -r "${filter}" ;;
-  "repos/{owner}/{repo}/issues/7") jq -r "${filter}" "${d}/issue.json" ;;
+  "repos/acme/widgets/pulls?"*) echo '[]' | jq -r "${filter}" ;;
+  "repos/acme/widgets/issues/7") jq -r "${filter}" "${d}/issue.json" ;;
   *) exit 2 ;;
   esac
   ;;
-"pr list")
-  if [ "${head}" = feat/issue-7 ] && [ "${state}" = merged ]; then
-    jq -s '(.[:-1] | add | map(select(.merged_at != null) | {headRefOid: .head.sha, isCrossRepository: false}))
-      + (.[-1] | map({headRefOid: .head.sha, isCrossRepository: true}))' "${d}"/pulls.*.json "${d}/forks.json"
-  else
-    echo '[]'
-  fi | pick | jq -r "${filter}"
+"api graphql")
+  [ "${branch}" = feat/issue-7 ] && [ "${owner}/${repo}" = acme/widgets ] || exit 2
+  forks="${d}/forks.json"
+  for page in "${d}"/pulls.*.json; do
+    jq -rs "{
+      data: {repository: {pullRequests: {nodes:
+        (.[0] | map(select(.merged_at != null) | {headRefOid: .head.sha, isCrossRepository: false}))
+        + (.[1] // [] | map({headRefOid: .head.sha, isCrossRepository: true}))
+      }}}
+    } | ${filter}" "${page}" "${forks}" || exit 1
+    [ -n "${paginate}" ] || break
+    forks=/dev/null
+  done
   ;;
 "issue view")
-  [ "${target}" = 7 ] || exit 2
+  [ "${target}" = 7 ] && [ "${selected_repo}" = "${repository}" ] || exit 2
   jq '[{state: (.state | ascii_upcase)}]' "${d}/issue.json" | pick | jq -r ".[0] | ${filter}"
   ;;
 *) exit 2 ;;
@@ -232,6 +255,15 @@ origin_head_of() {
   [ "${status}" -eq 20 ]
 }
 
+@test "returns the merged signal through GraphQL when the matching pull request is on a later page" {
+  branch_on_origin
+  merged_pull_at 1111111111111111111111111111111111111111 | jq '. as $pull | [range(100) | $pull]' >"${gh_dir}/pulls.1.json"
+  echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.2.json"
+  rest_exhausted
+  run env GH_REPO=github.example.invalid/acme/widgets bash "${target}" 7 main
+  [ "${status}" -eq 10 ]
+}
+
 @test "returns Busy through GraphQL for a recreated branch whose name an earlier merged pull request also had" {
   branch_on_origin
   echo "[$(merged_pull_at 1111111111111111111111111111111111111111)]" >"${gh_dir}/pulls.1.json"
@@ -279,6 +311,13 @@ origin_head_of() {
   echo "[$(closed_unmerged_pull_at 1111111111111111111111111111111111111111)]" >"${gh_dir}/pulls.1.json"
   echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.2.json"
   run bash "${target}" 7 main
+  [ "${status}" -eq 10 ]
+}
+
+@test "uses the Enterprise repository host for both REST reads when GitHub.com is the CLI default" {
+  branch_on_origin
+  echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
+  run env GH_REPO=github.example.invalid/acme/widgets bash "${target}" 7 main
   [ "${status}" -eq 10 ]
 }
 
