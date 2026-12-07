@@ -48,12 +48,25 @@ worktree="$(git worktree list --porcelain | awk -v ref="${ref}" '
 # A merged pull request ends the unit only when it merged the branch as it stands now: GitHub keeps a merged pull
 # request under its branch name after the branch is deleted and created again, and that branch is held by a new run.
 # A squash merge leaves the Issue open when the unit did not finish it; the caller decides what comes next.
-# Both reads go through REST, not gh pr list or gh issue view: those spend the GraphQL limit, which runs out apart
-# from the REST one and would stop the Lock while REST still answers.
-merged="$(gh api --paginate "repos/{owner}/{repo}/pulls?head={owner}:${branch}&state=closed&per_page=100" \
-  --jq '.[] | select(.merged_at != null) | .head.sha' 2>/dev/null)" || die "Reading pull requests of ${branch} failed"
+# Each read goes through REST first, and through GraphQL only when REST fails on its rate limit: the two limits run out
+# apart, and REST comes first because the GraphQL one is what most gh commands spend.
+# Any other REST failure stops the Lock as before, since GraphQL would not fix it.
+err="$(mktemp)" || die "Creating a temporary file failed"
+trap 'rm -f "${err}"' EXIT
+rest_limited() { grep -qi 'rate limit' "${err}"; }
+
+if ! merged="$(gh api --paginate "repos/{owner}/{repo}/pulls?head={owner}:${branch}&state=closed&per_page=100" \
+  --jq '.[] | select(.merged_at != null) | .head.sha' 2>"${err}")"; then
+  rest_limited || die "Reading pull requests of ${branch} failed"
+  # REST lists only pull requests whose head branch is in this repository; gh pr list also lists forks', so drop them.
+  merged="$(gh pr list --head "${branch}" --state merged --json headRefOid,isCrossRepository \
+    --jq '.[] | select(.isCrossRepository | not) | .headRefOid' 2>/dev/null)" || die "Reading pull requests of ${branch} failed"
+fi
 if grep -qx "${head_sha}" <<<"${merged}"; then
-  state="$(gh api "repos/{owner}/{repo}/issues/${issue}" --jq .state 2>/dev/null)" || die "Reading Issue ${issue} failed"
+  if ! state="$(gh api "repos/{owner}/{repo}/issues/${issue}" --jq .state 2>"${err}")"; then
+    rest_limited || die "Reading Issue ${issue} failed"
+    state="$(gh issue view "${issue}" --json state --jq '.state | ascii_downcase' 2>/dev/null)" || die "Reading Issue ${issue} failed"
+  fi
   [[ "${state}" == open ]] && exit 10
 fi
 exit 20
