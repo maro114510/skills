@@ -45,15 +45,21 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-[ -e "${FAKE_GH_DIR}/fail" ] && { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
+fail() { [ -e "${FAKE_GH_DIR}/fail.$1" ] && echo "HTTP 502: Bad Gateway" >&2 && exit 1; }
 case "${endpoint}" in
-"repos/{owner}/{repo}/pulls?"*"head={owner}:feat/issue-7"*)
+# Without state=closed the endpoint lists only open pull requests, so a merged one never shows.
+"repos/{owner}/{repo}/pulls?"*"head={owner}:feat/issue-7"*"state=closed"* | "repos/{owner}/{repo}/pulls?"*"state=closed"*"head={owner}:feat/issue-7"*)
+  fail pulls
   for page in "${FAKE_GH_DIR}"/pulls.*.json; do
     jq -r "${filter}" "${page}" || exit 1
     [ -n "${paginate}" ] || break
   done
   ;;
-"repos/{owner}/{repo}/issues/7") jq -r "${filter}" "${FAKE_GH_DIR}/issue.json" ;;
+"repos/{owner}/{repo}/pulls?"*) echo '[]' | jq -r "${filter}" ;;
+"repos/{owner}/{repo}/issues/7")
+  fail issue
+  jq -r "${filter}" "${FAKE_GH_DIR}/issue.json"
+  ;;
 *) exit 2 ;;
 esac
 GH
@@ -165,7 +171,15 @@ origin_head_of() {
 
 @test "ends with an error when reading the branch's pull requests fails" {
   branch_on_origin
-  : >"${gh_dir}/fail"
+  : >"${gh_dir}/fail.pulls"
+  run bash "${target}" 7 main
+  [ "${status}" -eq 2 ]
+}
+
+@test "ends with an error when reading the Issue of a merged branch fails" {
+  branch_on_origin
+  echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
+  : >"${gh_dir}/fail.issue"
   run bash "${target}" 7 main
   [ "${status}" -eq 2 ]
 }
