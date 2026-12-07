@@ -217,7 +217,7 @@ def issue_state:
           ($head != null and $head.unreadable == null and $head.pushed > $started)
           or any($comments[]; record("question") and (.createdAt | epoch) > $started)
         else (verdict_of($marker.sha; $rerun_at) | . == "success" or . == "failure" or . == "error") end) as $result
-     | working_state($marker; $result; $answered_at; $rerun_at)
+     | working_state($marker; $comments; $result; $answered_at; $rerun_at)
      end) as $working
   | ($issue.blockedBy
       | if (.nodes | type) != "array" or .totalCount > (.nodes | length)
