@@ -200,6 +200,16 @@ def pull_request:
     commits: (pr_commit_nodes | commits_page(20; null)),
     headRef: {target: {oid: $sha, committedDate: (.committed // .opened | time), statusCheckRollup: rollup}}};
 
+def issue_ref:
+  if .branch then
+    {name: "feat/issue-\(.number)", target: {oid: (.branch_sha // ([.pull_requests[]?] | sort_by(.opened) | last | select(. != null) | read_sha) // default_sha)}}
+  else null end;
+
+def issue_branches_response($query):
+  .issues as $issues
+  | {data: {repository: ([$query | scan("issue_([1-9][0-9]*): ref\\(qualifiedName: \"refs/heads/feat/issue-\\1\"\\)") | .[0] as $n
+    | {key: "issue_\($n)", value: ($issues[] | select(.number == ($n | tonumber)) | issue_ref)}] | from_entries)}};
+
 def issue_response($n):
   (.issues[] | select(.number == $n)) as $i
   | {data: {repository: {
@@ -212,7 +222,7 @@ def issue_response($n):
           nodes: [$i.comments // [] | to_entries | .[-100:][] | .key as $c | .value | author + {createdAt: (.at | time),
             url: "https://github.com/o/r/issues/\($n)#issuecomment-\($c + 1)",
             author: {login: (.login // ""), __typename: (.type // "User")}}]}},
-      ref: (if $i.branch then {name: "feat/issue-\($n)", target: {oid: ($i.branch_sha // ([$i.pull_requests // [] | sort_by(.opened) | reverse | .[0] | select(. != null) | read_sha] | first) // default_sha)}} else null end),
+      ref: ($i | issue_ref),
       pullRequests: {totalCount: (($i.pull_requests // [] | length) + ($i.older_pull_requests // 0)), nodes: [$i.pull_requests // [] | sort_by(.opened) | reverse | .[0:5][] | pull_request]}}}};
 
 # The state of a head's checks, as GitHub reduces them: a failure wins over a running check.
@@ -292,6 +302,7 @@ def compare_response($base; $head):
 
 $state
 | if $call == "epic" then epic_response
+  elif $call == "issue_branches" then issue_branches_response($arg)
   elif $call == "issue" then issue_response($arg | tonumber)
   elif $call == "head" then head_response($arg | tonumber)
   elif $call == "pulls" then open_pull_requests

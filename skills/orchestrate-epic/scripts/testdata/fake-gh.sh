@@ -22,6 +22,7 @@
 # |---|---|
 # | api rate_limit | the buckets, as GH_RATE_LIMIT_UNTIL says |
 # | api graphql with the Epic query | epic |
+# | api graphql with the IssueBranches query | issue_branches QUERY |
 # | api graphql with the checks page query, oid=SHA, and after=CURSOR | checks SHA:CURSOR |
 # | api graphql with the commits page query, number=N, and before=CURSOR | commits N:CURSOR |
 # | api graphql with the pull request query, number=N | head N |
@@ -156,6 +157,8 @@ graphql)
       echo "${reads}" >"${OE_GITHUB}.reads"
       [[ "${reads}" -ne 2 ]] || cp "${OE_GITHUB_NEXT}" "${OE_GITHUB}"
     fi
+  elif [[ "${query}" == *'query IssueBranches('* ]]; then
+    call=issue_branches arg="${query}"
   elif [[ "${query}" == *"object(oid"* ]]; then
     call=checks arg="$(jq -r '"\(.oid):\(.after)"' <<<"${fields}")"
   elif [[ "${query}" == *\$before* ]]; then

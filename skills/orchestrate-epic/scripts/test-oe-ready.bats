@@ -514,9 +514,14 @@ JSON
 
 @test "a merged PR whose branch the engineer deleted is not the PR, so an Owner starts over" {
   github <<'JSON'
-{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}
 JSON
 
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+
+  github <<<"$(jq 'del(.issues[0].branch)' "${OE_GITHUB}")"
   run bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
@@ -530,16 +535,42 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
-    "branch_sha": "cccccccccccccccccccccccccccccccccccccccc",
     "pull_requests": [{"number": 50, "state": "closed", "opened": "07:10"}]
   }]
 }
 JSON
 
   run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+
+  github <<<"$(jq '.issues[0].branch_sha = ("c" * 40)' "${OE_GITHUB}")"
+  run bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = start-owner ]
+}
+
+@test "a shared cache override keeps each repository and Epic's actions separate" {
+  export OE_READY_CACHE="${BATS_TEST_TMPDIR}/shared"
+  github <<JSON
+{"issues": [{"number": 5, "body": $(marker_body owner 07:30)}]}
+JSON
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
+
+  github <<<"$(jq 'del(.issues[0].body)' "${OE_GITHUB}")"
+  run bash "${oe}" ready o/other 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+
+  github <<JSON
+{"issues": [{"number": 5, "body": $(marker_body owner 07:30)}]}
+JSON
+  run bash "${oe}" ready o/other 2
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
 }
 
 @test "an open PR is the PR even when a newer PR from the branch was closed at another head" {

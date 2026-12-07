@@ -17,7 +17,7 @@
 #   A later run reads an open Issue again only when what the lighter reads below show has changed, a time that decides its action has passed,
 #   or the version of oe's scripts or skills.bot that made the cached line differ; a missing or unreadable entry is read again too.
 #   The cache only saves reads and can be deleted at any time. When it cannot be made or written, a run reads every open Issue.
-# - OE_READY_CACHE names another directory to use as that cache.
+# - OE_READY_CACHE names another directory to use as that cache. Entries are still checked against the repository and Epic.
 #
 # Output
 #
@@ -62,7 +62,8 @@
 #    If the Issue has a start ID and more than 100 comments, read all comments to find its first end record.
 # 6. With the cache, one light read of each open pull request gives its update time, whether it conflicts,
 #    its review threads, and the state of its head's checks.
-#    An open Issue is read again only when its update time, its dependencies, the head of its pull request, that head's verdict or its time, or the light read changed,
+#    One batched read gives the current branch heads of open Issues, including those with no open pull request.
+#    An open Issue is read again when its update time, its dependencies, its branch, the head of its pull request, that head's verdict or its time, or the light read changed,
 #    or at the time next_deadline in oe-ready.jq gives: a head moved during the read, a working marker's end plus 2 minutes or its 6 hours, or a head's 10 minutes with no checks.
 #    Until then its line is the one from the run that read it, so the seconds in its reason are from that run.
 #
@@ -112,9 +113,10 @@ bot="$(bot_def)" || usage "Invalid git config skills.bot"
 
 # The cache directory of this repository and Epic, OE_READY_CACHE when set, and empty when none can be made.
 # It is made at the first write, so a run that reads no Issue leaves nothing behind.
+cache_scope="$(LC_ALL=C tr '[:upper:]' '[:lower:]' <<<"${repo}")/${epic}"
 cache="${OE_READY_CACHE:-}"
 if [[ -z "${cache}" && -n "${XDG_CACHE_HOME:-${HOME:-}}" ]]; then
-  cache="${XDG_CACHE_HOME:-${HOME}/.cache}/orchestrate-epic/ready/$(tr '[:upper:]' '[:lower:]' <<<"${repo}")/${epic}"
+  cache="${XDG_CACHE_HOME:-${HOME}/.cache}/orchestrate-epic/ready/${cache_scope}"
 fi
 # A cached line holds only while the version of oe's scripts and the bot that made it are unchanged, so an upgraded skill never reuses an old line.
 # The version is the content of every file oe ready reads, since the skill carries no version number of its own.
@@ -287,6 +289,21 @@ while IFS=$'\t' read -r n sha pr; do
   heads+="${n}"$'\t'"${sha}"$'\t'"${pr}"$'\t'"${verdict}"$'\t'"${verdict_at}"$'\n'
 done <<<"${pulls}"
 
+# A merged or closed PR can still decide an action when its head matches the Issue branch.
+# With no branch snapshot, the full Issue reads below provide the actions and their branch heads.
+branch_refs='{}'
+if [[ -n "${cache}" && -d "${cache}" ]]; then
+  branch_fields="$(jq -r --arg prefix "refs/heads/${branch_prefix}" '
+    to_entries[] | select(.value.state == "OPEN")
+    | "issue_\(.key): ref(qualifiedName: \"\($prefix)\(.key)\") { target { oid } }"' <<<"${epic_facts}")"
+  if [[ -n "${branch_fields}" ]]; then
+    branch_query="$(printf "query IssueBranches(\$owner: String!, \$repo: String!) { repository(owner: \$owner, name: \$repo) {\n%s\n} }" \
+      "${branch_fields}")"
+    branch_refs="$(gh_read api graphql -f query="${branch_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
+      --jq '.data.repository // {}' 2>"${err}")" || branch_refs='{}'
+  fi
+fi
+
 # Prints what an open Issue's action rests on, as one line of JSON, with the light read of its open pull request, read 6, when it has one.
 # It prints the same line while nothing has changed that the action rests on, except a time that decides it.
 facts_of() {
@@ -315,8 +332,10 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
   if [[ -n "${cache}" ]]; then
     facts="$(facts_of "${n}")" || exit 1
     if [[ -f "${cache}/${n}.json" ]] &&
-      line="$(jq -r --argjson facts "${facts}" --argjson now "${now}" --arg key "${rules_key}" \
-        'select(.key == $key and .facts == $facts and (.deadline == null or $now < .deadline)) | .line' "${cache}/${n}.json" 2>/dev/null)" &&
+      line="$(jq -r --argjson facts "${facts}" --argjson now "${now}" --arg key "${rules_key}" --arg scope "${cache_scope}" \
+        --argjson refs "${branch_refs}" --arg ref "issue_${n}" '
+        select(.key == $key and .scope == $scope and .facts == $facts and (.deadline == null or $now < .deadline)
+          and ($refs | has($ref)) and .branch_oid == $refs[$ref].target.oid) | .line' "${cache}/${n}.json" 2>/dev/null)" &&
       [[ -n "${line}" ]]; then
       out+="${line}"$'\n'
       continue
@@ -346,8 +365,10 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
     # A sandbox that denies writes outside the workspace must still get the actions, so a cache that cannot be written only costs reads.
     entry=""
     if ! { mkdir -p "${cache}" && entry="$(mktemp "${cache}/.${n}.json.XXXXXX")" &&
-      jq -n --arg key "${rules_key}" --argjson facts "${facts}" --arg line "${line}" --argjson deadline "${deadline:-null}" \
-        '{key: $key, facts: $facts, line: $line, deadline: $deadline}' >"${entry}" &&
+      jq --arg key "${rules_key}" --arg scope "${cache_scope}" --argjson facts "${facts}" --arg line "${line}" \
+        --argjson deadline "${deadline:-null}" \
+        '{key: $key, scope: $scope, facts: $facts, line: $line, deadline: $deadline, branch_oid: .data.repository.ref.target.oid}' \
+        <<<"${response}" >"${entry}" &&
       mv -f "${entry}" "${cache}/${n}.json"; } 2>/dev/null; then
       [[ -z "${entry}" ]] || rm -f "${entry}"
       echo "oe ready: cannot write the cache ${cache}; reading every open Issue" >&2
