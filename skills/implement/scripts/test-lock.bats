@@ -17,48 +17,98 @@ setup() {
   git -C "${repo}" remote add origin "${origin}"
   git -C "${repo}" push -q origin main
   cd "${repo}" || return 1
-  # The fake gh answers REST reads from files in ${gh_dir}: pulls.<page>.json holds one page of the branch's closed
-  # pull requests, and issue.json the Issue. Every GraphQL-backed command fails on the rate limit, as it does once the
-  # GraphQL limit is spent, and is recorded in ${gh_dir}/graphql, which fails the test in teardown.
+  # The fake gh answers from files in ${gh_dir}, through REST and through GraphQL alike:
+  # pulls.<page>.json holds one REST page of the branch's closed pull requests in this repository,
+  # forks.json the merged pull requests from forks whose head branch has the same name, which only GraphQL lists,
+  # and issue.json the Issue.
+  # A file exhausted.rest or exhausted.graphql makes every call of that API fail on the rate limit,
+  # exhausted.rest.pulls or exhausted.rest.issue only that REST read,
+  # and fail.pulls or fail.issue makes that REST read fail for another reason.
+  # A GraphQL-backed call fails the test in teardown unless the same read through REST failed on the rate limit first.
   gh_dir="${work}/gh"
   mkdir -p "${work}/bin" "${gh_dir}"
   echo '[]' >"${gh_dir}/pulls.1.json"
+  echo '[]' >"${gh_dir}/forks.json"
   echo '{"state":"open"}' >"${gh_dir}/issue.json"
   cat >"${work}/bin/gh" <<'GH'
 #!/usr/bin/env bash
-case "$1 $2" in
-"api graphql" | "pr list" | "issue view")
-  echo "$*" >>"${FAKE_GH_DIR}/graphql"
-  echo "GraphQL: API rate limit already exceeded for user ID 1." >&2
-  exit 1
-  ;;
+d="${FAKE_GH_DIR}"
+call="$*"
+case "$1" in
+api) cmd=api && shift ;;
+*) cmd="$1 $2" && shift 2 ;;
 esac
-[ "$1" = api ] || exit 2
-shift
-endpoint="" filter="." paginate=""
+target="" filter="." paginate="" head="" state="" fields=""
 while [ $# -gt 0 ]; do
   case "$1" in
   --jq) filter="$2" && shift ;;
+  --head) head="$2" && shift ;;
+  --state) state="$2" && shift ;;
+  --json) fields="$2" && shift ;;
   --paginate) paginate=1 ;;
   -*) ;;
-  *) endpoint="$1" ;;
+  *) target="$1" ;;
   esac
   shift
 done
-fail() { [ -e "${FAKE_GH_DIR}/fail.$1" ] && echo "HTTP 502: Bad Gateway" >&2 && exit 1; }
-case "${endpoint}" in
-# Without state=closed the endpoint lists only open pull requests, so a merged one never shows.
-"repos/{owner}/{repo}/pulls?"*"head={owner}:feat/issue-7"*"state=closed"* | "repos/{owner}/{repo}/pulls?"*"state=closed"*"head={owner}:feat/issue-7"*)
-  fail pulls
-  for page in "${FAKE_GH_DIR}"/pulls.*.json; do
-    jq -r "${filter}" "${page}" || exit 1
-    [ -n "${paginate}" ] || break
-  done
+[ "${cmd}" = api ] && [ "${target}" = graphql ] && cmd="api graphql"
+case "${cmd}" in
+"api graphql" | "pr list" | "issue view")
+  read="none"
+  [ "${cmd}" = "pr list" ] && read=pulls
+  [ "${cmd}" = "issue view" ] && read=issue
+  [ -e "${d}/rest-limited.${read}" ] || echo "${call}" >>"${d}/violations"
+  if [ -e "${d}/exhausted.graphql" ]; then
+    echo "GraphQL: API rate limit already exceeded for user ID 1." >&2
+    exit 1
+  fi
   ;;
-"repos/{owner}/{repo}/pulls?"*) echo '[]' | jq -r "${filter}" ;;
-"repos/{owner}/{repo}/issues/7")
-  fail issue
-  jq -r "${filter}" "${FAKE_GH_DIR}/issue.json"
+api)
+  read="other"
+  case "${target}" in
+  "repos/{owner}/{repo}/pulls?"*) read=pulls ;;
+  "repos/{owner}/{repo}/issues/"*) read=issue ;;
+  esac
+  if [ -e "${d}/exhausted.rest" ] || [ -e "${d}/exhausted.rest.${read}" ]; then
+    : >"${d}/rest-limited.${read}"
+    echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2
+    exit 1
+  fi
+  if [ -e "${d}/fail.${read}" ]; then
+    echo "gh: Bad Gateway (HTTP 502)" >&2
+    exit 1
+  fi
+  ;;
+*) exit 2 ;;
+esac
+# Keeps only the fields a --json flag asked for, as gh does.
+pick() { jq --arg f "${fields}" 'map(with_entries(select(.key as $k | $f | split(",") | index($k))))'; }
+case "${cmd}" in
+api)
+  case "${target}" in
+  # Without state=closed the endpoint lists only open pull requests, so a merged one never shows.
+  "repos/{owner}/{repo}/pulls?"*"head={owner}:feat/issue-7"*"state=closed"* | "repos/{owner}/{repo}/pulls?"*"state=closed"*"head={owner}:feat/issue-7"*)
+    for page in "${d}"/pulls.*.json; do
+      jq -r "${filter}" "${page}" || exit 1
+      [ -n "${paginate}" ] || break
+    done
+    ;;
+  "repos/{owner}/{repo}/pulls?"*) echo '[]' | jq -r "${filter}" ;;
+  "repos/{owner}/{repo}/issues/7") jq -r "${filter}" "${d}/issue.json" ;;
+  *) exit 2 ;;
+  esac
+  ;;
+"pr list")
+  if [ "${head}" = feat/issue-7 ] && [ "${state}" = merged ]; then
+    jq -s '(.[:-1] | add | map(select(.merged_at != null) | {headRefOid: .head.sha, isCrossRepository: false}))
+      + (.[-1] | map({headRefOid: .head.sha, isCrossRepository: true}))' "${d}"/pulls.*.json "${d}/forks.json"
+  else
+    echo '[]'
+  fi | pick | jq -r "${filter}"
+  ;;
+"issue view")
+  [ "${target}" = 7 ] || exit 2
+  jq '[{state: (.state | ascii_upcase)}]' "${d}/issue.json" | pick | jq -r ".[0] | ${filter}"
   ;;
 *) exit 2 ;;
 esac
@@ -68,9 +118,9 @@ GH
 }
 
 teardown() {
-  if [ -e "${gh_dir}/graphql" ]; then
-    echo "lock.sh made GraphQL-backed calls:" >&2
-    cat "${gh_dir}/graphql" >&2
+  if [ -e "${gh_dir}/violations" ]; then
+    echo "lock.sh made GraphQL-backed calls while REST answered:" >&2
+    cat "${gh_dir}/violations" >&2
     return 1
   fi
 }
@@ -82,6 +132,14 @@ merged_pull_at() {
 
 closed_unmerged_pull_at() {
   printf '{"head":{"sha":"%s"},"merged_at":null}' "$1"
+}
+
+rest_exhausted() {
+  : >"${gh_dir}/exhausted.rest"
+}
+
+graphql_exhausted() {
+  : >"${gh_dir}/exhausted.graphql"
 }
 
 # Creates feat/issue-7 on origin at the head of main, as a person's earlier run or oe would have.
@@ -141,6 +199,7 @@ origin_head_of() {
 @test "returns the merged signal when the branch's pull request merged and the Issue is open" {
   branch_on_origin
   echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
+  graphql_exhausted
   run bash "${target}" 7 main
   [ "${status}" -eq 10 ]
   [[ "${output}" == *"branch=feat/issue-7"* ]]
@@ -150,8 +209,69 @@ origin_head_of() {
   branch_on_origin
   echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
   echo '{"state":"closed"}' >"${gh_dir}/issue.json"
+  graphql_exhausted
   run bash "${target}" 7 main
   [ "${status}" -eq 20 ]
+}
+
+@test "returns the merged signal through GraphQL when the REST rate limit is spent" {
+  branch_on_origin
+  echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
+  rest_exhausted
+  run bash "${target}" 7 main
+  [ "${status}" -eq 10 ]
+  [[ "${output}" == *"branch=feat/issue-7"* ]]
+}
+
+@test "returns Busy through GraphQL for a merged branch whose Issue is closed when the REST rate limit is spent" {
+  branch_on_origin
+  echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
+  echo '{"state":"closed"}' >"${gh_dir}/issue.json"
+  rest_exhausted
+  run bash "${target}" 7 main
+  [ "${status}" -eq 20 ]
+}
+
+@test "returns Busy through GraphQL for a recreated branch whose name an earlier merged pull request also had" {
+  branch_on_origin
+  echo "[$(merged_pull_at 1111111111111111111111111111111111111111)]" >"${gh_dir}/pulls.1.json"
+  rest_exhausted
+  run bash "${target}" 7 main
+  [ "${status}" -eq 20 ]
+}
+
+@test "returns Busy through GraphQL when only a fork's pull request of the same branch name merged at the head" {
+  branch_on_origin
+  echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/forks.json"
+  rest_exhausted
+  run bash "${target}" 7 main
+  [ "${status}" -eq 20 ]
+}
+
+@test "reads the Issue through GraphQL when only the Issue's REST read hits the rate limit" {
+  branch_on_origin
+  echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
+  : >"${gh_dir}/exhausted.rest.issue"
+  run bash "${target}" 7 main
+  [ "${status}" -eq 10 ]
+}
+
+@test "ends with an error when both the REST and the GraphQL rate limits are spent" {
+  branch_on_origin
+  echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
+  rest_exhausted
+  graphql_exhausted
+  run bash "${target}" 7 main
+  [ "${status}" -eq 2 ]
+}
+
+@test "ends with an error when the Issue's REST read hits the rate limit and GraphQL is spent too" {
+  branch_on_origin
+  echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
+  : >"${gh_dir}/exhausted.rest.issue"
+  graphql_exhausted
+  run bash "${target}" 7 main
+  [ "${status}" -eq 2 ]
 }
 
 @test "returns the merged signal when the merged pull request is listed on a later page" {
@@ -169,14 +289,14 @@ origin_head_of() {
   [ "${status}" -eq 20 ]
 }
 
-@test "ends with an error when reading the branch's pull requests fails" {
+@test "ends with an error and tries no GraphQL when the REST read of pull requests fails for a reason other than the rate limit" {
   branch_on_origin
   : >"${gh_dir}/fail.pulls"
   run bash "${target}" 7 main
   [ "${status}" -eq 2 ]
 }
 
-@test "ends with an error when reading the Issue of a merged branch fails" {
+@test "ends with an error and tries no GraphQL when the REST read of the Issue fails for a reason other than the rate limit" {
   branch_on_origin
   echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
   : >"${gh_dir}/fail.issue"
