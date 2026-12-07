@@ -78,9 +78,10 @@ state="$4"
 branch="${branch_prefix}${n}"
 # Characters of quoted findings the block holds, well under the 65536 GitHub allows in a PR body, so the rest of the body still fits.
 findings_cap=20000
+bot="$(bot_login)" || fail "Invalid git config skills.bot"
 if [[ -n "$(bot_identity_login)" ]]; then
   bot_export_token "${repo}" || fail "cannot act as the Bot on ${repo}"
-elif [[ -n "$(bot_login)" ]]; then
+elif [[ -n "${bot}" ]]; then
   fail "git config skills.bot is set, but this worktree has no Bot identity; run from a Bot worktree"
 fi
 
