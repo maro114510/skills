@@ -328,19 +328,19 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
   response="$(all_checks "${response}")" || exit 1
   line="$(jq -r "$(program classify "${pr_heads%,}")" <<<"${response}" 2>"${err}")" ||
     fail "Issue #${n} read failed: $(head -n1 "${err}")"
-  # A sandbox that denies writes outside the workspace must still get the actions, so a cache that cannot be made only costs reads.
-  if [[ -n "${facts}" ]] && ! mkdir -p "${cache}" 2>/dev/null; then
-    echo "oe ready: cannot make the cache ${cache}; reading every open Issue" >&2
-    cache=""
-  elif [[ -n "${facts}" ]]; then
+  if [[ -n "${facts}" ]]; then
     deadline="$(jq -r "$(program next_deadline "${pr_heads%,}")" <<<"${response}" 2>"${err}")" ||
       fail "Issue #${n} read failed: $(head -n1 "${err}")"
     # The entry is written aside and renamed, so a run alongside never reads half of it.
-    entry="$(mktemp "${cache}/.${n}.json.XXXXXX")" || fail "cannot write the cache of Issue #${n}"
-    if ! jq -n --arg key "${rules_key}" --argjson facts "${facts}" --arg line "${line}" --argjson deadline "${deadline:-null}" \
-      '{key: $key, facts: $facts, line: $line, deadline: $deadline}' >"${entry}" || ! mv -f "${entry}" "${cache}/${n}.json"; then
-      rm -f "${entry}"
-      fail "cannot write the cache of Issue #${n}"
+    # A sandbox that denies writes outside the workspace must still get the actions, so a cache that cannot be written only costs reads.
+    entry=""
+    if ! { mkdir -p "${cache}" && entry="$(mktemp "${cache}/.${n}.json.XXXXXX")" &&
+      jq -n --arg key "${rules_key}" --argjson facts "${facts}" --arg line "${line}" --argjson deadline "${deadline:-null}" \
+        '{key: $key, facts: $facts, line: $line, deadline: $deadline}' >"${entry}" &&
+      mv -f "${entry}" "${cache}/${n}.json"; } 2>/dev/null; then
+      [[ -z "${entry}" ]] || rm -f "${entry}"
+      echo "oe ready: cannot write the cache ${cache}; reading every open Issue" >&2
+      cache=""
     fi
   fi
   out+="${line}"$'\n'
