@@ -16,7 +16,7 @@
 #   which every oe ready run and every poll of oe wait share, so a wake that runs oe ready and then oe wait reads no unchanged Issue twice.
 #   A later run reads an open Issue again only when what the lighter reads below show has changed, a time that decides its action has passed,
 #   or the version of oe's scripts or skills.bot that made the cached line differ; a missing or unreadable entry is read again too.
-#   The cache only saves reads and can be deleted at any time. When it cannot be made, a run reads every open Issue.
+#   The cache only saves reads and can be deleted at any time. When it cannot be made or written, a run reads every open Issue.
 # - OE_READY_CACHE names another directory to use as that cache.
 #
 # Output
