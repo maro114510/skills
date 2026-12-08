@@ -9,6 +9,8 @@
 
 setup() {
   bats_require_minimum_version 1.5.0
+  # oe ready keeps its cache here, so the cache never outlives a test.
+  export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
   export OE_STATE_DIR="${BATS_TEST_TMPDIR}/state"
   oe="${BATS_TEST_DIRNAME}/oe"
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
@@ -91,6 +93,110 @@ action_of() {
 # Prints every file under the state directory with the hash of its content, one per line.
 state_files() {
   [ ! -d "${OE_STATE_DIR}" ] || find "${OE_STATE_DIR}" -type f -exec git hash-object {} + | sort
+}
+
+@test "a verdict in a clone that opts in without a Bot worktree refuses before writing to GitHub" {
+  git init -q
+  git config skills.bot 'example[bot]'
+  pr_15_passed_checks
+  cp "${OE_GITHUB}" "${OE_GITHUB}.before"
+
+  run env GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=person-token \
+    bash "${oe}" verdict o/r 5 "${head_of_pr_15}" failure <<<"Criterion -> failed: observed a failure"
+
+  [ "${status}" -eq 1 ]
+  [ "${output}" = "oe verdict: git config skills.bot is set, but this worktree has no Bot identity; run from a Bot worktree" ]
+  cmp "${OE_GITHUB}.before" "${OE_GITHUB}"
+}
+
+# Gives the test's worktree the identity stored by oe start in a clone that opts in.
+use_bot_worktree() {
+  git init -q
+  git config skills.bot 'example[bot]'
+  git config extensions.worktreeConfig true
+  git config --worktree skills.bot.identity example
+}
+
+@test "a verdict in a Bot worktree writes both findings and status with the Bot token" {
+  use_bot_worktree
+  cat >"${BATS_TEST_TMPDIR}/bin/bot-helper" <<'EOF'
+#!/usr/bin/env bash
+[ "$#" -eq 2 ] && [ "$1" = token ] && [ "$2" = o/r ] || exit 1
+echo bot-token
+EOF
+  chmod +x "${BATS_TEST_TMPDIR}/bin/bot-helper"
+  git config --global skills.bot.helper bot-helper
+  pr_15_passed_checks
+
+  run env GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=bot-token \
+    bash "${oe}" verdict o/r 5 "${head_of_pr_15}" failure <<<"Criterion -> failed: observed a failure"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${head_of_pr_15}")" = failure ]
+  findings_block 15 | grep -Fq 'Criterion -> failed: observed a failure'
+}
+
+@test "a verdict in a Bot worktree refuses without writing if the helper is missing, fails, or prints nothing" {
+  use_bot_worktree
+  pr_15_passed_checks
+  cp "${OE_GITHUB}" "${OE_GITHUB}.before"
+
+  run env GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=person-token \
+    bash "${oe}" verdict o/r 5 "${head_of_pr_15}" failure <<<"Criterion -> failed: observed a failure"
+  [ "${status}" -eq 1 ]
+  [ "${lines[0]}" = "git config --global skills.bot.helper is unset, so no Bot token can be minted" ]
+  cmp "${OE_GITHUB}.before" "${OE_GITHUB}"
+
+  git config --global skills.bot.helper 'bash bot-helper'
+  printf '%s\n' 'echo "test helper failure" >&2' 'exit 1' >bot-helper
+  run env GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=person-token \
+    bash "${oe}" verdict o/r 5 "${head_of_pr_15}" failure <<<"Criterion -> failed: observed a failure"
+  [ "${status}" -eq 1 ]
+  [ "${lines[0]}" = "the Bot helper could not print a token for o/r: test helper failure" ]
+  cmp "${OE_GITHUB}.before" "${OE_GITHUB}"
+
+  printf '%s\n' 'exit 0' >bot-helper
+  run env GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=person-token \
+    bash "${oe}" verdict o/r 5 "${head_of_pr_15}" failure <<<"Criterion -> failed: observed a failure"
+  [ "${status}" -eq 1 ]
+  [ "${lines[0]}" = "the Bot helper printed no token for o/r" ]
+  cmp "${OE_GITHUB}.before" "${OE_GITHUB}"
+}
+
+@test "a verdict still requires a token when the Bot identity disappears after the first lookup" {
+  use_bot_worktree
+  pr_15_passed_checks
+  cp "${OE_GITHUB}" "${OE_GITHUB}.before"
+  export OE_TEST_GIT
+  OE_TEST_GIT="$(command -v git)"
+  cat >"${BATS_TEST_TMPDIR}/bin/git" <<'EOF'
+#!/usr/bin/env bash
+if [[ "$*" == 'config --get skills.bot.identity' ]]; then
+  "${OE_TEST_GIT}" config --worktree --get skills.bot.identity || exit 1
+  exec "${OE_TEST_GIT}" config --worktree --unset-all skills.bot.identity
+fi
+exec "${OE_TEST_GIT}" "$@"
+EOF
+  chmod +x "${BATS_TEST_TMPDIR}/bin/git"
+
+  run env GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=person-token \
+    bash "${oe}" verdict o/r 5 "${head_of_pr_15}" failure <<<"Criterion -> failed: observed a failure"
+
+  [ "${status}" -eq 1 ]
+  [ "${lines[0]}" = "git config --global skills.bot.helper is unset, so no Bot token can be minted" ]
+  cmp "${OE_GITHUB}.before" "${OE_GITHUB}"
+}
+
+@test "a verdict in a clone without skills.bot writes findings and status with the person's token" {
+  git init -q
+  pr_15_passed_checks
+
+  run env GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=person-token \
+    bash "${oe}" verdict o/r 5 "${head_of_pr_15}" failure <<<"Criterion -> failed: observed a failure"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${head_of_pr_15}")" = failure ]
+  findings_block 15 | grep -Fq 'Criterion -> failed: observed a failure'
 }
 
 @test "a success verdict on the PR head shows up on that SHA with no comment, and a push leaves the new head without a verdict" {
@@ -176,6 +282,20 @@ state_files() {
   esac
 }
 
+@test "a success verdict on a 64-digit PR head of a SHA-256 repository shows up on that SHA, as on a 40-digit head" {
+  pr_15_passed_checks
+  sha256_head="$(printf 'f%.0s' {1..64})"
+  jq --arg sha "${sha256_head}" '.issues[0].pull_requests[0].head_sha = $sha' "${OE_GITHUB}" >"${OE_GITHUB}.new"
+  mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run bash "${oe}" verdict o/r 5 "${sha256_head}" success <<<"criterion 1 -> [behavior] ran it; observed ok"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${sha256_head}")" = success ]
+  run bash "${oe}" ready o/r 1
+  [ "$(action_of 5)" = wait-merge ]
+}
+
 @test "a verdict for a SHA that is no longer the PR head writes nothing and exits non-zero" {
   pr_15_passed_checks
   stale_head=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
@@ -222,6 +342,24 @@ JSON
 
   [ "${status}" -eq 2 ]
   [ -z "$(verdicts_on "${head_of_pr_15}")" ]
+}
+
+@test "a SHA of 41, 63, or 65 digits, or with uppercase digits, is refused and writes nothing" {
+  pr_15_passed_checks
+  cp "${OE_GITHUB}" "${OE_GITHUB}.before"
+  digits_41="$(printf 'f%.0s' {1..41})"
+  digits_63="$(printf 'f%.0s' {1..63})"
+  digits_65="$(printf 'f%.0s' {1..65})"
+  uppercase_40="$(printf 'F%.0s' {1..40})"
+  uppercase_64="$(printf 'F%.0s' {1..64})"
+
+  for sha in "${digits_41}" "${digits_63}" "${digits_65}" "${uppercase_40}" "${uppercase_64}"; do
+    run --separate-stderr bash "${oe}" verdict o/r 5 "${sha}" success <<<"criterion 1 -> [behavior] ok"
+
+    [ "${status}" -eq 2 ]
+    [ "${stderr_lines[0]}" = "Invalid SHA, expected 40 or 64 hex digits: ${sha}" ]
+    cmp "${OE_GITHUB}.before" "${OE_GITHUB}"
+  done
 }
 
 @test "a failed read of the pull request list writes nothing" {

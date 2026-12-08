@@ -10,6 +10,8 @@
 
 setup() {
   bats_require_minimum_version 1.5.0
+  # oe ready keeps its cache here, so the cache never outlives a test.
+  export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
   export OE_STATE_DIR="${BATS_TEST_TMPDIR}/state"
   oe="${BATS_TEST_DIRNAME}/oe"
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
@@ -169,6 +171,8 @@ JSON
 
   # The Epic read, the Issue read, the pull request list, the commit statuses, and the push activity.
   for read in subIssues "num=5" /pulls /statuses /activity; do
+    # A cached Issue is not read again, so each run starts without the cache.
+    rm -rf "${XDG_CACHE_HOME}"
     GH_FAIL="${read}" run --separate-stderr bash "${oe}" ready o/r 1
 
     [ "${status}" -eq 1 ]
@@ -510,9 +514,14 @@ JSON
 
 @test "a merged PR whose branch the engineer deleted is not the PR, so an Owner starts over" {
   github <<'JSON'
-{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}
 JSON
 
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+
+  github <<<"$(jq 'del(.issues[0].branch)' "${OE_GITHUB}")"
   run bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
@@ -526,16 +535,42 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
-    "branch_sha": "cccccccccccccccccccccccccccccccccccccccc",
     "pull_requests": [{"number": 50, "state": "closed", "opened": "07:10"}]
   }]
 }
 JSON
 
   run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+
+  github <<<"$(jq '.issues[0].branch_sha = ("c" * 40)' "${OE_GITHUB}")"
+  run bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = start-owner ]
+}
+
+@test "a shared cache override keeps each repository and Epic's actions separate" {
+  export OE_READY_CACHE="${BATS_TEST_TMPDIR}/shared"
+  github <<JSON
+{"issues": [{"number": 5, "body": $(marker_body owner 07:30)}]}
+JSON
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
+
+  github <<<"$(jq 'del(.issues[0].body)' "${OE_GITHUB}")"
+  run bash "${oe}" ready o/other 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+
+  github <<JSON
+{"issues": [{"number": 5, "body": $(marker_body owner 07:30)}]}
+JSON
+  run bash "${oe}" ready o/other 2
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
 }
 
 @test "an open PR is the PR even when a newer PR from the branch was closed at another head" {
@@ -648,6 +683,48 @@ JSON
   [ "$(action_of 5)" = wait-agent ]
 }
 
+@test "a Verifier's marker on a 64-digit head of a SHA-256 repository with no verdict yet waits for the agent" {
+  sha256_head="$(printf 'f%.0s' {1..64})"
+  github <<JSON
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "body": $(marker_body verifier 07:30 "${sha256_head}"),
+    "pull_requests": [{"number": 50, "head_sha": "${sha256_head}", "opened": "07:10", "checks": {"test": "success"}}]
+  }]
+}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
+}
+
+@test "a Verifier's marker whose SHA has 41 or 63 digits is no marker, so the head still gets a Verifier" {
+  digits_41="$(printf 'b%.0s' {1..41})"
+  digits_63="$(printf 'b%.0s' {1..63})"
+
+  for marker_sha in "${digits_41}" "${digits_63}"; do
+    github <<JSON
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "body": $(marker_body verifier 07:30 "${marker_sha}"),
+    "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
+  }]
+}
+JSON
+
+    run bash "${oe}" ready o/r 1
+
+    [ "${status}" -eq 0 ]
+    [ "$(action_of 5)" = start-verifier ]
+  done
+}
+
 @test "an Owner's marker whose PR head was pushed after it has its result, so CI decides" {
   github <<JSON
 {
@@ -729,7 +806,7 @@ JSON
 @test "an Owner's marker with no end time waits at 2 hours and at 5 hours 59 minutes, and is held as expired at 6 hours" {
   for started in 06:00 02:01; do
     github <<JSON
-{"issues": [{"number": 5, "body": $(marker_body owner "${started}")}]}
+{"issues": [{"number": 5, "updated": "${started}", "body": $(marker_body owner "${started}")}]}
 JSON
 
     run bash "${oe}" ready o/r 1
@@ -738,7 +815,7 @@ JSON
     [ "$(action_of 5)" = wait-agent ]
   done
   github <<JSON
-{"issues": [{"number": 5, "body": $(marker_body owner 02:00)}]}
+{"issues": [{"number": 5, "updated": "02:00", "body": $(marker_body owner 02:00)}]}
 JSON
 
   run bash "${oe}" ready o/r 1
@@ -755,6 +832,7 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
+    "updated": "${started}",
     "body": $(marker_body verifier "${started}" "${pr50}"),
     "pull_requests": [{"number": 50, "opened": "01:40", "checks": {"test": "success"}}]
   }]
@@ -771,6 +849,7 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
+    "updated": "02:00",
     "body": $(marker_body verifier 02:00 "${pr50}"),
     "pull_requests": [{"number": 50, "opened": "01:40", "checks": {"test": "success"}}]
   }]
@@ -812,6 +891,7 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
+    "updated": "07:58",
     "body": $(marker_body verifier 07:30 "${pr50}" 07:58),
     "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
   }]
@@ -828,6 +908,7 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
+    "updated": "07:59",
     "body": $(marker_body verifier 07:30 "${pr50}" 07:59),
     "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
   }]
@@ -1535,6 +1616,19 @@ JSON
   [ -z "${output}" ]
 }
 
+@test "a failed check on the second page of a 64-digit PR head of a SHA-256 repository gets an Owner that names it" {
+  sha256_head="$(printf 'f%.0s' {1..64})"
+  github <<JSON
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "head_sha": "${sha256_head}", "opened": "07:10", "checks": $(checks_150 failure)}]}]}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+  [ "$(field_of 5 3)" = "checks failed on fffffff: check-150" ]
+}
+
 # Rows 8 and 11 to 13: the verdict on the head, and re-run requests
 
 @test "a head that passed its checks with no verdict gets a Verifier with the command that starts it" {
@@ -1547,6 +1641,36 @@ JSON
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = start-verifier ]
   [ "$(field_of 5 4)" = "bash '${oe}' start verifier o/r 5" ]
+}
+
+@test "a 64-digit head of a SHA-256 repository that passed its checks with no verdict gets a Verifier, as a 40-digit head does" {
+  sha256_head="$(printf 'f%.0s' {1..64})"
+  github <<JSON
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "head_sha": "${sha256_head}", "opened": "07:10", "checks": {"test": "success"}}]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+  [ "$(field_of 5 4)" = "bash '${oe}' start verifier o/r 5" ]
+}
+
+@test "a PR head of 63 digits or with uppercase digits is unreadable, so oe ready exits non-zero and prints nothing" {
+  digits_63="$(printf 'f%.0s' {1..63})"
+  uppercase_64="$(printf 'F%.0s' {1..64})"
+
+  for head in "${digits_63}" "${uppercase_64}"; do
+    github <<JSON
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "head_sha": "${head}", "opened": "07:10", "checks": {"test": "success"}}]}]}
+JSON
+
+    run --separate-stderr bash "${oe}" ready o/r 1
+
+    [ "${status}" -eq 1 ]
+    [ -z "${output}" ]
+    [ "${stderr}" = "oe ready: pull request list unreadable" ]
+  done
 }
 
 @test "pending verify statuses on the head are no verdict, so the head still gets a Verifier" {
@@ -1885,15 +2009,15 @@ JSON
   [ "$(action_of 5)" = start-verifier ]
 }
 
-@test "--running is accepted and changes nothing, so a caller written for it still runs" {
+@test "--running, which no caller passes any more, is refused as an unknown argument" {
   github <<'JSON'
 {"issues": [{"number": 5}, {"number": 6}]}
 JSON
 
-  run bash "${oe}" ready o/r 1 --running 6
+  run --separate-stderr bash "${oe}" ready o/r 1 --running 6
 
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 6)" = start-owner ]
+  [ "${status}" -eq 2 ]
+  [ -z "${output}" ]
 }
 
 @test "--facts, whose only reader is gone, is refused as an unknown argument" {

@@ -48,9 +48,45 @@ worktree="$(git worktree list --porcelain | awk -v ref="${ref}" '
 # A merged pull request ends the unit only when it merged the branch as it stands now: GitHub keeps a merged pull
 # request under its branch name after the branch is deleted and created again, and that branch is held by a new run.
 # A squash merge leaves the Issue open when the unit did not finish it; the caller decides what comes next.
-merged="$(gh pr list --head "${branch}" --state merged --json headRefOid --jq '.[].headRefOid' 2>/dev/null)" || die "Reading pull requests of ${branch} failed"
+# Each read goes through REST first, and through GraphQL only when REST fails on its rate limit: the two limits run out
+# apart, and REST comes first because the GraphQL one is what most gh commands spend.
+# Any other REST failure stops the Lock as before, since GraphQL would not fix it.
+# Ask gh for the repository URL without opening a browser or spending either API limit.
+repo_url="$(GH_BROWSER='echo' gh browse 2>/dev/null)" || die "Determining the GitHub repository failed"
+repository="${repo_url#https://}"
+host="${repository%%/*}"
+repo="${repository#*/}"
+owner="${repo%%/*}"
+
+err="$(mktemp)" || die "Creating a temporary file failed"
+trap 'rm -f "${err}"' EXIT
+rest_limited() { grep -qi 'rate limit' "${err}"; }
+
+if ! merged="$(gh api --hostname "${host}" --paginate "repos/${repo}/pulls?head=${owner}:${branch}&state=closed&per_page=100" \
+  --jq '.[] | select(.merged_at != null) | .head.sha' 2>"${err}")"; then
+  rest_limited || die "Reading pull requests of ${branch} failed"
+  # GraphQL's head branch filter includes forks; drop them to match the REST read.
+  # shellcheck disable=SC2016 # The GraphQL variables belong to the query.
+  merged="$(gh api graphql --hostname "${host}" --paginate \
+    -f owner="${owner}" -f repo="${repo#*/}" -f branch="${branch}" \
+    -f query='
+      query($owner: String!, $repo: String!, $branch: String!, $endCursor: String) {
+        repository(owner: $owner, name: $repo) {
+          pullRequests(headRefName: $branch, states: [MERGED], first: 100, after: $endCursor) {
+            nodes { headRefOid isCrossRepository }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }' \
+    --jq '.data.repository.pullRequests.nodes[] | select(.isCrossRepository | not) | .headRefOid' 2>/dev/null)" ||
+    die "Reading pull requests of ${branch} failed"
+fi
 if grep -qx "${head_sha}" <<<"${merged}"; then
-  state="$(gh issue view "${issue}" --json state --jq .state 2>/dev/null)" || die "Reading Issue ${issue} failed"
-  [[ "${state}" == OPEN ]] && exit 10
+  if ! state="$(gh api --hostname "${host}" "repos/${repo}/issues/${issue}" --jq .state 2>"${err}")"; then
+    rest_limited || die "Reading Issue ${issue} failed"
+    state="$(gh issue view "${issue}" --repo "${repository}" --json state --jq '.state | ascii_downcase' 2>/dev/null)" ||
+      die "Reading Issue ${issue} failed"
+  fi
+  [[ "${state}" == open ]] && exit 10
 fi
 exit 20

@@ -22,12 +22,14 @@
 # |---|---|
 # | api rate_limit | the buckets, as GH_RATE_LIMIT_UNTIL says |
 # | api graphql with the Epic query | epic |
+# | api graphql with the IssueBranches query | issue_branches QUERY |
 # | api graphql with the checks page query, oid=SHA, and after=CURSOR | checks SHA:CURSOR |
 # | api graphql with the commits page query, number=N, and before=CURSOR | commits N:CURSOR |
 # | api graphql with the pull request query, number=N | head N |
 # | api graphql with num=N | issue N |
 # | api repos/o/r/pulls | pulls |
 # | api repos/o/r/pulls/N | pull_rest N |
+# | api repos/o/r/commits/SHA | commit SHA |
 # | api repos/o/r/commits/SHA/statuses | statuses SHA |
 # | api repos/o/r/activity with ref=refs/heads/BRANCH | activity BRANCH |
 # | api repos/o/r/compare/BASE...HEAD | compare BASE...HEAD |
@@ -98,6 +100,10 @@ unexpected() {
 }
 
 if [[ "${method}" == POST || "${method}" == PATCH || "${method}" == PUT ]]; then
+  if [[ -n "${GH_EXPECT_WRITE_TOKEN:-}" && "${GH_TOKEN:-}" != "${GH_EXPECT_WRITE_TOKEN}" ]]; then
+    echo "fake gh: unexpected credential for ${method} ${path}" >&2
+    exit 1
+  fi
   case "${method} ${path}" in
   PATCH\ */issues/*) call=edit_issue arg="${path#*/issues/}" ;;
   PATCH\ */pulls/*) call=edit_pull arg="${path#*/pulls/}" ;;
@@ -151,6 +157,8 @@ graphql)
       echo "${reads}" >"${OE_GITHUB}.reads"
       [[ "${reads}" -ne 2 ]] || cp "${OE_GITHUB_NEXT}" "${OE_GITHUB}"
     fi
+  elif [[ "${query}" == *'query IssueBranches('* ]]; then
+    call=issue_branches arg="${query}"
   elif [[ "${query}" == *"object(oid"* ]]; then
     call=checks arg="$(jq -r '"\(.oid):\(.after)"' <<<"${fields}")"
   elif [[ "${query}" == *\$before* ]]; then
@@ -168,6 +176,7 @@ graphql)
   sha="${path#*/commits/}"
   call=statuses arg="${sha%%/*}"
   ;;
+*/commits/*) call=commit arg="${path#*/commits/}" ;;
 */activity\?*)
   ref="${path#*ref=refs/heads/}"
   call=activity arg="${ref%%&*}"

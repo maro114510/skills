@@ -6,12 +6,11 @@
 #
 # Usage
 #
-#   oe start owner <owner/repo> <issue-number> [--claim] [<reason>]
+#   oe start owner <owner/repo> <issue-number> [<reason>]
 #   oe start verifier <owner/repo> <issue-number>
 #
 # - Run it from the shared checkout, as oe worktree requires.
 # - oe ready prints this command, filled in, as the fourth field of each line that starts an agent.
-# - --claim is accepted and ignored, so a caller written for it still runs: oe worktree creates a missing Issue branch.
 #
 # | Role | Steps, in order | Agent type |
 # |---|---|---|
@@ -20,7 +19,7 @@
 #
 # - The working marker is one hidden line at the end of the Issue body, replacing any earlier one:
 #
-#   <!-- oe:working role=<owner|verifier> at=<UTC start time> [sha=<SHA>] [session=<ID>] -->
+#   <!-- oe:working role=<owner|verifier> at=<UTC start time> [sha=<SHA>] [session=<ID>] start=<start ID> -->
 #
 #   oe ready reads it as the docs/design/orchestrate-epic.md Source of Truth says, and the session ID is there only for a person to trace.
 # - The marker is written last, so a failed start leaves none.
@@ -29,7 +28,10 @@
 #
 # Output
 #
-# - On success, the agent's prompt: the canonical path of the agent's SKILL.md on the first line, then the brief.
+# - On success, the agent's prompt: the canonical path of the agent's SKILL.md on the first line,
+#   an instruction to read and follow it, then the brief to use as its arguments.
+# - The last line is `bash '<path>/oe' end <owner/repo> <issue-number> <start-time> <start-id>`.
+#   The session runs it when the agent ends and gives the agent the lines before it.
 # - The steps' own output is dropped on success, and goes to stderr when a step fails.
 #
 # Exit codes
@@ -50,7 +52,7 @@ source "${dir}/oe-bot.sh"
 
 usage() {
   echo "$1" >&2
-  echo "Usage: oe start owner <owner/repo> <issue-number> [--claim] [<reason>]" >&2
+  echo "Usage: oe start owner <owner/repo> <issue-number> [<reason>]" >&2
   echo "       oe start verifier <owner/repo> <issue-number>" >&2
   exit 2
 }
@@ -70,7 +72,6 @@ shift 3
 reason=""
 case "${role}" in
 owner)
-  [[ "${1:-}" != "--claim" ]] || shift
   [[ $# -le 1 ]] || usage "Expected at most one <reason>"
   reason="${1:-}"
   ;;
@@ -81,6 +82,8 @@ verifier)
 esac
 now="${OE_NOW:-$(date -u +%s)}"
 [[ "${now}" =~ ^[0-9]+$ ]] || usage "OE_NOW must be epoch seconds"
+start_id="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || fail "cannot generate a start ID"
+[[ "${start_id}" =~ ^[0-9a-f]{32}$ ]] || fail "cannot generate a start ID"
 
 # A clone that opts in starts no agent when its Bot helper cannot mint a token: acting as the
 # person instead would make the agent's work look like the person's.
@@ -112,7 +115,7 @@ cleanup() {
   local rc=$?
   rm -f "${err}"
   if ((rc != 0)) && [[ -n "${worktree}" ]]; then
-    bash "${dir}/oe" worktree remove "${n}" >/dev/null 2>&1 || true
+    bash "${dir}/oe" worktree remove "${n}" --start-id "${start_id}" >/dev/null 2>&1 || true
   fi
 }
 trap cleanup EXIT
@@ -132,11 +135,12 @@ harness_session_id() {
 
 # Writes the working marker of this start at the end of the Issue body, with the SHA $1 for a Verifier.
 # Every earlier marker line is dropped, and every other line of the body stays as it was.
+# It sets at, the start time, for the oe end command.
 write_marker() {
-  local at session marker body updated
+  local session marker body updated
   at="$(jq -nr --argjson t "${now}" '$t | todate')" || fail "cannot format the start time"
   session="$(harness_session_id)"
-  marker="<!-- oe:working role=${role} at=${at}${1:+ sha=$1}${session:+ session=${session}} -->"
+  marker="<!-- oe:working role=${role} at=${at}${1:+ sha=$1}${session:+ session=${session}} start=${start_id} -->"
   body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" ||
     fail "reading the body of Issue #${n} failed: $(head -n1 "${err}")"
   updated="$(jq -rn --arg body "${body}" --arg marker "${marker}" '
@@ -148,12 +152,14 @@ write_marker() {
 }
 
 if [[ "${role}" == owner ]]; then
-  worktree="$(bash "${dir}/oe" worktree add "${n}")" || exit $?
+  worktree="$(bash "${dir}/oe" worktree add "${n}" --start-id "${start_id}")" || exit $?
   brief="$(bash "${dir}/oe" brief owner "${repo}" "${n}" "${worktree}" ${reason:+"${reason}"})" || exit $?
   write_marker ""
 else
-  worktree="$(bash "${dir}/oe" worktree add "${n}" --detach)" || exit $?
+  worktree="$(bash "${dir}/oe" worktree add "${n}" --detach --start-id "${start_id}")" || exit $?
   brief="$(bash "${dir}/oe" brief verifier "${repo}" "${n}" "${worktree}")" || exit $?
   write_marker "$(git -C "${worktree}" rev-parse HEAD)"
 fi
-printf '%s\n%s\n' "${skill}" "${brief}"
+printf '%s\n%s\n%s\n%s\n' "${skill}" \
+  'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' \
+  "${brief}" "$(end_command "${dir}" "${repo}" "${n}" "${at}" "${start_id}")"

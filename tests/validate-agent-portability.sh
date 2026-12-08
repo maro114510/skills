@@ -1,31 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-GUIDANCE='portable agents may only use: description, mode, name'
-
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "${script_dir}/.." && pwd)"
-agents_dir="${repo_root}/agents"
-
-# shellcheck source=lib/agents.sh source-path=SCRIPTDIR
-source "${script_dir}/lib/agents.sh"
+# shellcheck source-path=SCRIPTDIR
+source "${script_dir}/agent-frontmatter.sh"
 
 status=0
 count=0
-for agent_path in "${agents_dir}"/*.md; do
+for agent_path in "${repo_root}"/agents/*.md; do
   [[ -f "${agent_path}" ]] || continue
   count=$((count + 1))
   agent_name="${agent_path##*/}"
-  for key in $(frontmatter_keys "${agent_path}"); do
-    if [[ " ${PORTABLE_AGENT_KEYS} " != *" ${key} "* ]]; then
-      printf 'agents/%s: non-portable frontmatter key "%s"\n' "${agent_name}" "${key}" >&2
-      status=1
-    fi
-  done
+  while IFS= read -r key; do
+    printf 'agents/%s: non-portable frontmatter key "%s"\n' "${agent_name}" "${key}" >&2
+    status=1
+  done < <(nonportable_agent_keys "${agent_path}")
 done
 
 if [[ "${status}" -ne 0 ]]; then
-  printf '%s\n' "${GUIDANCE}" >&2
+  printf 'portable agents may only use: %s\n' "${PORTABLE_AGENT_KEYS// /, }" >&2
 fi
 
 # Skills must resolve their own files from the harness-provided base directory,

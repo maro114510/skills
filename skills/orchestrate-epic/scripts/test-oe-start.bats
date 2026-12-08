@@ -8,6 +8,8 @@
 
 setup() {
   bats_require_minimum_version 1.5.0
+  # oe ready keeps its cache here, so the cache never outlives a test.
+  export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
   export OE_STATE_DIR="${BATS_TEST_TMPDIR}/state"
   oe="${BATS_TEST_DIRNAME}/oe"
   tmp="$(cd "${BATS_TEST_TMPDIR}" && pwd -P)"
@@ -68,6 +70,10 @@ marker_lines() {
   jq -r '.issues[0].body // ""' "${OE_GITHUB}" | grep '^<!-- oe:working ' || true
 }
 
+marker_start_id() {
+  marker_lines | sed -n 's/.* start=\([0-9a-f]\{32\}\) -->$/\1/p'
+}
+
 @test "starting an Owner checks out the Issue branch, writes the working marker at the end of the body, and prints the whole prompt" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "body": "## Requirements\n\n- Do it."}]}
@@ -77,14 +83,18 @@ JSON
 
   [ "${status}" -eq 0 ]
   [ "${lines[0]}" = "${skills}/pr-owner/SKILL.md" ]
-  [ "${lines[1]}" = "repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
-  [ "${#lines[@]}" -eq 2 ]
+  [ "${lines[1]}" = 'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' ]
+  [ "${lines[2]}" = "repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
+  start_id="$(marker_start_id)"
+  [ -n "${start_id}" ]
+  [ "${lines[3]}" = "bash '${BATS_TEST_DIRNAME}/oe' end o/r 5 2027-01-15T08:00:00Z ${start_id}" ]
+  [ "${#lines[@]}" -eq 4 ]
   [ "$(git -C "${wt}" branch --show-current)" = feat/issue-5 ]
   [ "$(jq -r '.issues[0].body' "${OE_GITHUB}")" = "## Requirements
 
 - Do it.
 
-<!-- oe:working role=owner at=2027-01-15T08:00:00Z -->" ]
+<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=${start_id} -->" ]
 }
 
 @test "starting a Verifier writes a marker with the SHA it checks out" {
@@ -94,9 +104,52 @@ JSON
 
   [ "${status}" -eq 0 ]
   [ "${lines[0]}" = "${skills}/pr-verify/SKILL.md" ]
-  [ "${lines[1]}" = "repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
+  [ "${lines[1]}" = 'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' ]
+  [ "${lines[2]}" = "repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
+  start_id="$(marker_start_id)"
+  [ -n "${start_id}" ]
+  [ "${lines[3]}" = "bash '${BATS_TEST_DIRNAME}/oe' end o/r 5 2027-01-15T08:00:00Z ${start_id}" ]
+  [ "${#lines[@]}" -eq 4 ]
   [ "$(git -C "${wt}" rev-parse HEAD)" = "${head}" ]
-  [ "$(marker_lines)" = "<!-- oe:working role=verifier at=2027-01-15T08:00:00Z sha=${head} -->" ]
+  [ "$(marker_lines)" = "<!-- oe:working role=verifier at=2027-01-15T08:00:00Z sha=${head} start=${start_id} -->" ]
+}
+
+@test "the oe end command that a start printed ends that start's marker and removes its worktree" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true}]}
+JSON
+  run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+  [ "${status}" -eq 0 ]
+
+  start_id="$(marker_start_id)"
+  run --separate-stderr bash -c "${lines[${#lines[@]}-1]}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}")" = "<!-- oe:end -->
+<!-- start=${start_id} -->" ]
+  [ ! -e "${wt}" ]
+}
+
+@test "two starts in the same second have distinct end commands and only the newer one can end" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true}]}
+JSON
+  run bash "${oe}" start owner o/r 5
+  [ "${status}" -eq 0 ]
+  first="${lines[3]}"
+
+  run bash "${oe}" start owner o/r 5
+  [ "${status}" -eq 0 ]
+  second="${lines[3]}"
+  [ "${first}" != "${second}" ]
+
+  run bash -c "${first}"
+  [ "${status}" -eq 4 ]
+  [ -d "${wt}" ]
+  [ "$(jq '.issues[0].comments | length' "${OE_GITHUB}")" -eq 0 ]
+  run bash -c "${second}"
+  [ "${status}" -eq 0 ]
+  [ ! -e "${wt}" ]
 }
 
 @test "a new start replaces the earlier marker and keeps the rest of the body" {
@@ -109,7 +162,7 @@ JSON
   [ "${status}" -eq 0 ]
   [ "$(jq -r '.issues[0].body' "${OE_GITHUB}")" = "Body.
 
-<!-- oe:working role=owner at=2027-01-15T08:00:00Z -->" ]
+<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
 }
 
 @test "the marker names the session ID from each harness variable, the first set winning" {
@@ -119,11 +172,11 @@ JSON
 
   for var in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID; do
     env "${var}=from-${var}" bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null
-    [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z session=from-${var} -->" ]
+    [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z session=from-${var} start=$(marker_start_id) -->" ]
   done
 
   env OE_SESSION_ID=first DSH_SESSION_ID=fourth bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null
-  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z session=first -->" ]
+  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z session=first start=$(marker_start_id) -->" ]
 }
 
 @test "a session ID that could break the marker line is left off" {
@@ -134,7 +187,7 @@ JSON
   for id in $'bad\nid' 'a b' 'x -->'; do
     OE_SESSION_ID="${id}" run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
     [ "${status}" -eq 0 ]
-    [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z -->" ]
+    [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
   done
 }
 
@@ -155,7 +208,7 @@ JSON
 {"issues": [{"number": 6}]}
 JSON
 
-  run --separate-stderr bash "${oe}" start owner o/r 6 --claim "no PR yet"
+  run --separate-stderr bash "${oe}" start owner o/r 6 "no PR yet"
 
   [ "${status}" -eq 0 ]
   [ "$(git -C "${tmp}/shared-oe/issue-6" branch --show-current)" = feat/issue-6 ]
@@ -205,6 +258,10 @@ JSON
 
 @test "invalid arguments start nothing" {
   run --separate-stderr bash "${oe}" start owner o/r five
+
+  [ "${status}" -eq 2 ]
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 --claim "no PR yet"
 
   [ "${status}" -eq 2 ]
 

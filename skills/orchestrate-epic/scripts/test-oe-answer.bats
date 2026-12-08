@@ -9,6 +9,8 @@
 
 setup() {
   bats_require_minimum_version 1.5.0
+  # oe ready keeps its cache here, so the cache never outlives a test.
+  export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
   export OE_STATE_DIR="${BATS_TEST_TMPDIR}/state"
   oe="${BATS_TEST_DIRNAME}/oe"
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
@@ -83,6 +85,19 @@ action_of_5() {
   [ "${body}" != "${body#*$'\n'B. Leave it as is$'\n'}" ]
   [ "${body}" != "${body#*https://github.com/o/r/issues/5#issuecomment-1}" ]
   [ "$(action_of_5)" = start-owner ]
+}
+
+@test "the person's answer in a clone that opts in writes the decision and comment with the person's token" {
+  git init -q
+  git config skills.bot 'example[bot]'
+  ask
+
+  run env GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=person-token bash "${oe}" question o/r 5 --answer A
+
+  [ "${status}" -eq 0 ]
+  [ "$(comment_count)" -eq 2 ]
+  last_comment | grep -Fxq 'A. Email the team on failure'
+  body_of_5 | grep -Fq 'A. Email the team on failure'
 }
 
 @test "an answer to a hold is written on the Issue against the hold, and oe ready then starts an Owner" {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for tests/lib/agents.sh and the two scripts that share it: tests/validate-agent-portability.sh and tests/validate-apm.sh.
+# Tests for tests/agent-frontmatter.sh and the two scripts that share it: tests/validate-agent-portability.sh and tests/validate-apm.sh.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 # So each mid-test `[[ ]]` ends in `|| false`, which fails it on every bash.
 
@@ -8,10 +8,9 @@ setup() {
   # The scripts find the repository from their own location, so each test runs a copy inside a scratch repository.
   repo="${BATS_TEST_TMPDIR}/repo"
   mkdir -p "${repo}/tests" "${repo}/agents" "${repo}/skills/shared" "${BATS_TEST_TMPDIR}/bin"
-  cp -R "${tests_dir}/lib" "${repo}/tests/lib"
-  cp "${tests_dir}/validate-agent-portability.sh" "${tests_dir}/validate-apm.sh" "${repo}/tests/"
-  # shellcheck source=lib/agents.sh source-path=SCRIPTDIR
-  source "${tests_dir}/lib/agents.sh"
+  cp "${tests_dir}/agent-frontmatter.sh" "${tests_dir}/validate-agent-portability.sh" "${tests_dir}/validate-apm.sh" "${repo}/tests/"
+  # shellcheck source=agent-frontmatter.sh source-path=SCRIPTDIR
+  source "${tests_dir}/agent-frontmatter.sh"
 }
 
 # agent <name> <frontmatter lines...>: writes agents/<name>.md with the lines between the --- fences.
@@ -39,32 +38,17 @@ EOF
   chmod +x "${BATS_TEST_TMPDIR}/bin/apm"
 }
 
-@test "agent_names lists each agents/*.md without its extension, in name order" {
-  agent pr-verify "name: pr-verify"
-  agent pr-owner "name: pr-owner"
-  echo 'not an agent' >"${repo}/agents/notes.txt"
-  run agent_names "${repo}/agents"
-  [ "${status}" -eq 0 ]
-  [ "${output}" = $'pr-owner\npr-verify' ]
-}
-
-@test "agent_names prints nothing for a directory without agents" {
-  run agent_names "${repo}/agents"
-  [ "${status}" -eq 0 ]
-  [ -z "${output}" ]
-}
-
-@test "frontmatter_keys prints top-level keys only and stops at the closing fence" {
-  agent a "name: a" "# comment" "" "description: >" "  folded text: not a key" "mode: subagent"
+@test "nonportable_agent_keys prints only top-level keys outside the portable list" {
+  agent a "name: a" "# comment" "" "description: >" "  folded text: not a key" "tools: Read" "mode: subagent"
   echo 'outside: not a key' >>"${repo}/agents/a.md"
-  run frontmatter_keys "${repo}/agents/a.md"
+  run nonportable_agent_keys "${repo}/agents/a.md"
   [ "${status}" -eq 0 ]
-  [ "${output}" = $'name\ndescription\nmode' ]
+  [ "${output}" = 'tools' ]
 }
 
-@test "frontmatter_keys prints nothing for a file that does not open with a fence" {
-  printf 'name: a\n---\nkey: value\n---\n' >"${repo}/agents/a.md"
-  run frontmatter_keys "${repo}/agents/a.md"
+@test "nonportable_agent_keys prints nothing for a file that does not open with a fence" {
+  printf 'name: a\n---\ntools: Read\n---\n' >"${repo}/agents/a.md"
+  run nonportable_agent_keys "${repo}/agents/a.md"
   [ "${status}" -eq 0 ]
   [ -z "${output}" ]
 }
@@ -120,5 +104,5 @@ EOF
   fake_apm
   PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" run bash "${repo}/tests/validate-apm.sh" claude
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *'no agents/*.md'* ]] || false
+  [[ "${output}" == *'No agent files found under agents/'* ]] || false
 }

@@ -19,11 +19,12 @@ setup() {
   export OE_WAIT_INTERVAL=0
   export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig"
   export GIT_CONFIG_NOSYSTEM=1
+  # oe ready keeps its cache here, so the cache never outlives a test.
+  export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
   cd "${BATS_TEST_TMPDIR}" || return 1
   unset OE_WORKTREE_ROOT
   # 2027-01-15 08:00 UTC
   export OE_NOW=1800000000
-  four_hours=14400
 }
 
 # Saves the GitHub state from stdin.
@@ -159,11 +160,10 @@ issue_5_waits_for_an_answer() {
 JSON
 }
 
-@test "with every Issue waiting on a person and nothing changing for hours, wait runs until its timeout" {
+@test "with every Issue waiting on a person, wait runs until its timeout" {
   issue_5_waits_for_an_answer
-  unchanged_since_four_hours_ago="$((OE_NOW - four_hours))"
 
-  run bash "${oe}" wait o/r 1 --timeout 1 --idle-since "${unchanged_since_four_hours_ago}"
+  run bash "${oe}" wait o/r 1 --timeout 1
 
   [ "${status}" -eq 5 ]
   [ "$(action_of 5)" = wait-answer ]
@@ -415,6 +415,20 @@ JSON
   [ "${status}" -eq 2 ]
 }
 
+@test "--running and --idle-since, which no caller passes any more, are refused as unknown arguments" {
+  pr_15_checks_running
+
+  run --separate-stderr bash "${oe}" wait o/r 1 --running 6
+
+  [ "${status}" -eq 2 ]
+  [ -z "${output}" ]
+
+  run --separate-stderr bash "${oe}" wait o/r 1 --idle-since 1700000000
+
+  [ "${status}" -eq 2 ]
+  [ -z "${output}" ]
+}
+
 @test "a second wait for the same Epic while one runs waits on its own, and returns at its timeout" {
   pr_15_checks_running
   OE_WAIT_INTERVAL=1 bash "${oe}" wait o/r 1 --timeout 30 >/dev/null 2>&1 3>&- &
@@ -542,5 +556,138 @@ JSON
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = hold ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+# Reads of one Issue each, across calls
+
+@test "oe wait, then oe ready, then oe wait on an unchanged Epic read an open Issue once in total" {
+  pr_15_checks_running
+
+  run bash "${oe}" wait o/r 1 --timeout 1
+  [ "${status}" -eq 5 ]
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  run bash "${oe}" wait o/r 1 --timeout 1
+
+  [ "${status}" -eq 5 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(issue_reads_of 5)" -eq 1 ]
+}
+
+@test "a comment on an open Issue between two calls makes the next call read the Issue again" {
+  pr_15_checks_running
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  jq '.issues[0].comments = [{"by": "NONE", "at": "07:30", "body": "Thanks"}]' "${OE_GITHUB}" >"${OE_GITHUB}.new" &&
+    mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a head that reaches 10 minutes with no checks between two calls makes the next call read the Issue again, with nothing else changed" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:55"}]}]}
+JSON
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  seven_minutes=420
+
+  OE_NOW=$((OE_NOW + seven_minutes)) run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a call for another Epic reads its open Issue, though a call for the first Epic read the same Issue" {
+  pr_15_checks_running
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+
+  run bash "${oe}" ready o/r 2
+
+  [ "${status}" -eq 0 ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a change of git config skills.bot between two calls makes the next call read the Issue again" {
+  pr_15_checks_running
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.bot GIT_CONFIG_VALUE_0=oe-agent
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a half-written cache entry makes the next call read the Issue again" {
+  pr_15_checks_running
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  entry="$(find "${XDG_CACHE_HOME}" -name 5.json)"
+  [ -n "${entry}" ]
+  head -c 20 "${entry}" >"${entry}.half" && mv "${entry}.half" "${entry}"
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a cache that cannot be made still gives the next actions, and the next call reads the Issue again" {
+  pr_15_checks_running
+  # A file where the cache directory would go, as a sandbox that denies the write leaves it unmakeable.
+  touch "${XDG_CACHE_HOME}"
+  run --separate-stderr bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a cached line written by another version of oe's scripts is not reused, and the next call reads the Issue again" {
+  pr_15_checks_running
+  cp -R "${BATS_TEST_DIRNAME}" "${BATS_TEST_TMPDIR}/oe-old"
+  run bash "${BATS_TEST_TMPDIR}/oe-old/oe" ready o/r 1
+  [ "${status}" -eq 0 ]
+  # The next version differs only in a comment, so the version alone decides the read.
+  printf '\n# A later version.\n' >>"${BATS_TEST_TMPDIR}/oe-old/oe-ready.sh"
+
+  run bash "${BATS_TEST_TMPDIR}/oe-old/oe" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
+@test "a cache made earlier that can no longer be written still gives the next actions when an Issue changed" {
+  pr_15_checks_running
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  entry="$(find "${XDG_CACHE_HOME}" -name 5.json)"
+  [ -n "${entry}" ]
+  # A later run under a sandbox that denies writes outside the workspace finds the directory but cannot write in it.
+  chmod 555 "$(dirname "${entry}")"
+  jq '.issues[0].comments = [{"by": "NONE", "at": "07:30", "body": "Thanks"}]' "${OE_GITHUB}" >"${OE_GITHUB}.new" &&
+    mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+  chmod 755 "$(dirname "${entry}")"
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
   [ "$(issue_reads_of 5)" -eq 2 ]
 }

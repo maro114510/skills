@@ -3,10 +3,12 @@
 #
 # | Function | Does |
 # |---|---|
-# | bot_login | Prints the opt-in login of this clone, without the [bot] suffix, or nothing |
+# | bot_login | Prints the opt-in login of this clone, without the [bot] suffix, or nothing; fails when the value is not a GitHub login. The one reader of git config skills.bot |
+# | bot_def | Prints the jq definition of oe_bot, the login bot_login prints |
 # | bot_identity_login | Prints the Bot login this worktree carries, or nothing |
 # | bot_identity_apply <worktree> | Applies the identity to one fresh worktree, or does nothing when the clone does not opt in |
 # | bot_git <git args...> | Runs git with the Bot as its only credential source in an opted-in clone |
+# | bot_export_token <owner/repo> | Requires a fresh Bot token and puts it in GH_TOKEN |
 # | bot_env <owner/repo> | Puts a fresh Bot token in GH_TOKEN when this worktree carries the identity |
 # | bot_env_start <owner/repo> | Puts a fresh Bot token in GH_TOKEN for the steps a start runs, in an opted-in clone |
 # | bot_require_ready <owner/repo> | Refuses with a reason when the clone opts in but a start could not act as the Bot |
@@ -23,11 +25,26 @@
 # - The worktree's credential chain ends at the Bot helper, so a helper that declines fails the
 #   push instead of falling back to the person
 
-# Prints the opt-in login of this clone, without the [bot] suffix REST adds.
+# Prints the opt-in login of this clone, without the [bot] suffix REST adds, and nothing when skills.bot is unset.
+# Returns 1 with the reason on stderr when the value is not a GitHub login. A caller that reads the login
+# through a command substitution must test that status, or a malformed value passes for an unset one.
 bot_login() {
+  local value login
+  value="$(git config --get skills.bot 2>/dev/null)" || value=""
+  login="${value%\[bot\]}"
+  if [[ -n "${value}" && ! "${login}" =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]]; then
+    echo "git config skills.bot is not a GitHub login: ${value}" >&2
+    return 1
+  fi
+  printf '%s\n' "${login}"
+}
+
+# Prints the jq definition of oe_bot, the agents' own bot that oe-records.jq trusts for records, and is empty when skills.bot is unset.
+# Returns 1 with the reason on stderr when the login is not a GitHub login.
+bot_def() {
   local login
-  login="$(git config --get skills.bot 2>/dev/null)" || login=""
-  printf '%s\n' "${login%\[bot\]}"
+  login="$(bot_login)" || return 1
+  printf 'def oe_bot: "%s";\n' "${login}"
 }
 
 # Prints the Bot login this worktree carries, or nothing outside a Bot worktree.
@@ -73,9 +90,10 @@ bot_token() {
 # carries the identity never answers with the person's credential, and a helper that declines fails
 # instead of asking. Outside an opted-in clone it runs git unchanged.
 bot_git() {
-  local helper url header
+  local helper url header login
   local -a scoped
-  if [[ -z "$(bot_login)" ]]; then
+  login="$(bot_login)" || return 1
+  if [[ -z "${login}" ]]; then
     git "$@"
     return
   fi
@@ -100,21 +118,26 @@ bot_git() {
   git "${scoped[@]}" "$@"
 }
 
-# Puts a fresh token in GH_TOKEN when this worktree carries the identity, and does nothing otherwise.
-bot_env() {
+# Mints and exports a token after the caller has checked whether it should act as the Bot.
+bot_export_token() {
   local token
-  [[ -n "$(bot_identity_login)" ]] || return 0
   token="$(bot_token "$1")" || return 1
   export GH_TOKEN="${token}"
+}
+
+# Puts a fresh token in GH_TOKEN when this worktree carries the identity, and does nothing otherwise.
+bot_env() {
+  [[ -n "$(bot_identity_login)" ]] || return 0
+  bot_export_token "$1"
 }
 
 # Puts a fresh Bot token in GH_TOKEN for the steps a start runs, so the branch, the assignee, and the
 # pending status they write carry the Bot, and does nothing outside an opted-in clone.
 bot_env_start() {
-  local token
-  [[ -n "$(bot_login)" ]] || return 0
-  token="$(bot_token "$1")" || return 1
-  export GH_TOKEN="${token}"
+  local login
+  login="$(bot_login)" || return 1
+  [[ -n "${login}" ]] || return 0
+  bot_export_token "$1"
 }
 
 # Checks, without a network read, that the worktree at $1, or the current one when $1 is omitted,
@@ -126,7 +149,7 @@ bot_env_start() {
 # It runs before a fetch or a start, so a refused one changes nothing on GitHub.
 bot_config_ready() {
   local login top at="${1:-.}" fetch_url effective_fetch push_urls url
-  login="$(bot_login)"
+  login="$(bot_login)" || return 1
   [[ -n "${login}" ]] || return 0
   bot_helper >/dev/null || {
     echo "git config --global skills.bot.helper is unset, so nothing can act as the Bot" >&2
@@ -184,11 +207,12 @@ bot_user_id() {
 # worktree step, which runs in a child process.
 # It runs before any step, so a refused start spends no attempt and creates no branch.
 bot_require_ready() {
-  local id
+  local id login
   bot_config_ready || return 1
-  [[ -n "$(bot_login)" ]] || return 0
+  login="$(bot_login)" || return 1
+  [[ -n "${login}" ]] || return 0
   bot_token "$1" >/dev/null || return 1
-  id="$(bot_user_id "$(bot_login)")" || return 1
+  id="$(bot_user_id "${login}")" || return 1
   export OE_BOT_ID="${id}"
 }
 
@@ -196,7 +220,7 @@ bot_require_ready() {
 # may still carry when it opts out. The address is a setting, so neither needs a network read.
 bot_identity_apply() {
   local wt="$1" login helper id email url header push_urls
-  login="$(bot_login)"
+  login="$(bot_login)" || return 1
   if [[ -z "${login}" ]]; then
     bot_identity_clear "${wt}"
     return 0

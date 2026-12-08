@@ -1,6 +1,6 @@
 # The decision logic of oe ready.
 # oe-ready.sh passes every GitHub response through these definitions with gh --jq.
-# oe-ready.sh puts the oe_bot definition, oe-records.jq, and these values in front of this file.
+# oe-ready.sh puts the oe_bot definition, oe-records.jq, oe-marker.jq, and these values in front of this file.
 #
 # | Name | Value |
 # |---|---|
@@ -12,8 +12,6 @@
 # | verify_context | The commit status context that holds the verdict |
 # | branch_prefix | The prefix of an Issue branch, followed by the Issue number |
 # | pr_heads | The verdicts, newest first, and the push time of each open pull request head |
-
-def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
 
 # The positions in an array whose element matches f.
 def indexes(f): . as $a | [range(0; length) | select($a[.] | f)];
@@ -137,16 +135,6 @@ def question_text:
   | (indexes(test("^\\s*$") | not) | last) as $last
   | if $start == null then "" else .[$start:$last + 1] | join("\n") end;
 
-# The working marker oe start writes as the last line of that form in the Issue body, or null.
-# A line that does not hold every field in this form is no marker.
-# The optional ended is the time of the agent's end, written last and in the format of at, so a line with a malformed ended is no marker.
-def marker_pattern:
-  "^<!-- oe:working role=(?<role>owner|verifier) at=(?<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)( sha=(?<sha>[0-9a-f]{40}))?( session=(?<session>[^ ]+))?( ended=(?<ended>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z))? -->$";
-def working_marker:
-  [gsub("\r"; "") | split("\n")[] | sub("[ \t]+$"; "") | select(test(marker_pattern)) | capture(marker_pattern)]
-  | last
-  | if . == null or (.role == "verifier" and .sha == null) then null else . end;
-
 # Whether one review thread asks the Owner for a change since the head was pushed at $pushed, epoch seconds.
 #
 # - A resolved thread asks nothing, and so does one whose lines a later push changed, which GitHub marks outdated.
@@ -177,9 +165,12 @@ def thread_waits($pushed):
 #   - With an end time, it stays live until marker_grace passes since its end, and ends with no result after that.
 #   - With no end time, it stays live until marker_ttl passes since its start, and expires with no result after that.
 # - Repair signals count only engineer input and answers since the PR's head was pushed.
-# - The repair cap counts the PR's commits with a failed check that were committed after the latest answer.
-# - A failure verdict on the head is a repair signal only when no re-run request came since the latest answer
-#   and no other commit of the PR committed after the latest answer had a failure verdict. A re-run request resets neither this nor the cap.
+# - A request record counts as an answer for the repair signals, the repair cap, and the failure verdict's once, and for nothing else:
+#   it neither ends a wait nor a working marker, so a request given while an Owner asks or works waits there until the Owner ends.
+#   A re-run request newer than the request replaces it, so the request no longer starts an Owner.
+# - The repair cap counts the PR's commits with a failed check that were committed after the latest answer or request.
+# - A failure verdict on the head is a repair signal only when no re-run request came since the latest answer or request
+#   and no other commit of the PR committed after it had a failure verdict. A re-run request resets neither this nor the cap.
 def issue_state:
   .data.repository as $r
   | ($r.issue // error("Issue not found")) as $issue
@@ -197,11 +188,16 @@ def issue_state:
     then error("Issue #\($issue.number) has over \($comments | length) comments, and the read holds no hold, question, or answer")
     else . end
   | ($comments | indexes(record("rerun"))) as $reruns
+  | ($comments | indexes(record("request"))) as $requests
   | ($waits | last) as $wait
   | ($answers | last) as $answer
   | ($reruns | last) as $rerun
+  | ($requests | last) as $request
+  | ([$answer, $request] | map(. // -1) | max | if . < 0 then null else . end) as $reply
   | (if $answer == null then null else $comments[$answer].createdAt | epoch end) as $answered_at
   | (if $rerun == null then null else $comments[$rerun].createdAt | epoch end) as $rerun_at
+  | (if $request == null then null else $comments[$request].createdAt | epoch end) as $requested_at
+  | (if $reply == null then null else $comments[$reply].createdAt | epoch end) as $replied_at
   | (if $branch and $pr.state == "OPEN" then try (
       ($pr.headRef.target // error("PR #\($pr.number) head unreadable")) as $target
       | if $target.oid != $pr.headRefOid then error("PR #\($pr.number) head changed during the read") else . end
@@ -221,13 +217,7 @@ def issue_state:
           ($head != null and $head.unreadable == null and $head.pushed > $started)
           or any($comments[]; record("question") and (.createdAt | epoch) > $started)
         else (verdict_of($marker.sha; $rerun_at) | . == "success" or . == "failure" or . == "error") end) as $result
-     | if ($answered_at != null and $answered_at > $started) or ($rerun_at != null and $rerun_at > $started) then null
-       elif $result then null
-       elif $marker.ended != null then
-         if now_s - ($marker.ended | epoch) < marker_grace then {state: "live", role: $marker.role, at: $marker.at, ended: $marker.ended}
-         else {state: "ended", role: $marker.role, at: $marker.at, ended: $marker.ended} end
-       elif now_s - $started < marker_ttl then {state: "live", role: $marker.role, at: $marker.at}
-       else {state: "expired", role: $marker.role, at: $marker.at} end
+     | working_state($marker; $comments; $result; $answered_at; $rerun_at)
      end) as $working
   | ($issue.blockedBy
       | if (.nodes | type) != "array" or .totalCount > (.nodes | length)
@@ -247,7 +237,7 @@ def issue_state:
       head: $head,
       working: $working,
       failed_commits: (if $head == null or $head.unreadable != null then 0
-        else [$pr.commits.nodes[]?.commit | select($answered_at == null or (.committedDate | epoch) > $answered_at) | select(commit_failed)]
+        else [$pr.commits.nodes[]?.commit | select($replied_at == null or (.committedDate | epoch) > $replied_at) | select(commit_failed)]
           | length end),
       repairs: (if $pr == null then ["no PR yet"]
         elif $head == null or $head.unreadable != null then []
@@ -255,14 +245,16 @@ def issue_state:
           if $pr.mergeable == "CONFLICTING" then "PR #\($pr.number) conflicts with its base" else empty end,
           if $head.ci == "failed" then "checks failed on \($head.sha): \($head.ci_detail)" else empty end,
           if $answered_at != null and $answered_at > $head.pushed then "an answer since the head's push" else empty end,
+          if $requested_at != null and $requested_at > $head.pushed and ($rerun == null or $request > $rerun)
+          then "a request since the head's push" else empty end,
           if any($pr.reviews.nodes[]?; .commit.oid == $head.oid and engineer_input and ((.submittedAt | epoch) > $head.pushed))
           then "a trusted Changes requested review" else empty end,
           if any($pr.reviewThreads.nodes[]?; thread_waits($head.pushed))
           then "a trusted review-thread comment" else empty end,
           if ($head.verdict == "failure" or $head.verdict == "error")
-            and ($rerun == null or ($answer != null and $answer > $rerun))
+            and ($rerun == null or ($reply != null and $reply > $rerun))
             and ([$pr.commits.nodes[]?.commit | select(.oid != $head.oid)
-              | select($answered_at == null or (.committedDate | epoch) > $answered_at) | select(commit_failure_verdict)] | length) == 0
+              | select($replied_at == null or (.committedDate | epoch) > $replied_at) | select(commit_failure_verdict)] | length) == 0
           then "failure verdict on \($head.sha)" else empty end
         ] end)
     };
