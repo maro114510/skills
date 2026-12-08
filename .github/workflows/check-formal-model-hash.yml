@@ -1,9 +1,9 @@
 name: Check Formal Model Hash
 
 # docs/design/design-verification.md § Operation: a pull request that changes a checked section must change
-# the model with it. This check takes seconds, unlike the full search in check-formal-model.yml, so it runs
-# on every pull request that touches the Design Docs or the model, and fails when the checked text no longer
-# has the hash the model records.
+# the model with it. This check takes seconds, unlike the full search, which runs by hand on the pull request
+# branch, so it runs on every pull request that touches the Design Docs or the model, and fails when the
+# checked text no longer has the hash the model records.
 on:
   pull_request:
     paths:
