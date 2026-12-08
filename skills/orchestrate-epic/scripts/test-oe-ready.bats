@@ -1022,7 +1022,7 @@ JSON
   [ "$(action_of 5)" = start-owner ]
 }
 
-@test "a marker whose inline end time is malformed is no marker" {
+@test "a marker whose end time is malformed is no marker" {
   github <<'JSON'
 {"issues": [{"number": 5, "body": "Work.\n\n<!-- oe:working role=owner at=2027-01-15T07:00:00Z ended=soon -->"}]}
 JSON

@@ -70,9 +70,9 @@ fi
 
 comments="$(read_issue_comments "${repo}" "${n}" 2>"${err}")" ||
   fail "reading the comments of Issue #${n} failed: $(head -n1 "${err}")"
-ended="$(jq -r --argjson marker "${marker}" "${rules}"$'\n''end_time($marker.id) // empty' <<<"${comments}" 2>"${err}")" ||
+end_at="$(jq -r --argjson marker "${marker}" "${rules}"$'\n''end_time($marker.id) // empty' <<<"${comments}" 2>"${err}")" ||
   fail "reading the end time of Issue #${n} failed: $(head -n1 "${err}")"
-if [[ -z "${ended}" ]]; then
+if [[ -z "${end_at}" ]]; then
   record="$(printf '%s\n<!-- start=%s -->' "$(record_marker end)" "${start_id}")"
   gh api -X POST "repos/${repo}/issues/${n}/comments" -f body="${record}" >/dev/null 2>"${err}" ||
     fail "recording the end of Issue #${n} failed: $(head -n1 "${err}")"
