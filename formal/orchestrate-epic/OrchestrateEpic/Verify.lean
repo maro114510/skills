@@ -82,26 +82,40 @@ structure Known where
   /-- The Design Doc change that removes this counterexample. -/
   fix : Switches → Switches := id
 
+/-- What a search of `cfg` finds for each property: the labels of the path that breaks it, and whether the
+known counterexample's path breaks it. Only these leave the function, so the graph is freed before the
+next search starts. -/
+def judge (known : List Known) (cfg : Config) :
+    IO (Nat × List (Property × Option (List String) × Option Known × Bool)) := do
+  let g ← explored cfg
+  let rows := Property.all.map fun p =>
+    let expected := known.find? fun k => k.view == cfg.view && k.skew == cfg.skew && k.property == p
+    let replayed := expected.any fun k => (replay cfg g k.path).any (p.breaksOn cfg g)
+    (p, (p.check cfg g).map (labels cfg g), expected, replayed)
+  return (g.states.size, rows)
+
+/-- The labels of the path that breaks `p` in a search of `cfg`, with the graph freed on return. -/
+def breakPath (p : Property) (cfg : Config) : IO (Option (List String)) := do
+  let g ← explored cfg
+  return (p.check cfg g).map (labels cfg g)
+
 /-- A known counterexample passes only when its path is a run that breaks its property, and its fix makes
 the property hold, so it hides no other violation of the property, however short. -/
 def checkKnown (known : List Known) (view : View) (skew : Bool) (sw : Switches) (label : String) :
     IO Unit := do
   let cfg : Config := { view, skew, sw }
-  let g ← explored cfg
-  IO.println s!"{label}, for {view.name}{if skew then ", with clock skew" else ""}: {g.states.size} states, with at most {cfg.maxAgents} starts that can still write"
+  let (size, rows) ← judge known cfg
+  IO.println s!"{label}, for {view.name}{if skew then ", with clock skew" else ""}: {size} states, with at most {cfg.maxAgents} starts that can still write"
   let mut failed := false
-  for p in Property.all do
-    let expected := known.find? fun k => k.view == view && k.skew == skew && k.property == p
-    match (p.check cfg g).map (labels cfg g), expected with
+  for (p, found, expected, replayed) in rows do
+    match found, expected with
     | none, none => IO.println s!"  holds: {p.name}"
     | some path, some k =>
-      if !(replay cfg g k.path).any (p.breaksOn cfg g) then
+      if !replayed then
         failed := true
         IO.println s!"  BREAKS: {p.name}, and the known path does not break it\n{showPath path}"
       else
-        let fixed : Config := { cfg with sw := k.fix sw }
-        let fg ← explored fixed
-        match (p.check fixed fg).map (labels fixed fg) with
+        match ← breakPath p { cfg with sw := k.fix sw } with
         | none => IO.println s!"  known counterexample: {p.name}\n{showPath k.path}"
         | some other =>
           failed := true
