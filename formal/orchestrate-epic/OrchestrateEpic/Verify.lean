@@ -46,7 +46,7 @@ def checkedText (epic verification : String) : Except String String := do
   return String.intercalate "\n" parts
 
 /-- Update only after reading the changed text and changing the model to match it. -/
-def recordedHash : String := "9d08fcff50650a77"
+def recordedHash : String := "7d22f9826f0752ad"
 
 def checkHash : IO Unit := do
   let epic ← IO.FS.readFile "../../docs/design/orchestrate-epic.md"
@@ -146,6 +146,8 @@ def breakers : List Breaker := [
     property := .noDeadEnd, on := ({ · with draftTakesNoRerun := true }) },
   { name := "Fixed defect: a success on a draft waits for a merge", view := .noFault,
     property := .noDeadEnd, on := ({ · with draftWaitsMerge := true }) },
+  { name := "Fixed defect: a re-run request or an answer that changes no code leaves an older request",
+    view := .noFault, property := .noDeadEnd, on := ({ · with requestOutlivesInput := true }) },
   { name := "oe verdict marks ready on a success that verified nothing", view := .codeFault,
     property := .readyOnlyWhenJudged, on := ({ · with markReadyOnAnySuccess := true }) },
   { name := "oe verdict marks ready whatever start the marker holds", view := .codeFault,
