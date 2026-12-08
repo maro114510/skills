@@ -450,6 +450,7 @@ def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
       let push :=
         if mayPush cfg a then
           let (s', t) := tick s
+          -- A push from an Owner a request started is not `fixed`, a conservative reading for codeFault.
           let c : Commit := { sha := nextSha s', pushedAt := t, src := a.id, ci := .pending,
                               fixed := a.answerAtStart == some .change, mayFail := s'.repairOpen,
                               verdict := none, meetsRequest := a.readsRequest }
