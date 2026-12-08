@@ -527,8 +527,9 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
 
 /-! ## Keeping the state space finite
 
-Records that no rule can read again are dropped, and identities and times are renumbered by their order,
-so two states that differ only in numbering are one state. -/
+Records that no rule can read again are dropped, what an agent can no longer read is forgotten,
+identities are renumbered by their order, and times keep only the order the rules read, so two states
+that differ only there are one state. -/
 
 def prune (s : St) : St :=
   let headSha := (head? s).map (·.sha)
@@ -553,10 +554,10 @@ def rank (xs : List Nat) : Nat → Nat :=
   let sorted := (xs.eraseDups).mergeSort (· ≤ ·)
   fun x => (sorted.idxOf x) + 1
 
-def times (s : St) : List Nat :=
-  s.commits.flatMap (fun c => c.pushedAt :: (c.verdict.toList.map (·.time))) ++
-  s.marker.toList.flatMap (fun m => m.startAt :: m.endAt.toList) ++
-  s.questions.map (·.time) ++ s.waitAt.toList ++ (answerAt s).toList ++ s.rerunAt.toList
+/-- The times the rules compare with each other: the latest answer, the latest re-run request, and the
+marker's start. Every other time is compared only with some of these. -/
+def pivots (s : St) : List Nat :=
+  (answerAt s).toList ++ s.rerunAt.toList ++ s.marker.toList.map (·.startAt)
 
 /-- The number `normalize` gives each start identity of a pruned state. -/
 def idRank (s : St) : Nat → Nat :=
@@ -565,27 +566,53 @@ def idRank (s : St) : Nat → Nat :=
 
 def shaRank (s : St) : Nat → Nat := rank (s.commits.map (·.sha))
 
+/-- What an agent can still read. An Owner reads the answer and a Verifier the decisions and the head it
+judges, and only before it writes; after that only its identity counts, for its end. -/
+def forget (headSha : Option Nat) (a : Agent) : Agent :=
+  if a.emitted then { a with role := .owner, sha := none, answerAtStart := none, decidedAtStart := false }
+  else match a.role with
+    | .owner => { a with decidedAtStart := false }
+    -- A Verifier whose SHA is no longer the head never writes its verdict.
+    | .verifier => if a.sha == headSha then { a with answerAtStart := none }
+      else { a with sha := none, answerAtStart := none, decidedAtStart := false }
+
 def normalize (s : St) : St :=
   let s := prune s
   let id := idRank s
   let sha := shaRank s
-  let ts := times s
-  let lows := ((ts.filter (· + 1 < s.now)).eraseDups).mergeSort (· ≤ ·)
-  let now := lows.length + 10
-  let t (x : Nat) : Nat := if x + 1 < s.now then lows.idxOf x else x + now - s.now
+  let answer := answerAt s
+  let start := s.marker.map (·.startAt)
+  -- A new time is newer than every time of the state, or, written by a host behind GitHub, older only
+  -- than the latest event's. So the latest event's time and a start time ahead of it keep their distance
+  -- from `now`, and an older time keeps only the order the rules read: a pivot its place among the
+  -- pivots, and any other time its place among the pivots it is compared with.
+  let lows := ((pivots s).filter (· < s.now)).mergeSort (· ≤ ·)
+  let now := 3 * lows.length + 3
+  let pivot (x : Nat) : Nat := if x < s.now then 3 * (lows.idxOf x + 1) else x + now - s.now
+  let time (ps : List (Option Nat)) (x : Nat) : Nat :=
+    if x < s.now then
+      match (ps.reduceOption.filter (· < x)).max? with
+      | some p => pivot p + 1
+      | none => 0
+    else x + now - s.now
+  let headSha := (head? s).map (·.sha)
   { s with
     now
     commits := s.commits.map fun c =>
-      { c with sha := sha c.sha, pushedAt := t c.pushedAt, src := id c.src,
-               verdict := c.verdict.map fun v => { v with time := t v.time, src := id v.src } }
+      let compared := if some c.sha == headSha then [answer, start] else [answer]
+      { c with sha := sha c.sha, pushedAt := time compared c.pushedAt, src := id c.src,
+               verdict := c.verdict.map fun v => { v with time := time [s.rerunAt] v.time, src := id v.src } }
+    -- No rule reads the end time, only whether there is one.
     marker := s.marker.map fun m =>
-      { m with start := id m.start, startAt := t m.startAt, sha := m.sha.map sha,
-               endAt := m.endAt.map t, endedBy := m.endedBy.map id }
-    agents := s.agents.map fun a => { a with id := id a.id, sha := a.sha.map sha }
-    questions := s.questions.map fun q => { time := t q.time, src := id q.src }
-    waitAt := s.waitAt.map t
-    answer := s.answer.map fun (x, k) => (t x, k)
-    rerunAt := s.rerunAt.map t }
+      { m with start := id m.start, startAt := pivot m.startAt, sha := m.sha.map sha,
+               endAt := m.endAt.map fun _ => 0, endedBy := m.endedBy.map id }
+    agents := s.agents.map fun a =>
+      let a := forget headSha a
+      { a with id := id a.id, sha := a.sha.map sha }
+    questions := s.questions.map fun q => { time := time [start] q.time, src := id q.src }
+    waitAt := s.waitAt.map (time [answer, s.rerunAt])
+    answer := s.answer.map fun (x, k) => (pivot x, k)
+    rerunAt := s.rerunAt.map pivot }
 
 /-- Every event that can happen next, before renumbering. -/
 def rawStep (cfg : Config) (s : St) : List (Event × St) :=
