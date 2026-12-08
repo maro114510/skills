@@ -519,8 +519,8 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
       else [answer .noCode]
   -- DD: "The person merges only a PR that oe marked ready"
   let merge := if !s.merged && s.ready then [(Event.merge, { s with merged := true })] else []
-  -- DD: "Converts a PR to a draft to hold it"
-  let hold := if (head? s).isSome && !s.personDraft then
+  -- DD: "Converts a PR to a draft to hold it". GitHub converts only a PR that is ready for review.
+  let hold := if (head? s).isSome && !s.personDraft && s.ready then
       [(Event.personDrafts, { s with ready := false, personDraft := true })]
     else []
   replies ++ merge ++ hold
