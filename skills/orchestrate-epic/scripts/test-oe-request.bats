@@ -26,6 +26,8 @@ setup() {
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.lang GIT_CONFIG_VALUE_0=en
   # The head SHA fake-github.jq gives PR 50.
   pr50="$(printf 'b%.0s' {1..38})50"
+  # The start ID of every marker that ended.
+  start_id=0123456789abcdef0123456789abcdef
   criteria_body="## Requirements
 
 - The export reports a failure.
@@ -44,12 +46,17 @@ issue() {
     >"${OE_GITHUB}"
 }
 
-# Prints a working marker line of role $1 started at $2, HH:MM, with the SHA $3 for a Verifier, and the end time $4, HH:MM, once the agent ended.
+# Prints a working marker line of role $1 started at $2, HH:MM, with the SHA $3 for a Verifier, and a start ID when $4 is given, because only an agent that ended has an end record to find by it.
 marker() {
-  local sha="" ended=""
+  local sha="" start=""
   [ -z "${3:-}" ] || sha=" sha=$3"
-  [ -z "${4:-}" ] || ended=" ended=2027-01-15T$4:00Z"
-  printf '<!-- oe:working role=%s at=2027-01-15T%s:00Z%s session=s1%s -->' "$1" "$2" "${sha}" "${ended}"
+  [ -z "${4:-}" ] || start=" start=${start_id}"
+  printf '<!-- oe:working role=%s at=2027-01-15T%s:00Z%s session=s1%s -->' "$1" "$2" "${sha}" "${start}"
+}
+
+# Prints, as a JSON array, the end record that oe end wrote for start_id, which GitHub timestamped at $1, HH:MM.
+end_records() {
+  jq -nc --arg id "${start_id}" --arg at "$1" '[{by: "OWNER", at: $at, body: "<!-- oe:end -->\n<!-- start=\($id) -->"}]'
 }
 
 comment_count() {
@@ -268,7 +275,7 @@ $(marker verifier 07:50 "${pr50}")" '[]' '[]'
 @test "a marker that ended more than 2 minutes ago, with no result, accepts a request" {
   issue "${criteria_body}
 
-$(marker owner 07:20 '' 07:40)" '[]'
+$(marker owner 07:20 '' id)" "$(end_records 07:40)"
 
   run bash "${oe}" question o/r 5 --request "Rename the flag"
 
@@ -278,7 +285,7 @@ $(marker owner 07:20 '' 07:40)" '[]'
 @test "a marker that ended less than 2 minutes ago, with no result, refuses a request" {
   issue "${criteria_body}
 
-$(marker owner 07:20 '' 07:59)" '[]'
+$(marker owner 07:20 '' id)" "$(end_records 07:59)"
 
   run --separate-stderr bash "${oe}" question o/r 5 --request "Rename the flag"
 
