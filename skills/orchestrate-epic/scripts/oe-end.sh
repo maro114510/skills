@@ -70,7 +70,7 @@ fi
 
 comments="$(read_issue_comments "${repo}" "${n}" 2>"${err}")" ||
   fail "reading the comments of Issue #${n} failed: $(head -n1 "${err}")"
-ended="$(jq -r --argjson marker "${marker}" "${rules}"$'\n''$marker.ended // end_time($marker.id) // empty' <<<"${comments}" 2>"${err}")" ||
+ended="$(jq -r --argjson marker "${marker}" "${rules}"$'\n''end_time($marker.id) // empty' <<<"${comments}" 2>"${err}")" ||
   fail "reading the end time of Issue #${n} failed: $(head -n1 "${err}")"
 if [[ -z "${ended}" ]]; then
   record="$(printf '%s\n<!-- start=%s -->' "$(record_marker end)" "${start_id}")"
