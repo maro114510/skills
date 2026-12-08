@@ -2,7 +2,7 @@ import Std.Data.HashMap
 import OrchestrateEpic.Model
 
 /-!
-# The search and the five properties
+# The search and the eight properties
 
 The properties are those of `docs/design/design-verification.md` § Properties. Each check returns the
 shortest event path, from the start of the Issue, to the state that breaks it.
