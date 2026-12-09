@@ -7,6 +7,8 @@
 # Why not gh pr create alone: GitHub can lag hours before it links a closing keyword, so each closing line is linked through the API and polled until it appears.
 # An issue with open sub-issues gets Related instead of Closes, naming how many remain, so a partial PR never closes its parent; --link applies that rewrite to an existing PR body.
 # On a non-default base, Closes stays but nothing is linked, because GitHub honors the keyword only once the PR targets the default branch.
+# A PR the agents' bot, git config skills.bot, opens requests a review from each issue it closes: the assignees other than the bot and the PR's author, else the issue's author unless it is one of them.
+# That request prints REVIEW_REQUESTED <login>, a NOTICE when nobody is left, and a WARN when it fails; neither changes the exit.
 # Everything but linking goes through REST, because another job can drain the GraphQL limit while REST still has room; with GraphQL exhausted, linking is skipped with a NOTICE and the body keyword remains.
 set -uo pipefail
 
@@ -234,6 +236,7 @@ fi
 issues="$(closing "${tmp}")"
 resolve_issues
 rewrite_parents
+closes="${issues}"
 # GitHub honors body keywords once the PR targets the default branch, for example after a retarget.
 if [[ -n "${issues}" && "${base}" != "${default}" ]]; then
   for n in ${issues}; do
@@ -256,13 +259,12 @@ fi
 create_args=(-f title="${title}" -F body=@"${tmp}" -f head="${head_ref}" -f base="${base}")
 [[ "${draft}" == 1 ]] && create_args+=(-F draft=true)
 
-if ! out="$(gh api -X POST "${api_repo}/pulls" "${create_args[@]}" --jq '[.number, .html_url] | @tsv' 2>"${err}")"; then
+if ! out="$(gh api -X POST "${api_repo}/pulls" "${create_args[@]}" --jq '[.number, .html_url, .user.login] | @tsv' 2>"${err}")"; then
   cat "${err}"
   [[ -n "${out}" ]] && echo "${out}"
   exit 1
 fi
-number="${out%%$'\t'*}"
-url="${out#*$'\t'}"
+IFS=$'\t' read -r number url author <<<"${out}"
 echo "${url}"
 
 # The pulls endpoint takes no assignees, so they go on the PR's issue; the PR exists by now, so a failure is only a warning.
@@ -280,6 +282,50 @@ done
 if [[ ${#meta_args[@]} -gt 0 ]] && ! gh api -X PATCH "${api_repo}/issues/${number}" "${meta_args[@]}" --silent 2>"${err}"; then
   echo "WARN: could not set assignees on ${url}: $(tr '\n' ' ' <"${err}" | sed 's/[[:space:]]*$//')" >&2
 fi
+
+lower() { tr '[:upper:]' '[:lower:]' <<<"$1"; }
+
+# Requests a review from each owner of an issue the PR closes when the agents' bot opened it, because
+# nobody is notified of a draft the person did not open. The PR exists by now, so a failure is only a warning.
+request_review() {
+  local bot n row issue_author login skip requested=" " unread=0
+  local -a reviewers=() review_args=() owners=()
+  bot="$(bot_login)" || return 0
+  [[ -n "${bot}" && "$(lower "${author}")" == "$(lower "${bot}")[bot]" ]] || return 0
+  skip=" $(lower "${bot}") $(lower "${bot}")[bot] $(lower "${author}") "
+  for n in ${closes}; do
+    if ! row="$(gh api "${api_repo}/issues/${n}" --jq '[.user.login, .assignees[].login] | join(" ")' 2>"${err}")"; then
+      echo "WARN: could not read the owners of #${n} to request a review on ${url}: $(tr '\n' ' ' <"${err}" | sed 's/[[:space:]]*$//')" >&2
+      unread=1
+      continue
+    fi
+    read -r issue_author row <<<"${row}"
+    # The skip comes before the fallback: the bot assigns itself to what it opens, which must not hide the author.
+    owners=()
+    for login in ${row}; do
+      [[ "${skip}" == *" $(lower "${login}") "* ]] || owners+=("${login}")
+    done
+    [[ ${#owners[@]} -gt 0 || "${skip}" == *" $(lower "${issue_author}") "* ]] || owners=("${issue_author}")
+    for login in ${owners[@]+"${owners[@]}"}; do
+      [[ "${requested}" == *" $(lower "${login}") "* ]] && continue
+      requested+="$(lower "${login}") "
+      reviewers+=("${login}")
+    done
+  done
+  if [[ ${#reviewers[@]} -eq 0 ]]; then
+    [[ "${unread}" == 0 ]] &&
+      echo "NOTICE: requested no review on ${url}, because no issue it closes has an owner other than ${author}"
+    return 0
+  fi
+  for login in "${reviewers[@]}"; do review_args+=(-f "reviewers[]=${login}"); done
+  if gh api -X POST "${api_repo}/pulls/${number}/requested_reviewers" "${review_args[@]}" --silent 2>"${err}"; then
+    for login in "${reviewers[@]}"; do echo "REVIEW_REQUESTED ${login}"; done
+  else
+    echo "WARN: could not request a review from ${reviewers[*]} on ${url}: $(tr '\n' ' ' <"${err}" | sed 's/[[:space:]]*$//')" >&2
+  fi
+}
+request_review
+
 status=0
 [[ -n "${issues}" ]] && {
   link_and_verify "${url}"
