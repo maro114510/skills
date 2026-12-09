@@ -119,7 +119,7 @@ If any of the first four is missing, end without changing anything and say which
    ```
 
    Exit 3 means a link is missing: run it once more with `--repo <repo> --link <url>`. Any other non-zero exit ends the run.
-   The script itself requests the review a PR opened as the agents' bot needs, so never request one yourself. A `WARN:` line, such as a failed review request, does not end the run.
+   The script itself requests the review a PR opened as the agents' bot needs. A `WARN:` line, such as a failed review request, does not end the run.
 
 ## Output
 

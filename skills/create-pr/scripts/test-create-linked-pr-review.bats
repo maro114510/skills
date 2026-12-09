@@ -151,7 +151,7 @@ has_line() {
   [ -z "$(review_requests)" ]
 }
 
-@test "issue written by the bot that opens the PR, with no assignee: no request, and a notice says so" {
+@test "the issue author is the PR author, the bot, and nobody is assigned: no request, and a notice says so" {
   bot_worktree
   pr_opened_by 'maronium[bot]'
   issue_owned_by '[]' 'maronium[bot]'
