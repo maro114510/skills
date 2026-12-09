@@ -153,6 +153,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - A record the session writes from a change the person asks for in its conversation. Its decision is the change as the person gave it
   - oe question accepts it only while the Issue does not wait on the person and its working marker is not live, because a reply to a wait is an answer, and an agent already working never reads it. The session tells the person to ask again once the agent ends
   - It counts as an answer for the repair signals, row 8's cap, the failure verdict's once, and what the next Owner reads, never for row 2 or a marker
+  - A re-run request, or an answer that no code changes, newer than a request cancels that request, and the session asks the person to confirm before it records either. Refusing such an input instead would leave the person no way to withdraw a request, so the Issue would reach a dead end
 - Re-run request
   - A record the session writes from the person's reply, separate from an answer, so it starts a Verifier on the same head instead of an Owner, and resets neither cap
   - oe question accepts it while the Issue waits on the person and the PR's head has no success verdict that verified something, as Counting reads it, or the PR is a draft, so a head held with no verdict, or after an answer that changes no code, can still be judged without an Owner, and a judged head an Owner left unchanged can be marked ready again. An earlier agent that still runs cannot count, because it writes only while the marker holds its own start time
