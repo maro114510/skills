@@ -10,6 +10,8 @@
 
 setup() {
   bats_require_minimum_version 1.5.0
+  # oe ready keeps its cache here, so the cache never outlives a test.
+  export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
   export OE_STATE_DIR="${BATS_TEST_TMPDIR}/state"
   oe="${BATS_TEST_DIRNAME}/oe"
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
@@ -22,6 +24,8 @@ setup() {
   export OE_NOW=1800000000
   # The head SHA fake-github.jq gives PR 50.
   pr50="$(printf 'b%.0s' {1..38})50"
+  # The start ID of every marker that ended.
+  start_id=0123456789abcdef0123456789abcdef
 }
 
 # Saves the GitHub state from stdin.
@@ -35,12 +39,17 @@ agent_bot() {
 }
 
 # Prints, as a JSON string, an Issue body that ends in the working marker of role $1 started at $2, HH:MM, with the SHA $3 for a Verifier,
-# and the end time $4, HH:MM, once the agent ended.
+# and a start ID when $4 is given, because only an agent that ended has an end record to find by it.
 marker_body() {
-  local sha="" ended=""
+  local sha="" start=""
   [ -z "${3:-}" ] || sha=" sha=$3"
-  [ -z "${4:-}" ] || ended=" ended=2027-01-15T$4:00Z"
-  printf 'Some work.\n\n<!-- oe:working role=%s at=2027-01-15T%s:00Z%s session=s1%s -->' "$1" "$2" "${sha}" "${ended}" | jq -Rs .
+  [ -z "${4:-}" ] || start=" start=${start_id}"
+  printf 'Some work.\n\n<!-- oe:working role=%s at=2027-01-15T%s:00Z%s session=s1%s -->' "$1" "$2" "${sha}" "${start}" | jq -Rs .
+}
+
+# Prints, as a JSON object, the comment of the end record that oe end wrote for start_id, which GitHub timestamped at $1, HH:MM.
+end_record() {
+  jq -n --arg id "${start_id}" --arg at "$1" '{by: "OWNER", at: $at, body: "<!-- oe:end -->\n<!-- start=\($id) -->"}'
 }
 
 # Prints the action that oe ready gave the Issue numbered $1.
@@ -169,6 +178,8 @@ JSON
 
   # The Epic read, the Issue read, the pull request list, the commit statuses, and the push activity.
   for read in subIssues "num=5" /pulls /statuses /activity; do
+    # A cached Issue is not read again, so each run starts without the cache.
+    rm -rf "${XDG_CACHE_HOME}"
     GH_FAIL="${read}" run --separate-stderr bash "${oe}" ready o/r 1
 
     [ "${status}" -eq 1 ]
@@ -510,9 +521,14 @@ JSON
 
 @test "a merged PR whose branch the engineer deleted is not the PR, so an Owner starts over" {
   github <<'JSON'
-{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}
 JSON
 
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+
+  github <<<"$(jq 'del(.issues[0].branch)' "${OE_GITHUB}")"
   run bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
@@ -526,16 +542,42 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
-    "branch_sha": "cccccccccccccccccccccccccccccccccccccccc",
     "pull_requests": [{"number": 50, "state": "closed", "opened": "07:10"}]
   }]
 }
 JSON
 
   run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+
+  github <<<"$(jq '.issues[0].branch_sha = ("c" * 40)' "${OE_GITHUB}")"
+  run bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = start-owner ]
+}
+
+@test "a shared cache override keeps each repository and Epic's actions separate" {
+  export OE_READY_CACHE="${BATS_TEST_TMPDIR}/shared"
+  github <<JSON
+{"issues": [{"number": 5, "body": $(marker_body owner 07:30)}]}
+JSON
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
+
+  github <<<"$(jq 'del(.issues[0].body)' "${OE_GITHUB}")"
+  run bash "${oe}" ready o/other 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+
+  github <<JSON
+{"issues": [{"number": 5, "body": $(marker_body owner 07:30)}]}
+JSON
+  run bash "${oe}" ready o/other 2
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
 }
 
 @test "an open PR is the PR even when a newer PR from the branch was closed at another head" {
@@ -771,7 +813,7 @@ JSON
 @test "an Owner's marker with no end time waits at 2 hours and at 5 hours 59 minutes, and is held as expired at 6 hours" {
   for started in 06:00 02:01; do
     github <<JSON
-{"issues": [{"number": 5, "body": $(marker_body owner "${started}")}]}
+{"issues": [{"number": 5, "updated": "${started}", "body": $(marker_body owner "${started}")}]}
 JSON
 
     run bash "${oe}" ready o/r 1
@@ -780,7 +822,7 @@ JSON
     [ "$(action_of 5)" = wait-agent ]
   done
   github <<JSON
-{"issues": [{"number": 5, "body": $(marker_body owner 02:00)}]}
+{"issues": [{"number": 5, "updated": "02:00", "body": $(marker_body owner 02:00)}]}
 JSON
 
   run bash "${oe}" ready o/r 1
@@ -797,6 +839,7 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
+    "updated": "${started}",
     "body": $(marker_body verifier "${started}" "${pr50}"),
     "pull_requests": [{"number": 50, "opened": "01:40", "checks": {"test": "success"}}]
   }]
@@ -813,6 +856,7 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
+    "updated": "02:00",
     "body": $(marker_body verifier 02:00 "${pr50}"),
     "pull_requests": [{"number": 50, "opened": "01:40", "checks": {"test": "success"}}]
   }]
@@ -827,7 +871,7 @@ JSON
 
 @test "an Owner's marker whose end was 2 minutes ago with no push or question since is held as ended" {
   github <<JSON
-{"issues": [{"number": 5, "body": $(marker_body owner 07:00 "" 07:58)}]}
+{"issues": [{"number": 5, "body": $(marker_body owner 07:00 "" id), "comments": [$(end_record 07:58)]}]}
 JSON
 
   run bash "${oe}" ready o/r 1
@@ -839,7 +883,7 @@ JSON
 
 @test "an Owner's marker whose end was 1 minute ago with no push or question since waits for the agent" {
   github <<JSON
-{"issues": [{"number": 5, "body": $(marker_body owner 07:00 "" 07:59)}]}
+{"issues": [{"number": 5, "body": $(marker_body owner 07:00 "" id), "comments": [$(end_record 07:59)]}]}
 JSON
 
   run bash "${oe}" ready o/r 1
@@ -854,7 +898,9 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
-    "body": $(marker_body verifier 07:30 "${pr50}" 07:58),
+    "updated": "07:58",
+    "body": $(marker_body verifier 07:30 "${pr50}" id),
+    "comments": [$(end_record 07:58)],
     "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
   }]
 }
@@ -870,7 +916,9 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
-    "body": $(marker_body verifier 07:30 "${pr50}" 07:59),
+    "updated": "07:59",
+    "body": $(marker_body verifier 07:30 "${pr50}" id),
+    "comments": [$(end_record 07:59)],
     "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
   }]
 }
@@ -888,7 +936,8 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
-    "body": $(marker_body owner 07:00 "" 07:30),
+    "body": $(marker_body owner 07:00 "" id),
+    "comments": [$(end_record 07:30)],
     "pull_requests": [{"number": 50, "opened": "07:20", "checks": {"test": "in_progress"}}]
   }]
 }
@@ -906,7 +955,8 @@ JSON
   "issues": [{
     "number": 5,
     "branch": true,
-    "body": $(marker_body verifier 07:00 "${pr50}" 07:30),
+    "body": $(marker_body verifier 07:00 "${pr50}" id),
+    "comments": [$(end_record 07:30)],
     "pull_requests": [{"number": 50, "opened": "06:50", "checks": {"test": "success"}, "verdicts": ["success"]}]
   }]
 }
@@ -920,7 +970,7 @@ JSON
 
 @test "an Owner's marker that started over 6 hours ago but ended 1 minute ago still waits for the agent" {
   github <<JSON
-{"issues": [{"number": 5, "body": $(marker_body owner 01:00 "" 07:59)}]}
+{"issues": [{"number": 5, "body": $(marker_body owner 01:00 "" id), "comments": [$(end_record 07:59)]}]}
 JSON
 
   run bash "${oe}" ready o/r 1
@@ -934,8 +984,9 @@ JSON
 {
   "issues": [{
     "number": 5,
-    "body": $(marker_body owner 07:00 "" 07:59),
+    "body": $(marker_body owner 07:00 "" id),
     "comments": [
+      $(end_record 07:59),
       {"by": "OWNER", "at": "06:50", "body": "<!-- oe:hold -->\nno result"},
       {"by": "OWNER", "at": "07:30", "body": "<!-- oe:answer -->\nTry again"}
     ]
@@ -952,6 +1003,17 @@ JSON
 @test "a malformed marker line is no marker" {
   github <<'JSON'
 {"issues": [{"number": 5, "body": "Work.\n\n<!-- oe:working role=owner at=yesterday -->"}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+}
+
+@test "a marker with a well-formed inline end time is no marker, because no oe command writes that field" {
+  github <<'JSON'
+{"issues": [{"number": 5, "body": "Work.\n\n<!-- oe:working role=owner at=2027-01-15T07:00:00Z ended=2027-01-15T07:30:00Z -->"}]}
 JSON
 
   run bash "${oe}" ready o/r 1

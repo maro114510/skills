@@ -45,7 +45,7 @@ Skills read them with `git config --get <key>`, so git decides between local and
 | git config key | Values | Resolved by |
 |---|---|---|
 | `skills.lang` | `ja`, `en` | `skills/create-pr/scripts/lang.sh` only; its header holds the precedence, and skills call it instead of restating it |
-| `skills.bot` | The login of the GitHub App bot the agents act as, with or without the `[bot]` suffix; unset means none | `skills/orchestrate-epic/scripts/oe-bot.sh`, whose header states what keeps an agent's worktree from acting as the person |
+| `skills.bot` | The login of the GitHub App bot the agents act as, with or without the `[bot]` suffix; unset means none | `bot_login` in `skills/orchestrate-epic/scripts/oe-bot.sh` only, which rejects a value that is not a GitHub login; its header states what keeps an agent's worktree from acting as the person |
 | `skills.bot.helper` | A command that answers `token <owner>/<repo>` with one installation token for that repository, and git's credential helper protocol with `get`; read only from the global config, so a clone cannot name it | `bot_helper` in `skills/orchestrate-epic/scripts/oe-bot.sh` only |
 
 ## Development Flow

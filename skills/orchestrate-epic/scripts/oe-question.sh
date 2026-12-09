@@ -129,6 +129,8 @@ fail() {
 [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage "Invalid Issue number: $2"
 repo="$1"
 n="$2"
+# Read before bot_env mints a token, so a malformed value stops every mode of this command before it acts.
+bot_login >/dev/null || usage "Invalid git config skills.bot"
 bot_env "${repo}" || fail "cannot act as the Bot on ${repo}"
 
 lang="$(bash "${dir}/../../create-pr/scripts/lang.sh")"
@@ -143,15 +145,9 @@ rules="def lang: \"${lang}\";"$'\n'"${rules}"
 err="$(mktemp)" || fail "mktemp failed"
 trap 'rm -f "${err}"' EXIT
 
-# Prints the Issue's comments as one JSON array in the shape oe-records.jq reads.
-# REST names a bot login with a [bot] suffix and its type in user.type, where oe-records.jq reads GraphQL's shape.
 issue_comments() {
-  local comments
-  comments="$(gh api "repos/${repo}/issues/${n}/comments?per_page=100" --paginate --jq '.[]' 2>"${err}")" ||
+  read_issue_comments "${repo}" "${n}" 2>"${err}" ||
     fail "reading the comments of Issue #${n} failed: $(head -n1 "${err}")"
-  jq -cs 'map({authorAssociation: .author_association, body, url: .html_url, createdAt: .created_at,
-      author: {login: ((.user.login // "") | sub("\\[bot\\]$"; "")), __typename: (.user.type // "User")}})' \
-    <<<"${comments}" 2>"${err}" || fail "the comments of Issue #${n} are unreadable: $(head -n1 "${err}")"
 }
 
 # Appends the decision entry the JSON object on stdin gives, with decision, answer, and url, or with request alone, to the decisions section of the Issue body.
@@ -328,7 +324,7 @@ if [[ "${3-}" == --request ]]; then
              ($pushed != null and $pushed > $started)
              or any($comments[]; record("question") and (.createdAt | epoch) > $started)
            else any($statuses[]; $rerun_at == null or (.at | epoch) > $rerun_at) end) as $result
-        | working_state($marker; $result; $answered_at; $rerun_at)
+        | working_state($marker; $comments; $result; $answered_at; $rerun_at)
         | select(.state == "live") | "\(.role) started at \(.at)"
       end' 2>"${err}")" || fail "the working marker of Issue #${n} is unreadable: $(head -n1 "${err}")"
   if [[ -n "${live}" ]]; then

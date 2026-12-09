@@ -23,6 +23,7 @@ setup() {
   mkdir -p "${tmp}/bin"
   cat >"${tmp}/bin/gh" <<EOF
 #!/usr/bin/env bash
+printf '%s\n' "\$*" >>"${tmp}/gh-calls"
 if [ "\${1:-}" = api ] && [ "\${2:-}" = "/users/maronium%5Bbot%5D" ]; then
   printf '%s\n' "\${GH_BOT_ID:-123}"
   exit 0
@@ -478,4 +479,172 @@ EOF
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"skills.bot.helper"* ]]
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
+}
+
+# A value no GitHub login can be: it has a space and a semicolon.
+malformed_login='bad login;x'
+not_a_login="git config skills.bot is not a GitHub login: ${malformed_login}"
+
+# Asserts that a run read the malformed skills.bot, refused with the one message every reader shares,
+# and reached neither GitHub nor the Bot helper before it.
+refused_as_not_a_login() {
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"${not_a_login}"* ]]
+  [[ "${output}" != *"unexpected gh"* ]]
+  [ ! -e "${tmp}/helper-calls" ]
+}
+
+@test "bot_login prints the same login for the value with and without the [bot] suffix" {
+  git config skills.bot 'maronium[bot]'
+  run bot_login_in "${clone}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "maronium" ]
+
+  git config skills.bot maronium
+  run bot_login_in "${clone}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "maronium" ]
+}
+
+@test "bot_login refuses a value that is not a GitHub login, printing nothing on stdout" {
+  git config skills.bot "${malformed_login}"
+
+  run --separate-stderr bot_login_in "${clone}"
+  [ "${status}" -eq 1 ]
+  [ "${output}" = "" ]
+  [ "${stderr}" = "${not_a_login}" ]
+}
+
+@test "bot_login refuses a bare [bot] suffix, printing nothing on stdout" {
+  git config skills.bot '[bot]'
+
+  run --separate-stderr bot_login_in "${clone}"
+  [ "${status}" -eq 1 ]
+  [ "${output}" = "" ]
+  [ "${stderr}" = 'git config skills.bot is not a GitHub login: [bot]' ]
+}
+
+@test "bot_env_start refuses a value that is not a GitHub login instead of acting as the person" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run bot_env_start_in "${clone}" maro/x
+  refused_as_not_a_login
+}
+
+@test "bot_require_ready refuses a value that is not a GitHub login before it asks the helper" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run require_in "${clone}" maro/x
+  refused_as_not_a_login
+}
+
+@test "bot_identity_apply refuses a value that is not a GitHub login and writes no identity" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run apply_in "${clone}" "${wt}"
+  refused_as_not_a_login
+  [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
+  [ "$(git -C "${wt}" config --get user.name)" = "owner" ]
+}
+
+@test "bot_git refuses a value that is not a GitHub login instead of running git as the person" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run bash -c 'cd "$1" && source "$2" && bot_git config --get user.name' _ "${clone}" "${script}"
+  refused_as_not_a_login
+  [[ "${output}" != *"owner"* ]]
+}
+
+@test "oe start refuses a value that is not a GitHub login and starts nothing" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run bash "${start}" owner maro/x 5
+  refused_as_not_a_login
+  [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
+}
+
+@test "oe ready refuses a value that is not a GitHub login" {
+  git config skills.bot "${malformed_login}"
+
+  run bash "${BATS_TEST_DIRNAME}/oe-ready.sh" maro/x 1
+  refused_as_not_a_login
+}
+
+@test "oe question refuses a value that is not a GitHub login before it writes a question" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run bash "${BATS_TEST_DIRNAME}/oe-question.sh" maro/x 5 <<<"What should it do?"
+  refused_as_not_a_login
+}
+
+@test "oe verdict refuses a value that is not a GitHub login in a clone without the Bot identity" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot "${malformed_login}"
+
+  run bash "${BATS_TEST_DIRNAME}/oe-verdict.sh" maro/x 5 "$(printf 'a%.0s' {1..40})" success <<<"Criterion -> met"
+  refused_as_not_a_login
+}
+
+@test "oe verdict refuses a bare [bot] suffix before GitHub or the Bot helper" {
+  git config --global skills.bot.helper bot-helper
+  git config skills.bot '[bot]'
+
+  run bash "${BATS_TEST_DIRNAME}/oe-verdict.sh" maro/x 5 "$(printf 'a%.0s' {1..40})" success <<<"Criterion -> met"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *'git config skills.bot is not a GitHub login: [bot]'* ]]
+  [ ! -e "${tmp}/gh-calls" ]
+  [ ! -e "${tmp}/helper-calls" ]
+}
+
+@test "oe verdict refuses a value that is not a GitHub login in a worktree that carries the Bot identity" {
+  opt_in
+  git config --global skills.bot.helper bot-helper
+  run apply_in "${clone}" "${wt}"
+  [ "${status}" -eq 0 ]
+  git config skills.bot "${malformed_login}"
+
+  run bash -c 'cd "$1" && bash "$2" maro/x 5 "$3" success <<<"Criterion -> met"' _ \
+    "${wt}" "${BATS_TEST_DIRNAME}/oe-verdict.sh" "$(printf 'a%.0s' {1..40})"
+  refused_as_not_a_login
+}
+
+@test "bot_def names the same oe_bot for the value with and without the [bot] suffix" {
+  for value in 'example[bot]' example; do
+    git config skills.bot "${value}"
+    run bash -c 'cd "$1" && source "$2" && bot_def' _ "${clone}" "${script}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = 'def oe_bot: "example";' ]
+  done
+}
+
+@test "oe start, ready, question, and verdict reach their GitHub lookup with both forms of the login" {
+  git config --global skills.bot.helper bot-helper
+  opt_in
+  run apply_in "${clone}" "${wt}"
+  [ "${status}" -eq 0 ]
+  sha="$(printf 'a%.0s' {1..40})"
+
+  for value in 'maronium[bot]' maronium; do
+    git config skills.bot "${value}"
+
+    : >"${tmp}/gh-calls"
+    GH_BOT_ID=nope run bash "${start}" owner maro/x 5
+    [ "$(cat "${tmp}/gh-calls")" = 'api /users/maronium%5Bbot%5D --jq .id' ]
+
+    run bash "${BATS_TEST_DIRNAME}/oe-ready.sh" maro/x 1
+    [[ "${output}" == *'Epic read failed: unexpected gh: api graphql'* ]]
+
+    run bash "${BATS_TEST_DIRNAME}/oe-question.sh" maro/x 5 --answer A
+    [[ "${output}" == *'unexpected gh: api repos/maro/x/issues/5/comments?'* ]]
+
+    run bash -c 'cd "$1" && bash "$2" maro/x 5 "$3" success <<<"Criterion -> met"' _ \
+      "${wt}" "${BATS_TEST_DIRNAME}/oe-verdict.sh" "${sha}"
+    [[ "${output}" == *'unexpected gh: api repos/maro/x/pulls?'* ]]
+  done
 }

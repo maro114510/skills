@@ -1,5 +1,5 @@
 # Who counts on GitHub, shared by every oe subcommand that reads Issue comments.
-# A subcommand puts this file in front of its own jq program, after the oe_bot definition that bot_def in oe-config.sh prints.
+# A subcommand puts this file in front of its own jq program, after the oe_bot definition that bot_def in oe-bot.sh prints.
 # Each comment or review is read as an object with authorAssociation, body, and, for a comment, author with login and __typename.
 #
 # | Signal | Rule |
@@ -17,8 +17,9 @@
 # | Answer | `<!-- oe:answer -->` | oe question --answer, run only by the session |
 # | Re-run request | `<!-- oe:rerun -->` | oe question --rerun, run only by the session |
 # | Request | `<!-- oe:request -->` | oe question --request, run only by the session |
+# | End | `<!-- oe:end -->` | oe end |
 #
-# The working marker is no comment: oe start writes it in the Issue body, and oe-ready.jq reads it.
+# oe start writes the working marker in the Issue body. oe end comments with the end record for that start.
 # A marked comment from an older oe is no record, and its marker still keeps it from counting as engineer input.
 # GitHub gives the agents' bot no association, so it counts only for records; a user who takes its login is no Bot.
 def trusted: (.authorAssociation // "") as $a | $a == "OWNER" or $a == "MEMBER" or $a == "COLLABORATOR";
