@@ -116,7 +116,7 @@ def checkKnown (known : List Known) (view : View) (skew : Bool) (sw : Switches) 
         IO.println s!"  BREAKS: {p.name}, and the known path does not break it\n{showPath path}"
       else
         match ← breakPath p { cfg with sw := k.fix sw } with
-        | none => IO.println s!"  known counterexample: {p.name}\n{showPath k.path}"
+        | none => IO.println s!"  known counterexample: {p.name}\n{showPath path}"
         | some other =>
           failed := true
           IO.println s!"  BREAKS: {p.name}, on a path the known one's fix leaves\n{showPath other}"

@@ -82,8 +82,9 @@ structure Agent where
   decidedAtStart : Bool
   emitted : Bool
   ended : Bool
-  /-- No request came since it started, so an Owner's push meets every request. -/
-  readsRequest : Bool := true
+  /-- For an Owner, its next push meets the current requests. For a Verifier, its SHA meets the requests
+  it read at the start. -/
+  meetsRequest : Bool := true
   deriving BEq, Hashable, Repr
 
 structure Question where
@@ -415,9 +416,10 @@ marker" -/
 def start (cfg : Config) (s : St) (role : Role) : St :=
   let (s, t) := tick s
   let id := nextId s
-  let sha := if role == .verifier then (head? s).map (·.sha) else none
+  let head := if role == .verifier then head? s else none
+  let sha := head.map (·.sha)
   let a : Agent := { id, role, sha, answerAtStart := countedKind s, decidedAtStart := s.decided,
-                     emitted := false, ended := false }
+                     emitted := false, ended := false, meetsRequest := head.all (·.meetsRequest) }
   let kept := if s.agents.length ≥ cfg.maxAgents then s.agents.drop 1 else s.agents
   -- DD: "oe start converts a PR that is ready for review back to a draft when it starts an Owner, and
   -- writes the time of the conversion into the marker", so the latest conversion is oe's, not the person's.
@@ -437,7 +439,7 @@ def mayPush (cfg : Config) (a : Agent) : Bool :=
 /-- The verdict a Verifier reaches on the commit it judges. -/
 def passes (cfg : Config) (a : Agent) (c : Commit) : Bool :=
   -- DD: "each request in it is judged as a criterion"
-  c.meetsRequest && match cfg.view with
+  a.meetsRequest && match cfg.view with
   | .codeFault => c.fixed
   -- DD: "The Issue body's decisions section takes precedence over the criteria it contradicts"
   | .noFault => a.decidedAtStart
@@ -453,7 +455,7 @@ def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
           -- A push from an Owner a request started is not `fixed`, a conservative reading for codeFault.
           let c : Commit := { sha := nextSha s', pushedAt := t, src := a.id, ci := .pending,
                               fixed := a.answerAtStart == some .change, mayFail := s'.repairOpen,
-                              verdict := none, meetsRequest := a.readsRequest }
+                              verdict := none, meetsRequest := a.meetsRequest }
           [(.push a.id, setAgent { s' with commits := s'.commits ++ [c], repairOpen := false }
             { a with emitted := true })]
         else []
@@ -533,10 +535,11 @@ def clockEvents (cfg : Config) (s : St) : List (Event × St) :=
   marker ++ skew
 
 /-- DD: "A re-run request, or an answer that no code changes, newer than a request cancels that request".
-Every request is older than the input, so none is left for an agent to read or a commit to meet. -/
+Every request is older than the input, so a push or a new Verifier has no request to meet. -/
 def cancelRequest (cfg : Config) (s : St) : St :=
   if cfg.sw.requestOutlivesInput then s else
-  { s with request := none, agents := s.agents.map ({ · with readsRequest := true }),
+  { s with request := none,
+           agents := s.agents.map fun a => if a.role == .owner then { a with meetsRequest := true } else a,
            commits := s.commits.map ({ · with meetsRequest := true }) }
 
 /-- design-verification.md: "A person who sees a defect in the code answers that it must change. A person
@@ -569,12 +572,13 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
       [(Event.personDrafts, { s with ready := false, personDraft := true })]
     else []
   -- DD: "oe question accepts it only while the Issue does not wait on the person and its working marker is
-  -- not live". An agent that started before it never read it, and a commit pushed before it never met it.
+  -- not live". Earlier Owners and commits miss the request. A Verifier keeps the criteria it read.
   let request :=
     if (decide cfg s).action == .waitPerson || markerLive cfg s then [] else
     let (s', t) := tick s
     [(Event.request, { s' with request := some t,
-                               agents := s'.agents.map ({ · with readsRequest := false }),
+                               agents := s'.agents.map fun a =>
+                                 if a.role == .owner then { a with meetsRequest := false } else a,
                                commits := s'.commits.map ({ · with meetsRequest := false }) })]
   replies ++ merge ++ hold ++ request
 
@@ -587,15 +591,15 @@ that differ only there are one state. -/
 def prune (s : St) : St :=
   let headSha := (head? s).map (·.sha)
   let markerSha := s.marker.bind (·.sha)
-  -- A superseded commit matters only for row 8's cap and the once rule, so one whose check is still
-  -- pending is dropped: the model gives CI results only to commits it keeps.
-  let keep (c : Commit) := some c.sha == headSha || some c.sha == markerSha ||
-    (newer c.pushedAt (countedAt s) && (c.ci == .failure || (verdictOf s c).any (!·.success)))
-  -- Row 8's cap reads at most 3 failed commits since the answer, so older ones are dropped.
-  let failed := ((s.commits.filter keep).filter fun c =>
-    some c.sha != headSha && some c.sha != markerSha && c.ci == .failure).map (·.sha)
-  let extra := failed.take (failed.length - 3)
-  let commits := (s.commits.filter keep).filter (!extra.contains ·.sha)
+  let current (c : Commit) := some c.sha == headSha || some c.sha == markerSha
+  -- Row 8 reads at most the three latest failed checks. Measure from the answer here because a re-run
+  -- can cancel a newer request and make earlier failed checks count again.
+  let failed := s.commits.filter fun c => !current c && failedCheck c && newer c.pushedAt (answerAt s)
+  let recentFailed := (failed.drop (failed.length - 3)).map (·.sha)
+  -- The once rule reads failure verdicts since the latest answer or request. A re-run also invalidates
+  -- earlier verdicts, so cancelling a request cannot bring those verdicts back.
+  let commits := s.commits.filter fun c => current c || recentFailed.contains c.sha ||
+    (newer c.pushedAt (countedAt s) && (verdictOf s c).any (!·.success))
   let shas := commits.map (·.sha)
   let agents := s.agents.map fun a => if a.sha.any (!shas.contains ·) then { a with sha := none } else a
   let questions := match s.marker with
@@ -626,12 +630,12 @@ def shaRank (s : St) : Nat → Nat := rank (s.commits.map (·.sha))
 and the head it judges, and only before it writes; after that only its identity counts, for its end. -/
 def forget (headSha : Option Nat) (a : Agent) : Agent :=
   if a.emitted then
-    { a with role := .owner, sha := none, answerAtStart := none, decidedAtStart := false, readsRequest := true }
+    { a with role := .owner, sha := none, answerAtStart := none, decidedAtStart := false, meetsRequest := true }
   else match a.role with
     | .owner => { a with decidedAtStart := false }
     -- A Verifier whose SHA is no longer the head never writes its verdict.
-    | .verifier => if a.sha == headSha then { a with answerAtStart := none, readsRequest := true }
-      else { a with sha := none, answerAtStart := none, decidedAtStart := false, readsRequest := true }
+    | .verifier => if a.sha == headSha then { a with answerAtStart := none }
+      else { a with sha := none, answerAtStart := none, decidedAtStart := false, meetsRequest := true }
 
 def normalize (s : St) : St :=
   let s := prune s
@@ -658,7 +662,7 @@ def normalize (s : St) : St :=
     now
     commits := s.commits.map fun c =>
       -- A push is compared with the latest answer or request, and the head's also with the marker's start.
-      -- Only the head's verdict reads whether it met the requests.
+      -- Only a new Verifier of the head reads whether it meets the requests.
       let isHead := some c.sha == headSha
       let compared := if isHead then [answer, request, start] else [answer, request]
       { c with sha := sha c.sha, pushedAt := time compared c.pushedAt, src := id c.src,
