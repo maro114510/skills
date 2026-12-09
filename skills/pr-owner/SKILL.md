@@ -119,12 +119,13 @@ If any of the first four is missing, end without changing anything and say which
    ```
 
    Exit 3 means a link is missing: run it once more with `--repo <repo> --link <url>`. Any other non-zero exit ends the run.
+   The script itself requests the review a PR opened as the agents' bot needs, so never request one yourself. A `WARN:` line, such as a failed review request, does not end the run.
 
 ## Output
 
 End with one line:
 
-- `RESULT: pr <url>` after opening a PR
+- `RESULT: pr <url>` after opening a PR, followed by every `WARN:` line the script printed
 - `RESULT: pushed <sha>` after a repair push, or after a push whose PR could not be opened, followed by the error
 - `RESULT: question <url>` after writing a question
 - `RESULT: none <reason>` when nothing was pushed or written
