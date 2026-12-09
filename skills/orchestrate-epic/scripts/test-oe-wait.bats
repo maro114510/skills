@@ -547,7 +547,11 @@ JSON
 
 @test "a working marker that ended 1 minute ago reaches its end plus 2 minutes between two polls, which makes the next poll read the Issue again, with nothing else changed" {
   github <<'JSON'
-{"issues": [{"number": 5, "body": "<!-- oe:working role=owner at=2027-01-15T07:30:00Z ended=2027-01-15T07:59:00Z -->"}]}
+{"issues": [{
+  "number": 5,
+  "body": "<!-- oe:working role=owner at=2027-01-15T07:30:00Z start=0123456789abcdef0123456789abcdef -->",
+  "comments": [{"by": "OWNER", "at": "07:59", "body": "<!-- oe:end -->\n<!-- start=0123456789abcdef0123456789abcdef -->"}]
+}]}
 JSON
   clock_starts_at_eight
   one_minute=60

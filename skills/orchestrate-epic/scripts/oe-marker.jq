@@ -6,9 +6,9 @@ def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
 
 # The working marker oe start writes as the last line of that form in the Issue body, or null.
 # A line that does not hold every field in this form is no marker.
-# Older markers may carry their end time inline. New markers carry a unique start ID.
+# The end time is never in the marker: oe end writes it as an end record, which end_time finds by the start ID.
 def marker_pattern:
-  "^<!-- oe:working role=(?<role>owner|verifier) at=(?<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)( sha=(?<sha>[0-9a-f]{40}|[0-9a-f]{64}))?( session=(?<session>[^ ]+))?( start=(?<id>[0-9a-f]{32}))?( ended=(?<ended>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z))? -->$";
+  "^<!-- oe:working role=(?<role>owner|verifier) at=(?<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)( sha=(?<sha>[0-9a-f]{40}|[0-9a-f]{64}))?( session=(?<session>[^ ]+))?( start=(?<id>[0-9a-f]{32}))? -->$";
 def working_marker:
   [gsub("\r"; "") | split("\n")[] | sub("[ \t]+$"; "") | select(test(marker_pattern)) | capture(marker_pattern)]
   | last
@@ -31,7 +31,7 @@ def working_state($marker; $comments; $result; $answered_at; $rerun_at):
   if $marker == null then null
   else
     ($marker.at | epoch) as $started
-    | ($marker.ended // ($comments | end_time($marker.id))) as $ended
+    | ($comments | end_time($marker.id)) as $ended
     | if ($answered_at != null and $answered_at > $started) or ($rerun_at != null and $rerun_at > $started) then null
       elif $result then null
       elif $ended != null then

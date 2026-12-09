@@ -97,6 +97,15 @@ owner_worktree() {
   [ -d "${wt}" ]
 }
 
+@test "a marker with an inline end time is no marker, so oe end writes no record for it" {
+  issue_body "<!-- oe:working role=owner at=${at} start=${start_id} ended=2027-01-15T07:30:00Z -->"
+
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}"
+
+  [ "${status}" -eq 4 ]
+  [ "$(end_records)" -eq 0 ]
+}
+
 @test "a failed read or write leaves the worktree available for a retry" {
   owner_worktree
   GH_FAIL='repos/o/r/issues/5' run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}"
