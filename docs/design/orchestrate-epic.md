@@ -12,7 +12,7 @@ Each part does one job and stores no state of its own. State lives on GitHub onl
 
 | Part | Job | Does not | Uses |
 |---|---|---|---|
-| orchestrate-epic session | Started by a person on one Epic. Gets each Issue's next action from oe ready, starts each agent it needs with the oe start command that oe ready prints, up to its `max-agents` argument at once, and waits with oe wait until the next actions change or an agent ends. When an agent ends, it records the end through oe end, with the oe end command that oe start printed for that agent, or with the one on the Issue's wait-agent line when it lost oe start's output. It uses a wait-agent line's command only when it can identify the ended agent as the start that line names. Otherwise the 6 hours apply. It is the person's only window: it shows every Issue that waits on the person in its conversation, with the reason, and records the person's reply, and each change they ask for, through oe. It ends only as Waiting under Decisions says | Merge, enable auto-merge, approve, or close anything. Write to GitHub except through oe. Edit code or touch the shared checkout. Decide a next action other than from oe ready. Ask a person a question of its own | oe, pr-owner, pr-verify |
+| orchestrate-epic session | Started by a person on one Epic. Gets each Issue's next action from oe ready, starts each agent it needs with the oe start command that oe ready prints, up to its `max-agents` argument at once, and waits with oe wait until the next actions change or an agent ends. When an agent ends, it records the end through oe end, with the oe end command that oe start printed for that agent, or with the one on the Issue's wait-agent line when it lost oe start's output. It uses a wait-agent line's command only when it can identify the ended agent as the start that line names. Otherwise the 6 hours apply. It is the person's only window: it shows every Issue that waits on the person in its conversation, with the decision and options, and records the person's reply, and each change they ask for, through oe. It ends only as Waiting under Decisions says | Merge, enable auto-merge, approve, or close anything. Write to GitHub except through oe. Edit code or touch the shared checkout. Decide a next action other than from oe ready. Ask a person a question of its own | oe, pr-owner, pr-verify |
 
 ### Agents
 
@@ -38,7 +38,7 @@ oe starts no agent, edits no code, never merges a PR, and never writes to a PR's
 | oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title. A wait-agent line carries the oe end command for the working marker's start, so a session that lost oe start's output to a compaction still records the end of an agent whose marker is live | A local cache of each open Issue's line, per repository and Epic, which only saves reads |
 | oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and prints the agent's prompt and the oe end command for this start | The working marker in the Issue body, and the PR's draft state as Draft state under Source of Truth says |
 | oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | oe ready's local cache |
-| oe hold | Records that an Issue waits on the person, with the reason oe ready gave | An Issue comment |
+| oe hold | Records the hold question supplied by oe ready | An Issue comment |
 | oe brief | Builds the brief handed to an Owner or a Verifier | nothing |
 | oe end | Records that an agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record contains the ID and takes its time from GitHub. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
 | oe worktree | Creates an agent's worktree outside the shared checkout, on the Issue branch for an Owner and detached at its head for a Verifier, and removes it after the agent ends. When origin has no Issue branch, it creates the branch locally from the base branch, and the Owner's first push creates it on origin | A local worktree and branch |
@@ -54,8 +54,8 @@ oe starts no agent, edits no code, never merges a PR, and never writes to a PR's
 - Stops the session
 - Approves and merges a PR that oe marked ready for review, or marks a draft ready by hand to merge it before a verdict
 - Converts a PR to a draft to hold it, and marks it ready by hand to release it
-- Deletes an Issue's branch and answers its hold in the session, so the AI starts it over
-- Removes or replaces a dependency that was closed as not planned or duplicate
+- Deletes an Issue's branch to start it over, then confirms the change in the session
+- Removes or replaces a dependency that was closed as not planned or duplicate, then confirms the change in the session
 
 ## Invariants
 
@@ -69,7 +69,7 @@ oe starts no agent, edits no code, never merges a PR, and never writes to a PR's
 | Every Owner and Verifier starts fresh for one job and ends when the job is done | A fresh agent per step |
 | The repair cap and every next action are read from GitHub, never from an agent's report or a file on the host | Retry cap survives restarts on any host |
 | Each agent works only in its own worktree and never touches the shared checkout | Never touch the shared checkout |
-| An Issue that waits on the person is shown in the session's conversation until the person replies there or the session is stopped. A comment on GitHub is the record of the wait, never its only notice | The person is never left to find a wait on GitHub |
+| An Issue that waits on the person is shown in the session's conversation while the wait is open and the session is running. A comment on GitHub records the wait and the session shows it to the person | The person is never left to find a wait on GitHub |
 | Engineer input is only an unmarked comment or review by someone with the OWNER, MEMBER, or COLLABORATOR role, or an answer or a request the session records through oe from what the person says in its conversation, and labels mean nothing | Trusted input only |
 | A record on GitHub counts when such a person or the agents' own bot, named by git config `skills.bot`, wrote it, and nothing that bot writes is ever engineer input | Trusted input only |
 | When a GitHub read fails, oe ready prints nothing and exits with an error. When one PR moves during the read, only its Issue is unreadable: it gets the action read-again, starts nothing, and is classified at a later read | A failed read decides nothing |
@@ -122,8 +122,8 @@ For each Issue, oe ready reads this table from the top and outputs the action of
 | 13 | The PR's head SHA has a success verdict, and the PR is ready for review | Wait for an engineer to merge |
 
 - Hold
-  - oe hold writes the reason on the Issue, and the session shows it in its conversation and asks the person
-  - The Issue waits on the person at row 2 until the session records an answer or a re-run request
+  - oe ready supplies a decision question for the cause of the hold. oe hold writes that question on the Issue as a hold record. See Hold Questions for how it is shown and answered
+  - The Issue waits on the person at row 2 until a newer answer or re-run request counts. Closing the Issue takes precedence at row 1
 - Working marker
   - One hidden line at the end of the Issue body, holding the role, the start time, a unique start ID, the SHA for a Verifier, the session ID only for a person to trace, and the time oe last converted the PR to a draft
   - An Owner's marker gives its result when an open PR from the branch has a head pushed after the start time, or the Issue gets a question after it
@@ -174,6 +174,28 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - A success that leaves the PR a draft holds the Issue at row 12, so the person asks for a re-run or answers. This covers a success that verified nothing, a failed mark, and a late success from a replaced start. A PR the person converted to a draft stays a draft until the person marks it ready by hand
   - A clone with git config `skills.oe.markReady` set to `false` keeps oe from changing a PR's draft state, and rows 12 and 13 then read no draft state
 
+## Hold Questions
+
+A hold uses the decision, context, and option format of the [shared question template](../../skills/shared/question.md). It gives the reason, names one decision, and adds a letter to each option with its effect. `oe hold` writes the question in a comment with the existing hold marker. While the hold is open, `oe ready` returns the question and its `oe question` reply command on the `wait-answer` line. The session shows the full question with the Issue link, including after a restart, and invites a reply by letter or in the person's own words. An option keeps its letter in the stored question and every session view. If a choice becomes unavailable, the session says so and keeps the letters on the remaining choices.
+
+| Cause | What the person decides | Options and effects |
+|---|---|---|
+| 3. The PR closed without merging | Whether to continue the Issue | **A. Start over.** Delete the Issue branch on GitHub, then confirm so an answer can release the hold. **B. Stop work.** Close the Issue on GitHub. |
+| 3. The PR merged with the Issue still open | Whether the merge completed the Issue | **A. Close the completed Issue** on GitHub. **B. Continue the remaining work.** Delete the Issue branch, then confirm so an answer can release the hold. |
+| 4. A dependency closed without completion | How to handle the dropped dependency | **A. Replace it** with the Issue that will finish the prerequisite. **B. Remove it** if the prerequisite is no longer needed. Edit the dependencies on GitHub and confirm so the answer releases the hold. Any incomplete prerequisite still blocks the Issue. |
+| 7. An Owner gave no result | Who should continue the work | **A. Ask an Owner to try again.** Record an answer with any guidance. **B. Start over.** Offer this when the Issue branch exists. Delete it on GitHub, then confirm so an answer can release the hold. **C. Take over the Issue** on GitHub. |
+| 7. A Verifier gave no result | How to finish verification | **A. Have an Owner investigate or change the work.** Record an answer. **B. Judge the same revision again.** Offer this when a re-run request is eligible and record it as a re-run request. **C. Take over the PR** on GitHub. |
+| 8. The failed-check repair cap was reached | Whether to authorize another repair or restart | **A. Authorize another repair.** Record an answer so the cap counts failed commits from that answer onward. **B. Start over.** Delete the Issue branch on GitHub, then confirm so an answer can release the hold. |
+| 10. The head still has no checks | Who should address the missing checks | **A. Have an Owner investigate the missing checks.** Record an answer. **B. Restore the checks on GitHub and have the same revision judged.** Confirm once checks appear on the held revision, then record an eligible re-run request. **C. Take over the PR** on GitHub. |
+| 12. Verification failed | How to address the failed verification | **A. Have an Owner address the failed criteria.** Record an answer. **B. Judge the same revision again.** Offer this when eligible and record a re-run request. **C. Take over the PR** on GitHub. |
+| 12. Verification succeeded and the PR is still a draft | How to proceed with the draft | **A. Have an Owner address remaining work.** Record an answer. **B. Judge the same revision again.** Offer this when eligible and record a re-run request. **C. Take over the draft.** The person can mark it ready and merge by hand. |
+
+For an answer by letter, oe records the selected option's meaning and any guidance the person gives. For an answer in the person's own words, oe records their decision as given. Both follow the existing answer path, including the Issue body's decisions section. A choice to judge the same head uses the re-run request path, with the eligibility and precedence under Source of Truth. Before writing, `oe question` checks that the reply applies to the open hold and that the selected action's prerequisites still hold. An unrecognized letter or an inapplicable reply writes nothing. The session explains the reason and shows the open question when one remains. After an accepted reply, `oe ready` reads the next-action table again from the top.
+
+An option that requires the person to change GitHub tells them what to do there. The same rules apply if the person chooses it in their own words. Where the option calls for confirmation, `oe question` records the reply after the person confirms and the required change is visible on GitHub. Choosing to close the Issue or take over the work writes no reply record. The session acknowledges the choice and continues to list the open hold while the person acts. Closing the Issue ends the wait. A person who wants the agents to resume can later ask for an Owner or make an eligible re-run request. The session keeps processing the other Issues throughout. A trusted person's direct Issue comment still counts as an answer under the existing rules.
+
+An open hold written under the earlier reason-only format retains its original link, order, and waiting state. `oe ready` supplies that cause's question when the old reason identifies it. Otherwise it gives the original reason and asks how to proceed, offering **A. Ask an Owner to investigate the stated reason** or **B. Take over on GitHub**, as well as a reply in the person's own words. These replies use the same answer or re-run request rules as new holds.
+
 ## Worked Examples
 
 The normal path. Issue B depends on Issue A.
@@ -217,7 +239,7 @@ sequenceDiagram
 
 | Case | What happens |
 |---|---|
-| An Owner ends with no push and no question | The session runs oe end. 2 minutes later oe ready holds the Issue, and the session asks the person |
+| An Owner ends with no push and no question | The session runs oe end. 2 minutes later oe ready supplies a hold question with **A. Ask an Owner to try again** and **B. Start over**. A reply of **A** records the decision to try again and releases the hold |
 | The session dies with its agents | No end is recorded. A session started later waits on each live marker until 6 hours pass since its start, then holds the Issue |
 | Sibling merged | Nothing starts. When the engineer wants B's head to contain A, they update B's branch with GitHub's button, and CI and a Verifier run on the new head |
 
