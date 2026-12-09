@@ -171,6 +171,15 @@ has_line() {
   [ "$(review_requests)" = 'ghs_bot reviewers[]=alice' ]
 }
 
+@test "the bot is the issue's only assignee: the issue author is requested instead" {
+  bot_worktree
+  pr_opened_by 'maronium[bot]'
+  issue_owned_by '[{"login":"maronium[bot]"}]' issue-writer
+  create
+  [ "${status}" -eq 0 ]
+  [ "$(review_requests)" = 'ghs_bot reviewers[]=issue-writer' ]
+}
+
 @test "a rejected review request still exits 0 with the PR created and linked, and warns" {
   bot_worktree
   pr_opened_by 'maronium[bot]'
