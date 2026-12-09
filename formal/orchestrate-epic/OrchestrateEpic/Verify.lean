@@ -66,7 +66,7 @@ def View.name : View → String
   | .noFault => "a person who sees no fault in the code"
 
 def explored (cfg : Config) : IO Graph :=
-  match explore cfg (limit := 20000000) with
+  match explore cfg (limit := 40000000) with
   | .ok g => pure g
   | .error e => throw (IO.userError e)
 
