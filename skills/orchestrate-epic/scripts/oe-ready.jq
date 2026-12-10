@@ -203,7 +203,7 @@ def issue_state:
   | (if $request == null then null else $comments[$request].createdAt | epoch end) as $requested_at
   | (if $reply == null then null else $comments[$reply].createdAt | epoch end) as $replied_at
   | (if $branch and $pr.state == "OPEN" then try (
-      ($pr.headRef.target // unreadable("PR #\($pr.number) head unreadable")) as $target
+      ($pr.headRef.target // error("PR #\($pr.number) head unreadable")) as $target
       | if $target.oid != $pr.headRefOid then error("PR #\($pr.number) head changed during the read") else . end
       | (pr_heads[$target.oid] // error("PR #\($pr.number) head \($target.oid) changed during the read")) as $facts
       | if $pr.reviewThreads.totalCount > ($pr.reviewThreads.nodes | length)
