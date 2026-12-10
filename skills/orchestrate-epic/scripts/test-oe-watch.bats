@@ -64,6 +64,10 @@ gone() {
   ! kill -0 "$1" 2>/dev/null
 }
 
+group_gone() {
+  ! kill -0 -- "-$1" 2>/dev/null
+}
+
 # Prints the start ID of the working marker in Issue 5's body.
 marker_start_id() {
   jq -r '.issues[0].body // ""' "${OE_GITHUB}" | sed -n 's/^<!-- oe:working .* start=\([0-9a-f]\{32\}\) -->$/\1/p'
@@ -361,6 +365,32 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   [ "$(marker_start_id)" = "${first}" ]
   [ -d "${wt}" ]
   [ -z "$(comment_bodies)" ]
+}
+
+@test "the time limit still stops the agent of a watcher killed in a way it cannot catch, and then nothing of the watcher is left" {
+  export FAKE_AGENT_MODE=hang OE_AGENT_LIMIT=3 OE_WATCH_INTERVAL=1
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+  [ "${status}" -eq 0 ]
+  eventually 10 test -s "${record}/agent"
+  watcher="$(cat "${record}/watcher")"
+
+  kill -KILL "${watcher}"
+
+  eventually 10 gone "$(cat "${agent}/pid")"
+  eventually 5 group_gone "${watcher}"
+}
+
+@test "once a watcher killed in a way it cannot catch and its agent are both gone, nothing of the watcher is left" {
+  export FAKE_AGENT_MODE=hang OE_WATCH_INTERVAL=1
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+  [ "${status}" -eq 0 ]
+  eventually 10 test -s "${record}/agent"
+  watcher="$(cat "${record}/watcher")"
+
+  kill -KILL "${watcher}"
+  kill -KILL -- "-$(cat "${record}/agent")"
+
+  eventually 5 group_gone "${watcher}"
 }
 
 @test "a harness whose command is not on PATH starts nothing" {

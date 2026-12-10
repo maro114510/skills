@@ -42,11 +42,14 @@ no_run_records() {
 # a run record or the fake agent still names, so a test leaves nothing running.
 stop_watchers() {
   local f pid
-  touch "${FAKE_AGENT_DIR}/release" 2>/dev/null
-  eventually 5 no_run_records
-  for f in "${tmp}"/shared-oe/.oe-runs/*/watcher "${FAKE_AGENT_DIR}/child"; do
-    [ -f "${f}" ] && kill -KILL "$(cat "${f}")" 2>/dev/null
+  # The agent may not have made its directory yet, and it waits for a release made before it started too.
+  mkdir -p "${FAKE_AGENT_DIR}" && touch "${FAKE_AGENT_DIR}/release"
+  eventually 5 no_run_records || true
+  # A watcher leads a process group of its own, which holds its timer too.
+  for f in "${tmp}"/shared-oe/.oe-runs/*/watcher; do
+    [ -f "${f}" ] && pid="$(cat "${f}")" && [ -n "${pid}" ] && kill -KILL -- "-${pid}" 2>/dev/null
   done
+  [ -f "${FAKE_AGENT_DIR}/child" ] && kill -KILL "$(cat "${FAKE_AGENT_DIR}/child")" 2>/dev/null
   for f in "${tmp}"/shared-oe/.oe-runs/*/agent "${FAKE_AGENT_DIR}/pgid"; do
     [ -f "${f}" ] && pid="$(cat "${f}")" && [ -n "${pid}" ] && kill -KILL -- "-${pid}" 2>/dev/null
   done
