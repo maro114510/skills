@@ -252,7 +252,7 @@ EOF
   [[ "${output}" == *"skills.bot.helper"* ]]
 }
 
-@test "bot_require_ready passes without opt-in, mints when the helper works, and refuses when it fails" {
+@test "bot_require_ready passes without opt-in, mints when the helper works, and refuses with 3 when it fails, which only a person fixes" {
   run require_in "${clone}" maro/x
   [ "${status}" -eq 0 ]
 
@@ -270,7 +270,7 @@ EOF
   chmod +x "${tmp}/bin/failing-helper"
   git config --global skills.bot.helper failing-helper
   run require_in "${clone}" maro/x
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
   [[ "${output}" == *"1Password is locked"* ]]
 }
 
@@ -439,13 +439,13 @@ EOF
   [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
 }
 
-@test "a start refuses a clone with submodules before it creates a worktree" {
+@test "a start refuses a clone with submodules with exit 3, which no retry changes, before it creates a worktree" {
   opt_in
   git config --global skills.bot.helper bot-helper
   : >"${clone}/.gitmodules"
 
   run bash "${start}" owner maro/x 5
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
   [[ "${output}" == *"submodules"* ]]
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
@@ -471,13 +471,29 @@ EOF
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 
-@test "oe start refuses to start an agent when the clone opts in but the helper is unset" {
+@test "oe start exits 3, which no retry changes, when the clone opts in but the helper is unset" {
   opt_in
   git config --global --unset skills.bot.helper || true
 
   run bash "${start}" owner maro/x 5
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
   [[ "${output}" == *"skills.bot.helper"* ]]
+  [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
+}
+
+@test "oe start exits 3, which no retry changes, when the Bot helper cannot mint a token, and starts nothing" {
+  opt_in
+  cat >"${tmp}/bin/locked-helper" <<'HELPER'
+#!/usr/bin/env bash
+echo "1Password is locked" >&2
+exit 1
+HELPER
+  chmod +x "${tmp}/bin/locked-helper"
+  git config --global skills.bot.helper locked-helper
+
+  run bash "${start}" owner maro/x 5
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"1Password is locked"* ]]
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 

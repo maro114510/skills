@@ -256,6 +256,36 @@ JSON
   [ -z "$(marker_lines)" ]
 }
 
+@test "a start whose worktree path holds a directory oe did not create exits 3, which no retry changes, and writes no marker" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true}]}
+JSON
+  mkdir -p "${wt}"
+  echo mine >"${wt}/notes"
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  [ "$(cat "${wt}/notes")" = mine ]
+  [ -z "$(marker_lines)" ]
+}
+
+@test "a start from a copy of oe with no pr-owner skill beside it exits 3, which no retry changes, and creates nothing" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true}]}
+JSON
+  mkdir -p "${tmp}/copy/orchestrate-epic"
+  cp -R "${BATS_TEST_DIRNAME}" "${tmp}/copy/orchestrate-epic/scripts"
+
+  run --separate-stderr bash "${tmp}/copy/orchestrate-epic/scripts/oe" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  [ ! -e "${wt}" ]
+  [ -z "$(marker_lines)" ]
+}
+
 @test "invalid arguments start nothing" {
   run --separate-stderr bash "${oe}" start owner o/r five
 

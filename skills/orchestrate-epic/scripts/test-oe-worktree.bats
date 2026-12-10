@@ -132,13 +132,13 @@ snapshot() {
   [ "$(snapshot)" = "${before}" ]
 }
 
-@test "a directory at the Issue worktree path that is not a worktree of this clone is left alone" {
+@test "a directory at the Issue worktree path that is not a worktree of this clone is left alone, with exit 3 because no retry changes it" {
   mkdir -p "${tmp}/shared-oe/issue-5"
   echo mine >"${tmp}/shared-oe/issue-5/notes"
 
   run --separate-stderr bash "${oe}" worktree add 5
 
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
   case "${stderr}" in
   *"not a worktree"*) ;;
   *) return 1 ;;
