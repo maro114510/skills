@@ -97,9 +97,14 @@ trap on_signal TERM INT HUP
 timer=""
 if [[ -n "${apid}" ]]; then
   deadline=$(($(now) + limit))
+  # The timer outlives a watcher killed in a way it cannot catch, so it still bounds that watcher's agent, and it
+  # ends early once both are gone.
   (
     trap - TERM INT HUP
-    while (($(now) < deadline)); do sleep "${interval}"; done
+    while (($(now) < deadline)); do
+      kill -0 "$$" 2>/dev/null || kill -0 -- "-${apid}" 2>/dev/null || exit 0
+      sleep "${interval}"
+    done
     say "stopping the agent at the time limit of ${limit} seconds"
     stop_agent
   ) &

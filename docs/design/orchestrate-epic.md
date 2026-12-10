@@ -243,7 +243,7 @@ sequenceDiagram
 - A comment the AI forgot to mark is read as engineer input
 - Writing the working marker is not atomic, so two sessions on the same Epic can start two agents on one Issue. One host runs an Epic at a time
 - When the host stops with its agents, or a watcher is killed in a way it cannot catch, their markers stay live until 2 hours and 10 minutes pass since their start: their Issues wait, and a session started in the meantime counts them as running agents
-- A watcher killed in a way it cannot catch leaves its agent running unbounded, and its marker expires while the agent still runs. The run record keeps oe start from starting another agent for the Issue on that host until the agent's process group is gone
+- A watcher killed in a way it cannot catch records no end. Its timer still stops the agent at the 2-hour limit, unless the kill took the watcher's whole process group, which leaves the agent unbounded and lets its marker expire while the agent still runs. The run record keeps oe start from starting another agent for the Issue on that host until the agent's process group is gone
 - An agent that needs more than 2 hours is stopped, and its unpushed work is lost. Of 370 measured runs that gave a result, 2 ran longer than 2 hours
 - Agents are harness sessions of their own: they do not appear under the session in the harness, do not inherit its model choice, and are billed apart from it
 - An agent's permissions are what its harness gives a non-interactive run, so a tool the harness would ask a person about is denied, and the agent ends with no result
