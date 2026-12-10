@@ -126,7 +126,7 @@ repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
   [ "${status}" -eq 0 ]
   eventually 10 watcher_done
   [ "$(cat "${agent}/name")" = opencode ]
-  [ "$(cat "${agent}/args")" = "run" ]
+  [ "$(sed -n 1p "${agent}/args")" = "run" ]
   [ "$(cat "${agent}/cwd")" = "${wt}" ]
   [ -z "$(grep -E '^(OPENCODE|OPENCODE_SESSION_ID)=' "${agent}/env")" ]
 }
@@ -244,7 +244,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
 }
 
 @test "stopping an agent stops the processes it started" {
-  export FAKE_AGENT_MODE=child OE_AGENT_LIMIT=3 OE_WATCH_INTERVAL=1
+  export FAKE_AGENT_MODE=child OE_AGENT_LIMIT=5 OE_WATCH_INTERVAL=1
 
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
@@ -404,4 +404,59 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   [ ! -e "${wt}" ]
   watcher_done
   [ ! -e "${agent}/pid" ]
+}
+
+@test "a process the agent left in a session of its own, working in the worktree, is stopped before the worktree is removed" {
+  export FAKE_AGENT_MODE=detached OE_KILL_GRACE=1
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 15 watcher_done
+  gone "$(cat "${agent}/child")"
+  [ ! -e "${wt}" ]
+  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+}
+
+@test "oe start starts nothing while an earlier start's watcher is still being launched" {
+  export FAKE_AGENT_MODE=release
+  real_perl="$(command -v perl)"
+  # A perl that takes 3 seconds before it runs stretches the time between oe start's exit and the watcher's own record.
+  printf '#!/usr/bin/env bash\nsleep 3\nexec "%s" "$@"\n' "${real_perl}" >"${tmp}/bin/perl"
+  chmod +x "${tmp}/bin/perl"
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+  [ "${status}" -eq 0 ]
+  first="$(marker_start_id)"
+  rm "${tmp}/bin/perl"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 5 ]
+  [ "$(marker_start_id)" = "${first}" ]
+  eventually 15 test -f "${agent}/pid"
+  touch "${agent}/release"
+  eventually 15 watcher_done
+}
+
+@test "the agent keeps a GitHub token the session had, and the watcher records its start ID" {
+  export FAKE_AGENT_MODE=release
+  GH_TOKEN=person-token CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  eventually 10 test -f "${agent}/pid"
+  [ "$(cat "${record}/start")" = "$(marker_start_id)" ]
+  grep -qx 'GH_TOKEN=person-token' "${agent}/env"
+  [ -z "$(grep -E '^OE_BOT_ID=' "${agent}/env")" ]
+  touch "${agent}/release"
+  eventually 10 watcher_done
+}
+
+@test "under OpenCode the agent runs with a private server, so stopping it reaches its work" {
+  OPENCODE_SESSION_ID=ses-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  eventually 10 watcher_done
+  [ "$(cat "${agent}/args")" = "run
+--standalone" ]
 }

@@ -13,6 +13,9 @@
 # | hang | Never exits on its own, and exits on a termination signal |
 # | stubborn | Never exits on its own, and ignores a termination signal |
 # | child | Starts a child that never exits on its own, writes its PID to child, then hangs |
+# | detached | Starts a child in a process session of its own with its cwd in the worktree, writes its PID to child, then exits 0 |
+#
+# Every mode that waits ends once FAKE_AGENT_DIR is gone, so a test run that was cut short leaves no fake agent behind.
 set -uo pipefail
 
 d="${FAKE_AGENT_DIR:?}"
@@ -30,17 +33,26 @@ ps -o pgid= -p $$ | tr -d ' ' >"${d}/pgid"
 case "${FAKE_AGENT_MODE:-exit:0}" in
 exit:*) exit "${FAKE_AGENT_MODE#exit:}" ;;
 release)
-  until [[ -e "${d}/release" ]]; do sleep 0.1; done
+  until [[ -e "${d}/release" ]]; do
+    [[ -d "${d}" ]] || exit 0
+    sleep 0.1
+  done
   exit 0
   ;;
-hang) while :; do sleep 1; done ;;
+hang) while [[ -d "${d}" ]]; do sleep 1; done ;;
 stubborn)
   trap '' TERM
-  while :; do sleep 1; done
+  while [[ -d "${d}" ]]; do sleep 1; done
   ;;
 child)
   sleep 1000 &
   echo $! >"${d}/child"
-  while :; do sleep 1; done
+  while [[ -d "${d}" ]]; do sleep 1; done
+  ;;
+detached)
+  # The child writes its own PID once it runs in its new session, and the agent exits only then.
+  perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' bash -c 'echo $$ >"$1/child"; while [[ -d "$1" ]]; do sleep 1; done' _ "${d}" </dev/null >/dev/null 2>&1 &
+  until [[ -s "${d}/child" ]]; do sleep 0.1; done
+  exit 0
   ;;
 esac
