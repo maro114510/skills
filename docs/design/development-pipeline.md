@@ -86,7 +86,7 @@ oe start maps each need below onto the harness the Coordinator runs in, as Agent
 |---|---|
 | Start | oe start runs a fresh agent in the non-interactive mode of the harness the Coordinator runs in, chosen from the variable that harness sets in its shell with no new setting, with a prompt and a working directory, as a child of a watcher that outlives the Coordinator |
 | Signal | The watcher records the agent's end on GitHub however the agent exits, and stops an agent still running 2 hours after its start. The Coordinator learns everything, the end included, from GitHub |
-| Permissions | The permission policy is fixed at start, including the push to the Ticket's branch. The agent cannot widen it, and nothing waits for a person |
+| Permissions | The agent has the permissions its harness gives a non-interactive run, as the owner decided, so the person grants the push to a Ticket's branch and every other tool the agents need in each harness's own settings. oe start adds no permission flag. The agent cannot widen them, and nothing waits for a person: a tool the harness would ask about is denied, and the agent ends with no result |
 | Questions | The agent has no interactive question tool. It writes a Question on the Ticket and stops |
 | Writes | The agent writes to GitHub only through the pipeline's own commands and a push to its branch |
 | Record | The harness keeps a log from which the session's tool calls and model requests can be read afterwards |
