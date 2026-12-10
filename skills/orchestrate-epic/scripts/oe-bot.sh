@@ -206,13 +206,13 @@ bot_user_id() {
 # ready, the helper can mint a token, and GitHub gives the Bot an id. The id is passed to the
 # worktree step, which runs in a child process.
 # It runs before any step, so a refused start spends no attempt and creates no branch.
-# It returns 3 when the settings or the helper refuse, which only a person fixes, and 1 when the id read fails.
+# It returns 3 when the settings refuse, which only a person fixes, and 1 when a run of the helper or the id read fails.
 bot_require_ready() {
   local id login
   bot_config_ready || return 3
   login="$(bot_login)" || return 3
   [[ -n "${login}" ]] || return 0
-  bot_token "$1" >/dev/null || return 3
+  bot_token "$1" >/dev/null || return 1
   id="$(bot_user_id "${login}")" || return 1
   export OE_BOT_ID="${id}"
 }

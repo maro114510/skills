@@ -41,7 +41,7 @@
 # | 0 | The prompt was printed; start the agent with it |
 # | 1 | A GitHub read or write, or Git, failed |
 # | 2 | The arguments are invalid |
-# | 3 | A cause every retry meets until a person fixes it: the Bot settings or helper refuse, the agent's SKILL.md is missing, or the worktree path holds something oe did not create |
+# | 3 | A cause every retry meets until a person fixes it: the Bot settings refuse, the agent's SKILL.md is missing, or the worktree path or the Issue branch is held by something oe did not create |
 # | 4 | A state change: the Verifier's head moved |
 set -uo pipefail
 
