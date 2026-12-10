@@ -344,3 +344,34 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   eventually 10 watcher_done
   [ "$(comment_bodies)" = "$(end_record "$(marker_start_id)")" ]
 }
+
+@test "a watcher killed in a way it cannot catch leaves its agent running, and oe start starts nothing while the agent does" {
+  export FAKE_AGENT_MODE=hang
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+  [ "${status}" -eq 0 ]
+  first="$(marker_start_id)"
+  eventually 10 test -s "${record}/agent"
+  kill -KILL "$(cat "${record}/watcher")"
+  sleep 1
+  alive "$(cat "${agent}/pid")"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 5 ]
+  [ "$(marker_start_id)" = "${first}" ]
+  [ -d "${wt}" ]
+  [ -z "$(comment_bodies)" ]
+}
+
+@test "a harness whose command is not on PATH starts nothing" {
+  rm "${tmp}/bin/claude"
+  PATH="${tmp}/bin:/usr/bin:/bin"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"claude is not on PATH"* ]]
+  [ -z "$(marker_start_id)" ]
+  [ ! -e "${wt}" ]
+  watcher_done
+}
