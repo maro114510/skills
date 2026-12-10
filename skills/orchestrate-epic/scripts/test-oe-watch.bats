@@ -21,8 +21,8 @@ setup() {
   chmod +x "${tmp}/bin/"*
   export PATH="${tmp}/bin:${PATH}"
   export OE_GITHUB="${tmp}/github.json"
-  # 2027-01-15 08:00 UTC
-  export OE_NOW=1800000000
+  # The watcher counts its limit from the marker's start, so the marker takes the real clock unless a test sets it.
+  unset OE_NOW
   export GIT_CONFIG_GLOBAL="${tmp}/gitconfig"
   export GIT_CONFIG_NOSYSTEM=1
   git config --global user.name test
@@ -459,4 +459,19 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   eventually 10 watcher_done
   [ "$(cat "${agent}/args")" = "run
 --standalone" ]
+}
+
+@test "the time limit counts from the marker's start, so time oe start spent before the watcher counts against it" {
+  export FAKE_AGENT_MODE=hang OE_WATCH_INTERVAL=1 OE_KILL_GRACE=1
+  two_hours=7200
+  # The marker's start is 2 hours less 3 seconds ago, as if oe start's own steps had taken that long.
+  export OE_NOW=$(($(date -u +%s) - two_hours + 3))
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  eventually 10 test -f "${agent}/pid"
+  eventually 15 watcher_done
+  gone "$(cat "${agent}/pid")"
+  run_log "$(marker_start_id)" | grep -q 'stopping the agent at the time limit'
 }
