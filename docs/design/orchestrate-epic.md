@@ -196,9 +196,9 @@ For a choice that calls for an answer, oe records the selected option's meaning 
 
 An option that requires the person to change GitHub tells them what to do there. The same rules apply if the person chooses it in their own words. Where the option calls for confirmation, `oe question` records the reply after the person confirms and the required change is visible on GitHub. Choosing to close the Issue or take over the work writes no reply record. The session acknowledges the choice and continues to list the open hold while the person acts. Closing the Issue ends the wait. A person who wants the agents to resume can later ask for an Owner or make an eligible re-run request. The session keeps processing the other Issues throughout.
 
-The posted question tells the person how to reply on GitHub. Start the Issue comment with the hold comment's permalink, then give the letter or the decision in their own words. The session handles a trusted comment in this form through the same reply path, including confirmation when required. A bare letter without the link prompts for the link. Comments in either form do not count on their own as answers or repair signals, even if the link refers to a hold that has already ended. Ordinary trusted Issue comments still follow the existing direct-comment rule.
+The posted question asks the person to reply in the session. How a person answers a hold on GitHub is decided with the run that starts on GitHub events; until then a trusted Issue comment follows the existing direct-comment rule.
 
-An open hold written under the earlier reason-only format retains its original link, order, and waiting state. `oe ready` supplies that cause's question when the old reason identifies it. Otherwise it gives the original reason and asks how to proceed, offering **A. Ask an Owner to investigate the stated reason** or **B. Take over on GitHub**, as well as a reply in the person's own words. These replies use the same answer or re-run request rules as new holds.
+A hold written before this format has no question. `oe ready` shows its reason as before, and the person replies in their own words.
 
 ## Worked Examples
 
