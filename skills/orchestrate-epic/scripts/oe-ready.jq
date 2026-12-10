@@ -224,8 +224,9 @@ def issue_state:
      | working_state($marker; $comments; $result; $answered_at; $rerun_at)
      end) as $working
   | ($issue.blockedBy
-      | if (.nodes | type) != "array" or .totalCount > (.nodes | length)
-        then error("Issue #\($issue.number) dependencies unreadable") else .nodes end) as $dependencies
+      | if (.nodes | type) != "array" then error("Issue #\($issue.number) dependencies unreadable")
+        elif .totalCount > (.nodes | length) then unreadable("Issue #\($issue.number) has more dependencies than one read holds")
+        else .nodes end) as $dependencies
   | {
       number: $issue.number,
       closed: ($issue.state == "CLOSED"),
