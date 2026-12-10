@@ -217,6 +217,21 @@ JSON
   esac
 }
 
+@test "an Issue with more dependencies than one read holds exits 3, which no retry changes, and prints nothing" {
+  github <<'JSON'
+{"issues": [{"number": 5, "blocked_by": [{"number": 7, "state": "completed"}], "older_blocked_by": 100}]}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  case "${stderr}" in
+  *"Issue #5 has more dependencies than one read holds"*) ;;
+  *) return 1 ;;
+  esac
+}
+
 @test "a GitHub read that never returns fails oe ready within the read limit, as any failed read does" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]}]}

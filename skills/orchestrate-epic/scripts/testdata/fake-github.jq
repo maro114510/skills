@@ -54,6 +54,7 @@
 # | writes | How many writes oe made to the Issue, each of which moves its update time on by a second | 0 |
 # | body | The Issue body, where oe start writes its working marker | Empty |
 # | blocked_by | Dependencies, each with a number and a state of open, completed, or not_planned | None |
+# | older_blocked_by | How many more dependencies GitHub leaves out of the read | 0 |
 # | branch | Whether the branch feat/issue-N exists | false |
 # | branch_sha | The head of the branch feat/issue-N | The head of the newest pull request, or else the default branch head |
 # | assignees | Logins oe assigned to the Issue | None |
@@ -137,7 +138,7 @@ def issue_updated: .updated // ([.comments[]?.at] + ["07:00"] | max);
 def issue_updated_at: "2027-01-15T\(issue_updated):\(.writes // 0 | tostring | if length < 2 then "0" + . else . end)Z";
 
 def blocked_by($i):
-  {totalCount: ($i.blocked_by // [] | length), nodes: [$i.blocked_by[]? | {number,
+  {totalCount: (($i.blocked_by // [] | length) + ($i.older_blocked_by // 0)), nodes: [$i.blocked_by[]? | {number,
     state: (if .state == "open" then "OPEN" else "CLOSED" end),
     stateReason: (if .state == "open" then null else (.state | ascii_upcase) end)}]};
 

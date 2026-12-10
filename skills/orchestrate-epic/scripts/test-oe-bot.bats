@@ -252,7 +252,7 @@ EOF
   [[ "${output}" == *"skills.bot.helper"* ]]
 }
 
-@test "bot_require_ready passes without opt-in, mints when the helper works, and refuses with 3 when it fails, which only a person fixes" {
+@test "bot_require_ready passes without opt-in, mints when the helper works, and refuses with 1, which a retry can clear, when it fails" {
   run require_in "${clone}" maro/x
   [ "${status}" -eq 0 ]
 
@@ -270,7 +270,7 @@ EOF
   chmod +x "${tmp}/bin/failing-helper"
   git config --global skills.bot.helper failing-helper
   run require_in "${clone}" maro/x
-  [ "${status}" -eq 3 ]
+  [ "${status}" -eq 1 ]
   [[ "${output}" == *"1Password is locked"* ]]
 }
 
@@ -481,19 +481,30 @@ EOF
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 
-@test "oe start exits 3, which no retry changes, when the Bot helper cannot mint a token, and starts nothing" {
+@test "oe start exits 1, which a retry can clear, when one run of the Bot helper fails to mint a token, and starts nothing" {
   opt_in
-  cat >"${tmp}/bin/locked-helper" <<'HELPER'
+  cat >"${tmp}/bin/offline-helper" <<'HELPER'
 #!/usr/bin/env bash
-echo "1Password is locked" >&2
+echo "curl: (6) Could not resolve host: api.github.com" >&2
 exit 1
 HELPER
-  chmod +x "${tmp}/bin/locked-helper"
-  git config --global skills.bot.helper locked-helper
+  chmod +x "${tmp}/bin/offline-helper"
+  git config --global skills.bot.helper offline-helper
+
+  run bash "${start}" owner maro/x 5
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"Could not resolve host"* ]]
+  [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
+}
+
+@test "oe start exits 3, which no retry changes, when a path-scoped http header the Bot helper cannot replace is configured, and starts nothing" {
+  opt_in
+  git config --global skills.bot.helper bot-helper
+  git config --global "http.https://github.com/maro/x.git.extraheader" "Authorization: Basic OWNER"
 
   run bash "${start}" owner maro/x 5
   [ "${status}" -eq 3 ]
-  [[ "${output}" == *"1Password is locked"* ]]
+  [[ "${output}" == *"authorization header"* ]]
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 

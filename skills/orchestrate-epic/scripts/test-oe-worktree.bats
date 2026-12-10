@@ -146,6 +146,20 @@ snapshot() {
   [ "$(cat "${tmp}/shared-oe/issue-5/notes")" = mine ]
 }
 
+@test "an Issue branch checked out in a worktree oe did not create exits 3, which no retry changes, and leaves that worktree alone" {
+  git -C "${shared}" worktree add -q "${tmp}/mine" feat/issue-5
+
+  run --separate-stderr bash "${oe}" worktree add 5
+
+  [ "${status}" -eq 3 ]
+  case "${stderr}" in
+  *"feat/issue-5 is checked out"*) ;;
+  *) return 1 ;;
+  esac
+  [ "$(git -C "${tmp}/mine" symbolic-ref HEAD)" = refs/heads/feat/issue-5 ]
+  [ ! -e "${tmp}/shared-oe/issue-5" ]
+}
+
 @test "OE_WORKTREE_ROOT places the Issue worktree under it" {
   export OE_WORKTREE_ROOT="${tmp}/elsewhere"
 
