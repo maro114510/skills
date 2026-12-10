@@ -23,6 +23,7 @@
 # The exception is a failure with the GraphQL rate limit exhausted, which another job on the same account can cause at any time:
 # oe wait then shows the reset time on stderr and polls again at that time, or at the deadline when that comes first.
 # It decides this from GitHub's rate_limit read, which costs no rate-limit points, and not from the failed read's message.
+# A run that exits 3 ends the wait at once with that code, because every later run reads the same state until a person changes it.
 # The first oe ready run that succeeds is the baseline, and every later run is compared with it.
 # A baseline that already holds an Issue to start ends the wait at once while fewer than --max-agents agents run,
 # because no later run would show it as a change.
@@ -41,6 +42,7 @@
 # | 0 | An Issue's next action changed, an Issue appeared or left, or the baseline holds an Issue to start | The new output |
 # | 1 | Every GitHub read failed until the timeout, including while a rate limit had not reset | Nothing |
 # | 2 | The arguments are invalid | Nothing |
+# | 3 | oe ready exited 3: the read holds a state that every retry reads the same way, which its stderr names | Nothing |
 # | 5 | The timeout passed with every next action unchanged | The latest output |
 set -uo pipefail
 
@@ -121,6 +123,7 @@ poll() {
   local out rc
   out="$(bash "${dir}/oe-ready.sh" "${repo}" "${epic}")" && rc=0 || rc=$?
   rate_reset=0
+  ((rc != 3)) || exit 3
   if ((rc == 1)); then
     check_rate_limit
     return 1
