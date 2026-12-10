@@ -104,7 +104,7 @@ A person who wants an Issue started over deletes its branch on GitHub and answer
 
 For each line to start, run its start command exactly as printed, an `oe start` call that runs every step the start needs.
 On a nonzero exit, start no agent for that Issue this pass, because the next `oe ready` reads it again.
-On exit 3, every later start fails the same way until a person fixes the cause, so hold the Issue: run `bash <skill-dir>/scripts/oe hold <repo> <n> <reason>`, with the error `oe start` printed, shell-quoted, as `<reason>`, and handle it as a `hold` line's command.
+On exit 3, every later start fails the same way until a person fixes the cause: show the error `oe start` printed to the person, with the Issue named as a link, unless you showed the same error in this conversation, and start nothing for that Issue this pass. Never record it with `oe hold`, because an answer to a hold starts an Owner and enters the Issue body's decisions.
 On exit 0, pass all lines before the last, in order, as the agent's whole prompt. The last line is the `oe end` command for this start, which is never part of the prompt.
 Start the agent in the background where your harness can, so the loop keeps running while it works:
 
