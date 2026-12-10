@@ -299,7 +299,7 @@ def next_action:
   elif .working.state == "ended" then
     act("hold"; "\(agent(.working.role)) started at \(.working.at), ended at \(.working.ended), and gave no result")
   elif .working.state == "expired" then
-    act("hold"; "\(agent(.working.role)) started at \(.working.at) and gave no result within \(marker_ttl / 3600) hours")
+    act("hold"; "\(agent(.working.role)) started at \(.working.at) and gave no result within \(marker_ttl / 3600 | floor) hours and \(marker_ttl % 3600 / 60) minutes")
   elif (.repairs | length) > 0 then
     (.repairs | join("; ")) as $why
     | if .failed_commits >= repair_cap

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # oe start
 #
-# Runs every step that starts an agent for one Issue, and prints the agent's whole prompt.
+# Runs every step that starts an agent for one Issue, then starts the agent under a watcher, as
+# docs/design/orchestrate-epic.md Agent process says.
 # The steps live here, not in SKILL.md, so a session that lost the skill to a compaction still starts agents correctly.
 #
 # Usage
@@ -9,39 +10,42 @@
 #   oe start owner <owner/repo> <issue-number> [<reason>]
 #   oe start verifier <owner/repo> <issue-number>
 #
-# - Run it from the shared checkout, as oe worktree requires.
+# - Run it from the shared checkout, as oe worktree requires, in the shell of the harness the session runs in.
 # - oe ready prints this command, filled in, as the fourth field of each line that starts an agent.
 #
-# | Role | Steps, in order | Agent type |
+# | Role | Steps, in order | Agent's skill |
 # |---|---|---|
-# | owner | oe worktree add, oe brief owner, the working marker | pr-owner |
-# | verifier | oe worktree add --detach, oe brief verifier, the working marker with the worktree's SHA | pr-verify |
+# | owner | the run record, oe worktree add, oe brief owner, the working marker, the watcher | pr-owner |
+# | verifier | the run record, oe worktree add --detach, oe brief verifier, the working marker with the worktree's SHA, the watcher | pr-verify |
 #
+# - The harness is the one whose variable session_harness in oe-config.sh finds. With none or more than one,
+#   or without the harness's command on PATH, nothing starts.
+# - The run record is a directory per Issue under run_root in oe-config.sh. Creating it is what claims the Issue
+#   on this host: while a process it names still runs, nothing starts and the run exits 5.
 # - The working marker is one hidden line at the end of the Issue body, replacing any earlier one:
 #
 #   <!-- oe:working role=<owner|verifier> at=<UTC start time> [sha=<SHA>] [session=<ID>] start=<start ID> -->
 #
 #   oe ready reads it as the docs/design/orchestrate-epic.md Source of Truth says, and the session ID is there only for a person to trace.
-# - The marker is written last, so a failed start leaves none.
-# - The first step that fails ends the run with its exit code.
-# - A worktree this run created is removed when a later step fails, so a failed start leaves no worktree.
+# - The marker is written after the other steps, so a failed start leaves none.
+# - The watcher, oe-watch.sh, runs in a process session of its own, so stopping the session stops neither it nor the agent.
+#   It runs the agent with the prompt, and records the agent's end through oe end.
+# - The first step that fails ends the run with its exit code, and removes the worktree and the run record this run created.
 #
 # Output
 #
-# - On success, the agent's prompt: the canonical path of the agent's SKILL.md on the first line,
-#   an instruction to read and follow it, then the brief to use as its arguments.
-# - The last line is `bash '<path>/oe' end <owner/repo> <issue-number> <start-time> <start-id>`.
-#   The session runs it when the agent ends and gives the agent the lines before it.
+# - On success, one line naming the role, the Issue, the start ID, and the run log the watcher writes.
 # - The steps' own output is dropped on success, and goes to stderr when a step fails.
 #
 # Exit codes
 #
 # | Code | Meaning |
 # |---|---|
-# | 0 | The prompt was printed; start the agent with it |
-# | 1 | A GitHub read or write, or Git, failed |
+# | 0 | The agent started under its watcher |
+# | 1 | No harness to run the agent in, or a GitHub read or write, or Git, failed |
 # | 2 | The arguments are invalid |
 # | 4 | A state change: the Verifier's head moved |
+# | 5 | An earlier start for the Issue still runs on this host |
 set -uo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -85,6 +89,11 @@ now="${OE_NOW:-$(date -u +%s)}"
 start_id="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || fail "cannot generate a start ID"
 [[ "${start_id}" =~ ^[0-9a-f]{32}$ ]] || fail "cannot generate a start ID"
 
+# The harness is checked before any step writes, so a session whose harness is unknown starts nothing.
+harness="$(session_harness)" || exit 1
+agent_command "${harness}"
+command -v "${agent_argv[0]}" >/dev/null || fail "${agent_argv[0]} is not on PATH, so there is no harness to run the agent in"
+
 # A clone that opts in starts no agent when its Bot helper cannot mint a token: acting as the
 # person instead would make the agent's work look like the person's.
 bot_require_ready "${repo}" || {
@@ -108,8 +117,9 @@ skill="$(cd "${dir}/../../${agent}" 2>/dev/null && pwd -P)/SKILL.md"
   exit 1
 }
 worktree=""
+record=""
 err="$(mktemp)" || fail "mktemp failed"
-# Removes the worktree this run created, when a step after it fails.
+# Removes the worktree and the run record this run created, when a step after them fails.
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
 cleanup() {
   local rc=$?
@@ -117,8 +127,30 @@ cleanup() {
   if ((rc != 0)) && [[ -n "${worktree}" ]]; then
     bash "${dir}/oe" worktree remove "${n}" --start-id "${start_id}" >/dev/null 2>&1 || true
   fi
+  if ((rc != 0)) && [[ -n "${record}" ]]; then
+    rm -rf "${record}"
+  fi
 }
 trap cleanup EXIT
+
+# Claims the Issue on this host by creating its run record, so no second start replaces the worktree an agent uses.
+# mkdir is atomic, so of two starts at once only one creates it. A record whose processes are all gone is left
+# from a watcher that could not remove it, and is replaced.
+runs="$(run_root)" || fail "cannot find the main checkout"
+mkdir -p "${runs}" || fail "cannot create ${runs}"
+if ! mkdir "${runs}/issue-${n}" 2>/dev/null; then
+  if run_record_live "${runs}/issue-${n}"; then
+    echo "oe start: an earlier start for Issue #${n} still runs on this host, as ${runs}/issue-${n} records" >&2
+    exit 5
+  fi
+  rm -rf "${runs}/issue-${n}"
+  mkdir "${runs}/issue-${n}" 2>/dev/null || {
+    echo "oe start: another start for Issue #${n} claimed it on this host at the same time" >&2
+    exit 5
+  }
+fi
+record="${runs}/issue-${n}"
+echo $$ >"${record}/owner" || fail "cannot write the run record ${record}"
 
 # Prints the session ID the harness set, or nothing when it set none.
 # The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, and DSH_SESSION_ID wins.
@@ -160,6 +192,19 @@ else
   brief="$(bash "${dir}/oe" brief verifier "${repo}" "${n}" "${worktree}")" || exit $?
   write_marker "$(git -C "${worktree}" rev-parse HEAD)"
 fi
-printf '%s\n%s\n%s\n%s\n' "${skill}" \
-  'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' \
-  "${brief}" "$(end_command "${dir}" "${repo}" "${n}" "${at}" "${start_id}")"
+
+# The prompt starts with the instruction, so no harness reads a leading path as one of its own commands.
+printf '%s\n%s\n%s' 'Read the SKILL.md at the path below and follow it with the brief below as its arguments.' \
+  "${skill}" "${brief}" >"${record}/prompt" || fail "cannot write the prompt into ${record}"
+logs="$(log_root)" || fail "cannot find the main checkout"
+mkdir -p "${logs}" || fail "cannot create ${logs}"
+log="${logs}/issue-${n}-${start_id}.log"
+# setsid puts the watcher in a process session of its own, so a harness that stops the session's process group
+# stops neither the watcher nor its agent. Every descriptor past stderr is closed, so a caller that reads oe start's
+# output until it ends never waits on the watcher.
+perl -MPOSIX -e 'POSIX::setsid() >= 0 or die "setsid: $!\n"; exec @ARGV or die "exec: $!\n"' \
+  bash "${dir}/oe-watch.sh" "${repo}" "${n}" "${at}" "${start_id}" "${worktree}" "${harness}" "${record}" \
+  </dev/null >>"${log}" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+label="an Owner"
+[[ "${role}" == owner ]] || label="a Verifier"
+printf 'Started %s on Issue #%s with start %s; its run log is %s\n' "${label}" "${n}" "${start_id}" "${log}"
