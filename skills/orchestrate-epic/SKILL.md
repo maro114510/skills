@@ -5,7 +5,7 @@ description: >
   A loop asks oe ready for each Issue's next action, has oe start run a fresh pr-owner agent to implement or repair one Issue and a fresh pr-verify agent to check one PR head SHA, each in the harness's non-interactive mode under a watcher that bounds it and records its end on GitHub, and waits for GitHub to change with oe wait, in the background where the harness allows, so waiting costs no tokens there.
   State lives on GitHub only, so rerunning with the same Epic resumes from anywhere.
   The AI never merges and never enables auto-merge: an engineer or repository automation merges, and a merged dependency starts the next Issue.
-  Invoking it is consent to push branches and open PRs; ending the session stops everything.
+  Invoking it is consent to push branches and open PRs; ending the session stops new starts, and each running agent ends under its watcher.
   Use when the user runs it to implement an Epic — "Epic を実装して", "この Epic を進めて", "Issue 群を順に実装して", "オーケストレーションして".
 disable-model-invocation: true
 argument-hint: "epic <number|url> [repo <owner/repo>] [max-agents <n>]"

@@ -8,7 +8,7 @@
 #
 #   oe end <owner/repo> <issue-number> <start-time> <start-id>
 #
-# - oe start prints the command with the starting marker's time and unique ID.
+# - The watcher oe start leaves runs it with the starting marker's time and unique ID once its agent has stopped.
 # - Run it from the shared checkout. Cleanup requires a worktree marked with the same start ID.
 # - The end is a comment keyed by the start ID. GitHub supplies its timestamp. A concurrent
 #   Issue edit or marker replacement is safe because this command only appends a comment.
