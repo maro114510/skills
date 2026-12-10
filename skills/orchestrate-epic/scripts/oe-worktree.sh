@@ -31,7 +31,7 @@
 # | 0 | Done |
 # | 1 | Git failed, or the branch is not on origin for add --detach |
 # | 2 | The arguments are invalid, or this is not a Git repository |
-# | 3 | The path holds something oe did not create, or a worktree oe did not create has the Issue branch checked out for add, which stays until a person moves it |
+# | 3 | The path holds something oe did not create, a worktree oe did not create has the Issue branch checked out for add, or the checked-out tree cannot act as the Bot, as with submodules; each stays until a person changes it |
 # | 4 | The worktree or pending branch cleanup no longer belongs to the requested start |
 set -uo pipefail
 
@@ -196,6 +196,12 @@ if [[ -n "${start_id}" ]] && {
   remove_worktree
   fail "cannot record the start ID of ${wt}"
 fi
+# The Issue branch can bring settings the shared checkout lacks, such as submodules, which every retry would check out again.
+bot_config_ready "${wt}" || {
+  git worktree remove --force "${wt}" >/dev/null 2>&1 || true
+  echo "oe worktree: ${wt} cannot act as the Bot" >&2
+  exit 3
+}
 bot_identity_apply "${wt}" || {
   git worktree remove --force "${wt}" >/dev/null 2>&1 || true
   fail "cannot apply the Bot identity to ${wt}"
