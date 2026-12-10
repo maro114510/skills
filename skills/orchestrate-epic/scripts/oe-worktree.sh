@@ -31,7 +31,7 @@
 # | 0 | Done |
 # | 1 | Git failed, or the branch is not on origin for add --detach |
 # | 2 | The arguments are invalid, or this is not a Git repository |
-# | 3 | The path holds something oe did not create, which stays until a person moves it |
+# | 3 | The path holds something oe did not create, or a worktree oe did not create has the Issue branch checked out for add, which stays until a person moves it |
 # | 4 | The worktree or pending branch cleanup no longer belongs to the requested start |
 set -uo pipefail
 
@@ -173,6 +173,11 @@ git rev-parse --verify --quiet "${tracking}^{commit}" >/dev/null || fail "cannot
 
 lock_worktree
 remove_worktree
+# Git refuses a branch another worktree has checked out, and oe's own one is gone by now, so the one that holds it is a person's.
+if ((detach == 0)) && grep -qxF "branch ${branch_ref}" < <(git worktree list --porcelain); then
+  echo "oe worktree: ${branch} is checked out in a worktree oe did not create, so it stays" >&2
+  exit 3
+fi
 rm -f "${cleanup}" || fail "cannot clear branch cleanup for Issue #${n}"
 mkdir -p "${root}" || fail "cannot create ${root}"
 if ((detach)); then

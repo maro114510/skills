@@ -148,7 +148,7 @@ bot_env_start() {
 # that worktree and can hold a different .gitmodules or remote URL.
 # It runs before a fetch or a start, so a refused one changes nothing on GitHub.
 bot_config_ready() {
-  local login top at="${1:-.}" fetch_url effective_fetch push_urls url
+  local login top at="${1:-.}" fetch_url effective_fetch push_urls url header
   login="$(bot_login)" || return 1
   [[ -n "${login}" ]] || return 0
   bot_helper >/dev/null || {
@@ -189,6 +189,15 @@ bot_config_ready() {
     echo "${top} has submodules, which keep their own credentials, so it cannot act as the Bot" >&2
     return 1
   fi
+  # A key with a longer path outranks the github.com reset that bot_git and a Bot worktree make, so
+  # its Authorization header would answer instead of the helper on every fetch or push.
+  while IFS= read -r url; do
+    header="$(git -C "${at}" -c http.https://github.com/.extraheader= config --get-urlmatch http.extraheader "${url}" 2>/dev/null)" || header=""
+    if [[ -n "${header}" ]]; then
+      echo "a http authorization header is configured for ${url}, which no credential helper can replace" >&2
+      return 1
+    fi
+  done <<<"${effective_fetch}"$'\n'"${push_urls}"
 }
 
 # Prints the numeric id GitHub assigns the Bot, which makes its noreply commit address.
