@@ -27,7 +27,7 @@
 #   <!-- oe:working role=<owner|verifier> at=<UTC start time> [sha=<SHA>] [session=<ID>] start=<start ID> -->
 #
 #   oe ready reads it as the docs/design/orchestrate-epic.md Source of Truth says, and the session ID is there only for a person to trace.
-# - The marker is written after the other steps, so a failed start leaves none.
+# - The marker is written after every other step that can fail, and the watcher starts right after it, so a failed start leaves no marker.
 # - The watcher, oe-watch.sh, runs in a process session of its own, so stopping the session stops neither it nor the agent.
 #   It runs the agent with the prompt, and records the agent's end through oe end.
 # - The first step that fails ends the run with its exit code, and removes the worktree and the run record this run created.
@@ -183,22 +183,29 @@ write_marker() {
     fail "writing the working marker on Issue #${n} failed: $(head -n1 "${err}")"
 }
 
+# Writes the prompt into the run record and makes the run log's directory, before the marker, so a start that
+# fails here leaves no marker.
+prepare_run() {
+  # The prompt starts with the instruction, so no harness reads a leading path as one of its own commands.
+  printf '%s\n%s\n%s' 'Read the SKILL.md at the path below and follow it with the brief below as its arguments.' \
+    "${skill}" "${brief}" >"${record}/prompt" || fail "cannot write the prompt into ${record}"
+  logs="$(log_root)" || fail "cannot find the main checkout"
+  mkdir -p "${logs}" || fail "cannot create ${logs}"
+  log="${logs}/issue-${n}-${start_id}.log"
+}
+
 if [[ "${role}" == owner ]]; then
   worktree="$(bash "${dir}/oe" worktree add "${n}" --start-id "${start_id}")" || exit $?
   brief="$(bash "${dir}/oe" brief owner "${repo}" "${n}" "${worktree}" ${reason:+"${reason}"})" || exit $?
+  prepare_run
   write_marker ""
 else
   worktree="$(bash "${dir}/oe" worktree add "${n}" --detach --start-id "${start_id}")" || exit $?
   brief="$(bash "${dir}/oe" brief verifier "${repo}" "${n}" "${worktree}")" || exit $?
+  prepare_run
   write_marker "$(git -C "${worktree}" rev-parse HEAD)"
 fi
 
-# The prompt starts with the instruction, so no harness reads a leading path as one of its own commands.
-printf '%s\n%s\n%s' 'Read the SKILL.md at the path below and follow it with the brief below as its arguments.' \
-  "${skill}" "${brief}" >"${record}/prompt" || fail "cannot write the prompt into ${record}"
-logs="$(log_root)" || fail "cannot find the main checkout"
-mkdir -p "${logs}" || fail "cannot create ${logs}"
-log="${logs}/issue-${n}-${start_id}.log"
 # setsid puts the watcher in a process session of its own, so a harness that stops the session's process group
 # stops neither the watcher nor its agent. Every descriptor past stderr is closed, so a caller that reads oe start's
 # output until it ends never waits on the watcher.
