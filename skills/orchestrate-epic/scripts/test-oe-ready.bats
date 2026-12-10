@@ -2074,6 +2074,21 @@ JSON
   esac
 }
 
+@test "an open PR whose head the read shows as missing exits 1, which a retry can clear, and prints nothing" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}, "no_head_ref": true}]}]}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  case "${stderr}" in
+  *"PR #50 head unreadable"*) ;;
+  *) return 1 ;;
+  esac
+}
+
 @test "a check of a type oe does not know on the PR head exits 3, which no retry changes" {
   github <<'JSON'
 {

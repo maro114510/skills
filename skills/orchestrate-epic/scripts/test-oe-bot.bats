@@ -508,6 +508,44 @@ HELPER
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 
+# Puts feat/issue-6 with a .gitmodules on origin, and lets the opted-in clone fetch it through file://
+# while its configured fetch and push URLs stay the HTTPS ones the settings check reads.
+issue_6_branch_with_submodules() {
+  git -C "${tmp}/seed" switch -q -c feat/issue-6
+  : >"${tmp}/seed/.gitmodules"
+  git -C "${tmp}/seed" add .gitmodules
+  git -C "${tmp}/seed" commit -q -m submodules
+  git -C "${tmp}/seed" push -q origin feat/issue-6
+  git config "url.file://${tmp}/origin.git.insteadOf" "https://github.com/maro/x.git"
+  git config remote.origin.pushurl "https://github.com/maro/push.git"
+}
+
+@test "an Issue branch that brings submodules the shared checkout lacks makes oe worktree add exit 3, which no retry changes, and leaves no worktree" {
+  opt_in
+  git config --global skills.bot.helper bot-helper
+  issue_6_branch_with_submodules
+
+  run bash "${BATS_TEST_DIRNAME}/oe" worktree add 6
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"has submodules"* ]]
+  [ ! -e "${tmp}/clone-oe/issue-6" ]
+
+  run bash "${BATS_TEST_DIRNAME}/oe" worktree add 6 --detach
+  [ "${status}" -eq 3 ]
+  [ ! -e "${tmp}/clone-oe/issue-6" ]
+}
+
+@test "an Issue branch that brings submodules the shared checkout lacks makes oe start exit 3 and start nothing" {
+  opt_in
+  git config --global skills.bot.helper bot-helper
+  issue_6_branch_with_submodules
+
+  run bash "${start}" owner maro/x 6
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"has submodules"* ]]
+  [ ! -e "${tmp}/clone-oe/issue-6" ]
+}
+
 # A value no GitHub login can be: it has a space and a semicolon.
 malformed_login='bad login;x'
 not_a_login="git config skills.bot is not a GitHub login: ${malformed_login}"

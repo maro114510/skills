@@ -90,6 +90,7 @@
 # | thread_comments | Review-thread comments, each with by, at, and body | None |
 # | threads | Whole review threads, each with resolved, outdated, and comments | One thread of thread_comments |
 # | older_threads | How many older review threads GitHub leaves out of the read | 0 |
+# | no_head_ref | Whether the Issue read shows no head branch on it, as when the branch is deleted and made again between reads | false |
 #
 # - A check result is success, failure, cancelled, or in_progress.
 # - The by field is an author association such as OWNER, MEMBER, or NONE.
@@ -202,7 +203,7 @@ def pull_request:
     approvals: {nodes: [.approvals[]? | {authorAssociation: (.by // "NONE"), commit: {oid: (.sha // $sha)}}]},
     reviewThreads: {totalCount: ((review_threads | length) + (.older_threads // 0)), nodes: review_threads},
     commits: (pr_commit_nodes | commits_page(20; null)),
-    headRef: {target: {oid: $sha, committedDate: (.committed // .opened | time), statusCheckRollup: rollup}}};
+    headRef: (if .no_head_ref then null else {target: {oid: $sha, committedDate: (.committed // .opened | time), statusCheckRollup: rollup}} end)};
 
 def issue_ref:
   if .branch then
