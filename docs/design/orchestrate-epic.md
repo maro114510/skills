@@ -38,7 +38,7 @@ oe starts no agent, edits no code, never merges a PR, and never writes to a PR's
 | oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title. A wait-agent line carries the oe end command for the working marker's start, so a session that lost oe start's output to a compaction still records the end of an agent whose marker is live | A local cache of each open Issue's line, per repository and Epic, which only saves reads |
 | oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and prints the agent's prompt and the oe end command for this start | The working marker in the Issue body, and the PR's draft state as Draft state under Source of Truth says |
 | oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | oe ready's local cache |
-| oe hold | Records that an Issue waits on the person, with the reason oe ready gave, or the error of an oe start that every retry would meet | An Issue comment |
+| oe hold | Records that an Issue waits on the person, with the reason oe ready gave | An Issue comment |
 | oe brief | Builds the brief handed to an Owner or a Verifier | nothing |
 | oe end | Records that an agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record contains the ID and takes its time from GitHub. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
 | oe worktree | Creates an agent's worktree outside the shared checkout, on the Issue branch for an Owner and detached at its head for a Verifier, and removes it after the agent ends. When origin has no Issue branch, it creates the branch locally from the base branch, and the Owner's first push creates it on origin | A local worktree and branch |
@@ -251,7 +251,7 @@ sequenceDiagram
 |---|---|
 | Signals that start a repair Owner | Only the repair signals above. Plain PR comments and review bots start nothing |
 | The default branch's checks | oe ready does not read them. A check run by changed paths shows only what the head commit triggered, so a gate on it missed a broken base and held Issues for checks no child PR runs |
-| Waiting | The session waits in oe wait until oe ready's next actions change or an agent it started ends. It ends only when the Epic is done or a person stops it, never after an idle time, failed reads, or every remaining Issue waiting on the person |
+| Waiting | The session waits in oe wait until oe ready's next actions change or an agent it started ends. When oe ready reads a state that every retry reads the same way, it shows the error and waits for the person's reply instead, with no oe wait running. It ends only when the Epic is done or a person stops it, never after an idle time, failed reads, or every remaining Issue waiting on the person |
 | Agents running at once | 3 Owners and Verifiers combined per session by default, set by the skill's `max-agents` argument |
 | Harnesses | The skill's Harnesses table maps the Executor contract of `development-pipeline.md` onto Claude Code, DeepSeek Harness, and OpenCode V2. Agents start with no view of any other session. The target is a harness that runs oe wait in the background, so idle waiting spends no tokens |
 | Agent mode | The agents declare `mode: subagent`, because OpenCode V2 refuses to start an agent without it as a subagent |
