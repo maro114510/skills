@@ -42,8 +42,8 @@ flowchart TB
   Operator -->|starts on an Epic, the only consent| Coordinator
   Marker[Working marker] --> Coordinator
   Mandate --> Coordinator
-  Coordinator -->|through its harness| Owner
-  Coordinator -->|through its harness| Verifier
+  Coordinator -->|through oe start| Owner
+  Coordinator -->|through oe start| Verifier
   Owner -->|writes| Question
   Question --> WaitState[Wait state]
   Verifier --> Mergeable
@@ -62,7 +62,7 @@ flowchart TB
 | Operator | The person who starts a Coordinator on an Epic. Starting it is the only consent to unattended work, and ending it stops new starts |
 | Working marker | One hidden line at the end of a Ticket's body that marks an Owner or a Verifier at work, as `orchestrate-epic.md` defines. No agent starts on the Ticket while it is live |
 | Coordinator | A Session running the orchestrate-epic skill on one Epic. Reads the next action of every Ticket from `oe ready`, starts an Owner or Verifier for each action that needs one, up to its limit of agents at once, waits with `oe wait` while nothing it can act on changes, and ends as `orchestrate-epic.md` defines |
-| Executor | A harness session the Coordinator starts for one agent step, with no person present |
+| Executor | A harness session in its non-interactive mode that oe start runs for one agent step, with no person present, under a watcher that bounds it and records its end |
 | Owner | The agent that implements or repairs one Ticket in its own worktree and pushes a branch, as `orchestrate-epic.md` defines |
 | Verifier | The agent that judges one pull request head against the Ticket's acceptance criteria, as `orchestrate-epic.md` defines |
 | Question | An Owner's request for a decision no source settles, written on the Ticket in the shared question template. The Owner stops after writing it |
@@ -80,12 +80,12 @@ flowchart TB
 | `dependency` | Hold the Issue at row 4 of `orchestrate-epic.md`, with a dependency closed as not planned or duplicate | Replace or remove the dependency |
 | `issue` | Hold the Issue at row 3 of `orchestrate-epic.md`, with the pull request closed unmerged or merged while the Ticket stays open | Close the Ticket, or delete the branch and answer the hold |
 
-The Harnesses table of the orchestrate-epic skill maps each need below onto one harness.
+oe start maps each need below onto the harness the Coordinator runs in, as Agent process in `orchestrate-epic.md` says.
 
 | Executor need | Contract |
 |---|---|
-| Start | The harness starts a fresh agent with a prompt and a working directory, and tells the Coordinator when the agent stops |
-| Signal | The agent's end is the only signal. Everything else the Coordinator learns from GitHub |
+| Start | oe start runs a fresh agent in the harness's non-interactive mode with a prompt and a working directory, as a child of a watcher that outlives the Coordinator |
+| Signal | The watcher records the agent's end on GitHub however the agent exits, and stops an agent still running 2 hours after its start. The Coordinator learns everything, the end included, from GitHub |
 | Permissions | The permission policy is fixed at start, including the push to the Ticket's branch. The agent cannot widen it, and nothing waits for a person |
 | Questions | The agent has no interactive question tool. It writes a Question on the Ticket and stops |
 | Writes | The agent writes to GitHub only through the pipeline's own commands and a push to its branch |
@@ -131,16 +131,18 @@ sequenceDiagram
     actor P as Person
     R->>G: Read every Ticket's next action
     R->>G: Write the working marker
-    R->>O: Start
-    O->>G: Push branch, open pull request
-    O-->>R: End
+    R->>O: Start through oe start
     R->>W: Wait
+    O->>G: Push branch, open pull request
+    O->>G: End, recorded by its watcher
     W->>G: Poll
     G-->>W: CI green on the head
     W-->>R: Next actions changed
-    R->>V: Start
+    R->>V: Start through oe start
+    R->>W: Wait
     V->>G: Verdict on the head
-    V-->>R: End
+    V->>G: End, recorded by its watcher
+    W-->>R: Next actions changed
     R->>B: Wait state merge
     R->>W: Wait
     P->>G: Review, merge
@@ -175,7 +177,8 @@ sequenceDiagram
     participant B as Board
     actor P as Person
     O->>G: Question on the Ticket
-    O-->>R: Stop, nothing pushed
+    O->>G: Stop, nothing pushed, end recorded by its watcher
+    G-->>R: Next actions changed
     R->>B: Wait state answer, Holder is the Person
     P->>R: Answer
     R->>G: Record the answer
