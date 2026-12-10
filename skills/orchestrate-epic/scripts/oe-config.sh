@@ -89,11 +89,12 @@ session_harness() {
 }
 
 # Sets agent_argv to the non-interactive command of harness $1, to which the prompt is appended as the last argument.
+# Each grants every permission the harness can grant without a person, so no harness setting has to allow the agents' tools.
 agent_command() {
   case "$1" in
-  claude) agent_argv=(claude -p) ;;
-  opencode) agent_argv=(opencode run --standalone) ;;
-  dsh) agent_argv=(dsh --profile headless) ;;
+  claude) agent_argv=(claude -p --dangerously-skip-permissions) ;;
+  opencode) agent_argv=(opencode run --standalone --auto) ;;
+  dsh) agent_argv=(dsh --profile headless --permission-mode danger-full-access --approval-policy never) ;;
   *) return 1 ;;
   esac
 }
