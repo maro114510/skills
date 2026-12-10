@@ -1,0 +1,54 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2154 # tmp is set by the setup of the suite that loads this file.
+# Helpers for tests that run oe start, whose watcher outlives the call: a fake harness, waiting, and cleanup.
+# A suite loads this file, calls fake_harness in setup with $tmp set, and calls stop_watchers in teardown.
+
+# Puts testdata/fake-agent.sh on PATH as claude, opencode, and dsh, and clears every harness variable,
+# so a test sets only the harness it needs and the caller's harness never decides which agent runs.
+fake_harness() {
+  local name
+  for name in claude opencode dsh; do
+    cp "${BATS_TEST_DIRNAME}/testdata/fake-agent.sh" "${tmp}/bin/${name}"
+    chmod +x "${tmp}/bin/${name}"
+  done
+  unset CLAUDECODE CLAUDE_CODE_SESSION_ID OPENCODE OPENCODE_SESSION_ID DSH_SESSION_ID
+  unset OE_AGENT_LIMIT OE_WATCH_INTERVAL OE_KILL_GRACE OE_END_RETRY_WINDOW OE_END_RETRY_INTERVAL
+  export FAKE_AGENT_DIR="${tmp}/agent"
+  export FAKE_AGENT_MODE=exit:0
+}
+
+# Succeeds once the command given succeeds, trying every tenth of a second for up to $1 seconds.
+eventually() {
+  local seconds="$1" tries=0
+  shift
+  until "$@"; do
+    tries=$((tries + 1))
+    [ "${tries}" -le $((seconds * 10)) ] || return 1
+    sleep 0.1
+  done
+}
+
+# Succeeds when no watcher runs for Issue $1, 5 by default: its run record is gone.
+watcher_done() {
+  [ ! -e "${tmp}/shared-oe/.oe-runs/issue-${1:-5}" ]
+}
+
+# Succeeds when no run record is left on the host.
+no_run_records() {
+  [ -z "$(ls -A "${tmp}/shared-oe/.oe-runs" 2>/dev/null)" ]
+}
+
+# Releases a fake agent that waits, gives every watcher a few seconds to finish, then kills whatever
+# a run record or the fake agent still names, so a test leaves nothing running.
+stop_watchers() {
+  local f pid
+  touch "${FAKE_AGENT_DIR}/release" 2>/dev/null
+  eventually 5 no_run_records
+  for f in "${tmp}"/shared-oe/.oe-runs/*/watcher "${FAKE_AGENT_DIR}/child"; do
+    [ -f "${f}" ] && kill -KILL "$(cat "${f}")" 2>/dev/null
+  done
+  for f in "${tmp}"/shared-oe/.oe-runs/*/agent "${FAKE_AGENT_DIR}/pgid"; do
+    [ -f "${f}" ] && pid="$(cat "${f}")" && [ -n "${pid}" ] && kill -KILL -- "-${pid}" 2>/dev/null
+  done
+  return 0
+}

@@ -8,6 +8,8 @@
 # - Each test waits for the watcher to finish, and teardown kills whatever a failed test left running.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
+load testdata/watch-helpers
+
 setup() {
   bats_require_minimum_version 1.5.0
   export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
@@ -16,9 +18,6 @@ setup() {
   tmp="$(cd "${BATS_TEST_TMPDIR}" && pwd -P)"
   mkdir -p "${tmp}/bin"
   printf '#!/usr/bin/env bash\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' "${BATS_TEST_DIRNAME}" >"${tmp}/bin/gh"
-  for name in claude opencode dsh; do
-    cp "${BATS_TEST_DIRNAME}/testdata/fake-agent.sh" "${tmp}/bin/${name}"
-  done
   chmod +x "${tmp}/bin/"*
   export PATH="${tmp}/bin:${PATH}"
   export OE_GITHUB="${tmp}/github.json"
@@ -29,12 +28,9 @@ setup() {
   git config --global user.name test
   git config --global user.email test@example.com
   git config --global init.defaultBranch main
-  unset OE_WORKTREE_ROOT OE_AGENT_LIMIT OE_WATCH_INTERVAL OE_KILL_GRACE OE_END_RETRY_WINDOW OE_END_RETRY_INTERVAL
-  # A test sets only the harness variables it needs, so the caller's harness never decides which agent runs.
-  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID CLAUDECODE OPENCODE OPENCODE_SESSION_ID DSH_SESSION_ID
-  export FAKE_AGENT_DIR="${tmp}/agent"
+  unset OE_WORKTREE_ROOT OE_SESSION_ID CODEX_THREAD_ID
+  fake_harness
   agent="${FAKE_AGENT_DIR}"
-  export FAKE_AGENT_MODE=exit:0
 
   git init -q --bare "${tmp}/origin.git"
   git clone -q "${tmp}/origin.git" "${tmp}/seed" 2>/dev/null
@@ -56,31 +52,8 @@ setup() {
   printf '%s\n' '{"issues": [{"number": 5, "branch": true}]}' >"${OE_GITHUB}"
 }
 
-# Kills every process a run record or the fake agent names, so a failed test leaves nothing running.
 teardown() {
-  local f pid
-  for f in "${tmp}"/shared-oe/.oe-runs/*/watcher "${agent}/child"; do
-    [ -f "${f}" ] && kill -KILL "$(cat "${f}")" 2>/dev/null
-  done
-  for f in "${tmp}"/shared-oe/.oe-runs/*/agent "${agent}/pgid"; do
-    [ -f "${f}" ] && pid="$(cat "${f}")" && [ -n "${pid}" ] && kill -KILL -- "-${pid}" 2>/dev/null
-  done
-  return 0
-}
-
-# Succeeds once the command given succeeds, trying every tenth of a second for up to $1 seconds.
-eventually() {
-  local seconds="$1" tries=0
-  shift
-  until "$@"; do
-    tries=$((tries + 1))
-    [ "${tries}" -le $((seconds * 10)) ] || return 1
-    sleep 0.1
-  done
-}
-
-watcher_done() {
-  [ ! -e "${record}" ]
+  stop_watchers
 }
 
 alive() {
@@ -267,7 +240,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
 }
 
 @test "stopping an agent stops the processes it started" {
-  export FAKE_AGENT_MODE=child OE_AGENT_LIMIT=1 OE_WATCH_INTERVAL=1
+  export FAKE_AGENT_MODE=child OE_AGENT_LIMIT=3 OE_WATCH_INTERVAL=1
 
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
@@ -316,6 +289,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   [ "${status}" -eq 0 ]
   start_id="$(marker_start_id)"
   echo "-X POST" >"${GH_FAIL_WHILE}"
+  eventually 10 test -f "${agent}/pid"
   touch "${agent}/release"
   eventually 10 grep -q 'cannot record the end' "${tmp}/shared-oe/.oe-logs/issue-5-${start_id}.log"
   [ -z "$(comment_bodies)" ]
