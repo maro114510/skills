@@ -106,13 +106,14 @@ run_log() {
   [ ! -e "${agent}/pid" ]
 }
 
-@test "under Claude Code the agent runs as claude -p in its worktree with the prompt, outside the session's harness" {
+@test "under Claude Code the agent runs as claude -p with every permission in its worktree with the prompt, outside the session's harness" {
   CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=parent run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
   [ "${status}" -eq 0 ]
   eventually 10 watcher_done
   [ "$(cat "${agent}/name")" = claude ]
-  [ "$(cat "${agent}/args")" = "-p" ]
+  [ "$(cat "${agent}/args")" = "-p
+--dangerously-skip-permissions" ]
   [ "$(cat "${agent}/cwd")" = "${wt}" ]
   [ "$(cat "${agent}/prompt")" = "Read the SKILL.md at the path below and follow it with the brief below as its arguments.
 ${skills}/pr-owner/SKILL.md
@@ -131,14 +132,18 @@ repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
   [ -z "$(grep -E '^(OPENCODE|OPENCODE_SESSION_ID)=' "${agent}/env")" ]
 }
 
-@test "under DeepSeek Harness the agent runs as dsh --profile headless" {
+@test "under DeepSeek Harness the agent runs as dsh --profile headless with full access and no approval" {
   DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
   [ "${status}" -eq 0 ]
   eventually 10 watcher_done
   [ "$(cat "${agent}/name")" = dsh ]
   [ "$(cat "${agent}/args")" = "--profile
-headless" ]
+headless
+--permission-mode
+danger-full-access
+--approval-policy
+never" ]
   [ "$(cat "${agent}/cwd")" = "${wt}" ]
   [ -z "$(grep -E '^DSH_SESSION_ID=' "${agent}/env")" ]
 }
@@ -452,13 +457,14 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   eventually 10 watcher_done
 }
 
-@test "under OpenCode the agent runs with a private server, so stopping it reaches its work" {
+@test "under OpenCode the agent runs with a private server and every permission not explicitly denied" {
   OPENCODE_SESSION_ID=ses-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
   [ "${status}" -eq 0 ]
   eventually 10 watcher_done
   [ "$(cat "${agent}/args")" = "run
---standalone" ]
+--standalone
+--auto" ]
 }
 
 @test "the time limit counts from the marker's start, so time oe start spent before the watcher counts against it" {
