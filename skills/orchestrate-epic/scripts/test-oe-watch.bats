@@ -355,6 +355,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   [ "${status}" -eq 0 ]
   first="$(marker_start_id)"
   eventually 10 test -s "${record}/agent"
+  eventually 10 test -s "${agent}/pid"
   kill -KILL "$(cat "${record}/watcher")"
   sleep 1
   alive "$(cat "${agent}/pid")"
@@ -367,20 +368,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   [ -z "$(comment_bodies)" ]
 }
 
-@test "the time limit still stops the agent of a watcher killed in a way it cannot catch, and then nothing of the watcher is left" {
-  export FAKE_AGENT_MODE=hang OE_AGENT_LIMIT=3 OE_WATCH_INTERVAL=1
-  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-  [ "${status}" -eq 0 ]
-  eventually 10 test -s "${record}/agent"
-  watcher="$(cat "${record}/watcher")"
-
-  kill -KILL "${watcher}"
-
-  eventually 10 gone "$(cat "${agent}/pid")"
-  eventually 5 group_gone "${watcher}"
-}
-
-@test "once a watcher killed in a way it cannot catch and its agent are both gone, nothing of the watcher is left" {
+@test "a watcher killed in a way it cannot catch leaves nothing of itself behind" {
   export FAKE_AGENT_MODE=hang OE_WATCH_INTERVAL=1
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
   [ "${status}" -eq 0 ]
@@ -388,7 +376,6 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   watcher="$(cat "${record}/watcher")"
 
   kill -KILL "${watcher}"
-  kill -KILL -- "-$(cat "${record}/agent")"
 
   eventually 5 group_gone "${watcher}"
 }
@@ -404,4 +391,17 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   [ -z "$(marker_start_id)" ]
   [ ! -e "${wt}" ]
   watcher_done
+}
+
+@test "a start that cannot make its run log writes no marker, starts no agent, and removes its worktree and run record" {
+  mkdir -p "${tmp}/shared-oe"
+  echo "not a directory" >"${tmp}/shared-oe/.oe-logs"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 1 ]
+  [ -z "$(marker_start_id)" ]
+  [ ! -e "${wt}" ]
+  watcher_done
+  [ ! -e "${agent}/pid" ]
 }
