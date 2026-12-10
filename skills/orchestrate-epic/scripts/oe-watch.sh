@@ -6,7 +6,7 @@
 #
 # Usage
 #
-#   oe-watch.sh <owner/repo> <issue-number> <start-time> <start-id> <worktree> <harness> <run-record>
+#   oe-watch.sh <owner/repo> <issue-number> <start-time> <start-id> <worktree> <harness> <run-record> <start-epoch>
 #
 # - oe start runs it in a process session of its own, from the shared checkout, with stdout and stderr appended to the run log.
 # - The prompt is the file prompt in the run record. The agent runs in the worktree, in a process group of its own,
@@ -16,8 +16,8 @@
 # - The run record names the watcher in watcher and the agent's process group in agent while they run. The watcher
 #   removes the record once it is done, so oe start can start the Issue again.
 # - The wall clock is read every watch_interval seconds, and the agent is stopped once agent_limit seconds passed
-#   since the watcher started, so a host that slept stops it on waking. A termination or hangup signal to the watcher
-#   stops the agent at once.
+#   since <start-epoch>, the marker's start, so time oe start spent counts against it, and a host that slept
+#   stops it on waking. A termination or hangup signal to the watcher stops the agent at once.
 # - Stopping signals the agent's process group, and every process whose working directory is in the worktree, to
 #   terminate, and kills those still running kill_grace seconds later. A harness may run a tool command in a process
 #   session of its own, out of the agent's group, so the working directory is what finds it. Once the agent itself
@@ -36,11 +36,11 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR
 source "${dir}/oe-config.sh"
 
-[[ $# -eq 7 ]] || {
-  echo "Usage: oe-watch.sh <owner/repo> <issue-number> <start-time> <start-id> <worktree> <harness> <run-record>" >&2
+[[ $# -eq 8 && "$8" =~ ^[0-9]+$ ]] || {
+  echo "Usage: oe-watch.sh <owner/repo> <issue-number> <start-time> <start-id> <worktree> <harness> <run-record> <start-epoch>" >&2
   exit 2
 }
-repo="$1" n="$2" at="$3" start_id="$4" worktree="$5" harness="$6" record="$7"
+repo="$1" n="$2" at="$3" start_id="$4" worktree="$5" harness="$6" record="$7" started="$8"
 limit="${OE_AGENT_LIMIT:-${agent_limit}}"
 interval="${OE_WATCH_INTERVAL:-${watch_interval}}"
 grace="${OE_KILL_GRACE:-${kill_grace}}"
@@ -129,7 +129,7 @@ trap on_signal TERM INT HUP
 
 timer=""
 if [[ -n "${apid}" ]]; then
-  deadline=$(($(now) + limit))
+  deadline=$((started + limit))
   # The timer ends with its watcher, so a watcher killed in a way it cannot catch leaves no timer behind.
   (
     trap - TERM INT HUP

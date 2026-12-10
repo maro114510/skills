@@ -110,7 +110,7 @@ For each line to start, run its start command exactly as printed, an `oe start` 
 | Exit | Action |
 |---|---|
 | 0 | The agent runs on its own. Count it as running, and never start, stop, or end it yourself |
-| 5 | An earlier start for the Issue still runs on this host. Start nothing for it this pass |
+| 5 | An earlier start for the Issue still runs on this host. Start nothing for it this pass. When the same Issue's start exits 5 again on a later pass, show the person the error `oe start` printed, once in this conversation with the Issue named as a link, because a process its run record names keeps the Issue from starting until that process ends or the person stops it |
 | Other | Show the error and start nothing for that Issue this pass, because the next `oe ready` reads it again |
 
 Never start an agent with your harness's own agent or subagent tool: it has no watcher, so its end never reaches GitHub and its Issue waits until the marker expires.

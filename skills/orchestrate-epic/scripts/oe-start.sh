@@ -221,7 +221,7 @@ else
   unset GH_TOKEN
 fi
 perl -MPOSIX -e 'POSIX::setsid() >= 0 or die "setsid: $!\n"; exec @ARGV or die "exec: $!\n"' \
-  bash "${dir}/oe-watch.sh" "${repo}" "${n}" "${at}" "${start_id}" "${worktree}" "${harness}" "${record}" \
+  bash "${dir}/oe-watch.sh" "${repo}" "${n}" "${at}" "${start_id}" "${worktree}" "${harness}" "${record}" "${now}" \
   </dev/null >>"${log}" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
 # The watcher's process ID goes into the run record before oe start exits, because perl and bash keep it, so a
 # second start never finds the record naming only an oe start that has already exited.
