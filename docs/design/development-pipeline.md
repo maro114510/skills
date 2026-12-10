@@ -84,7 +84,7 @@ oe start maps each need below onto the harness the Coordinator runs in, as Agent
 
 | Executor need | Contract |
 |---|---|
-| Start | oe start runs a fresh agent in the harness's non-interactive mode with a prompt and a working directory, as a child of a watcher that outlives the Coordinator |
+| Start | oe start runs a fresh agent in the non-interactive mode of the harness the Coordinator runs in, chosen from the variable that harness sets in its shell with no new setting, with a prompt and a working directory, as a child of a watcher that outlives the Coordinator |
 | Signal | The watcher records the agent's end on GitHub however the agent exits, and stops an agent still running 2 hours after its start. The Coordinator learns everything, the end included, from GitHub |
 | Permissions | The permission policy is fixed at start, including the push to the Ticket's branch. The agent cannot widen it, and nothing waits for a person |
 | Questions | The agent has no interactive question tool. It writes a Question on the Ticket and stops |
