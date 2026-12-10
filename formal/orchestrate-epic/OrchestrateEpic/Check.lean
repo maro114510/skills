@@ -2,7 +2,7 @@ import Std.Data.HashMap
 import OrchestrateEpic.Model
 
 /-!
-# The search and the five properties
+# The search and the eight properties
 
 The properties are those of `docs/design/design-verification.md` § Properties. Each check returns the
 shortest event path, from the start of the Issue, to the state that breaks it.
@@ -144,9 +144,10 @@ def inputIgnored (cfg : Config) (g : Graph) (_s : St) (e : Event) (j : Nat) : Bo
 def inputTakesEffect (cfg : Config) (g : Graph) : Option Path := firstEdge g (inputIgnored cfg g)
 
 /-- The events a path to the merge may use: agent results, CI results, time passing, and the person's
-replies the view allows. An agent dying and the clock moving are left out, since nobody can count on them. -/
+replies the view allows. An agent dying and the clock moving are left out, since nobody can count on them.
+A request is no reply, so it is left out too. -/
 def Event.helps : Event → Bool
-  | .agentDies _ | .skewTo _ | .personDrafts => false
+  | .agentDies _ | .skewTo _ | .personDrafts | .request => false
   | _ => true
 
 /-- "some sequence of agent results, CI results, and the person's answers, re-run requests, and merges ends

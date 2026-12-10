@@ -1,4 +1,4 @@
-import OrchestrateEpic.Verify
+import OrchestrateEpic.HashCheck
 
 /-!
 # The checks `lake build` runs
@@ -34,8 +34,6 @@ def known : List Known := [false, true].map fun skew =>
 end OE
 
 open OE
-
-#eval checkHash
 
 #eval checkKnown known .codeFault false {} "The Design Doc as written"
 #eval checkKnown known .noFault false {} "The Design Doc as written"

@@ -93,6 +93,42 @@ end OE.Tests
   expect "CI cannot fail on the commit that opens the PR"
     (next.contains "CI on commit 1 succeeds" && !next.contains "CI on commit 1 fails") (toString next)
 
+#eval show IO Unit from do
+  let next ← nextLabels { view := .codeFault } [
+    "oe ready row 8: start an Owner", "Owner start 1 writes a question",
+    "the person answers that the code must change", "oe ready row 8: start an Owner",
+    "Owner start 2 pushes", "CI on commit 1 succeeds", "oe ready row 11: start a Verifier",
+    "6 hours pass since the marker's start", "the person requests a change"]
+  expect "a request does not turn an expired Verifier's success into a failure"
+    (next.contains "Verifier start 2 writes a success verdict" &&
+      !next.contains "Verifier start 2 writes a failure verdict") (toString next)
+
+#eval show IO Unit from do
+  let next ← nextLabels { view := .noFault } [
+    "oe ready row 8: start an Owner", "Owner start 1 pushes", "CI on commit 1 succeeds",
+    "oe ready row 11: start a Verifier", "6 hours pass since the marker's start",
+    "oe ready row 7: hold the Issue", "the person asks for a re-run", "the person requests a change",
+    "oe ready row 8: start an Owner", "6 hours pass since the marker's start",
+    "the person requests a change", "Owner start 3 pushes", "CI on commit 1 succeeds",
+    "oe ready row 11: start a Verifier", "6 hours pass since the marker's start",
+    "oe ready row 7: hold the Issue", "the person asks for a re-run", "oe ready row 11: start a Verifier"]
+  expect "cancelling a request leaves the old Verifier's failure and lets the next Verifier succeed"
+    (next.contains "Verifier start 2 writes a failure verdict" &&
+      !next.contains "Verifier start 2 writes a success verdict" &&
+      next.contains "Verifier start 3 writes a success verdict" &&
+      !next.contains "Verifier start 3 writes a failure verdict") (toString next)
+
+#eval show IO Unit from do
+  let next ← nextLabels { view := .noFault } [
+    "oe ready row 8: start an Owner", "Owner start 1 pushes", "CI on commit 1 succeeds",
+    "the person requests a change", "oe ready row 8: start an Owner", "Owner start 2 pushes",
+    "CI on commit 1 fails", "oe ready row 8: start an Owner", "Owner start 2 pushes",
+    "CI on commit 2 fails", "oe ready row 8: start an Owner", "Owner start 3 pushes",
+    "CI on commit 3 fails", "the person requests a change", "oe ready row 8: start an Owner",
+    "Owner start 4 writes a question", "the person asks for a re-run"]
+  expect "row 8 counts the three failed checks again when a re-run cancels the latest request"
+    (next.contains "oe ready row 8: hold the Issue") (toString next)
+
 -- Two defects break "A result belongs to its start", and the known counterexample is only the shorter.
 #eval show IO Unit from do
   let sw : Switches := { ownerResultFromAnyStart := true, verdictFromAnyStart := true, rerunRerunsCi := true }

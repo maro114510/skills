@@ -1,0 +1,50 @@
+name: Check Formal Model Hash
+
+# docs/design/design-verification.md § Operation: a pull request that changes a checked section must change
+# the model with it. This check takes seconds, unlike the full search, which runs by hand on the pull request
+# branch, so it runs on every pull request that touches the Design Docs or the model, and fails when the
+# checked text no longer has the hash the model records.
+on:
+  pull_request:
+    paths:
+      - 'docs/design/orchestrate-epic.md'
+      - 'docs/design/design-verification.md'
+      - 'formal/**'
+      - '.github/workflows/check-formal-model-hash.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/design/orchestrate-epic.md'
+      - 'docs/design/design-verification.md'
+      - 'formal/**'
+      - '.github/workflows/check-formal-model-hash.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hash:
+    name: orchestrate-epic model hash
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # elan installs the toolchain pinned in formal/orchestrate-epic/lean-toolchain.
+      # Building OrchestrateEpic.HashCheck compiles the model and runs only the hash check.
+      # No cache: a restored .lake could stand in for a check this commit never ran.
+      - name: Check the hash of the checked text
+        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        with:
+          lake-package-directory: formal/orchestrate-epic
+          auto-config: 'false'
+          build: 'true'
+          build-args: 'OrchestrateEpic.HashCheck'
+          test: 'false'
+          lint: 'false'
+          use-mathlib-cache: 'false'
+          use-github-cache: 'false'

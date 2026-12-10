@@ -6,9 +6,9 @@ import Std.Data.HashMap
 The model holds one Issue, as `docs/design/design-verification.md` § Scope says, and is written from
 `docs/design/orchestrate-epic.md` alone. Each rule quotes the Design Doc text it encodes, marked `DD:`.
 
-Times: every event GitHub records takes the next time `now + 4`. A time the host writes, the start and
-end times of the working marker, is that time plus `5 * skew`, so with a skew it lands after the next
-event or before the previous one. No two records share a time, so "newer than" is never a tie.
+Times: every event GitHub records takes the next time `now + 4`. A time the host writes, the start time
+of the working marker, is that time plus `5 * skew`, so with a skew it lands after the next event or
+before the previous one. No two records share a time, so "newer than" is never a tie.
 -/
 
 namespace OE
@@ -16,8 +16,9 @@ namespace OE
 inductive Role | owner | verifier
   deriving BEq, Hashable, Repr, DecidableEq
 
-/-- What an answer asks for. -/
-inductive Kind | change | noCode
+/-- What an answer asks for, or `request` when the latest of them is a request, which an Owner reads as
+DD: "It counts as an answer for ... what the next Owner reads". -/
+inductive Kind | change | noCode | request
   deriving BEq, Hashable, Repr, DecidableEq
 
 /-- The view the person keeps for "No dead end" in `design-verification.md` § Properties. -/
@@ -48,17 +49,21 @@ structure Commit where
   mayFail : Bool
   /-- The latest verify status other than pending. -/
   verdict : Option Verdict
+  /-- Pushed by an Owner that read every request not cancelled since, so DD: "each request in it is judged
+  as a criterion" passes on it. -/
+  meetsRequest : Bool := true
   deriving BEq, Hashable, Repr
 
-/-- DD: "One hidden line at the end of the Issue body, holding the role, the start time, the SHA for a
-Verifier, ... and the end time once oe end records it" -/
+/-- DD: "One hidden line at the end of the Issue body, holding the role, the start time, a unique start ID,
+the SHA for a Verifier", and DD: "The end time is the GitHub timestamp of the first trusted end record for
+the current start ID" -/
 structure Marker where
   role : Role
   start : Nat
   startAt : Nat
   sha : Option Nat
   endAt : Option Nat
-  /-- The start whose oe end wrote `endAt`. -/
+  /-- The start whose end record gave `endAt`. -/
   endedBy : Option Nat
   /-- DD: "stays live for 2 minutes after the end" has passed. -/
   graceOver : Bool
@@ -71,12 +76,15 @@ structure Agent where
   id : Nat
   role : Role
   sha : Option Nat
-  /-- The latest answer when it started, which the Owner reads on the Issue. -/
+  /-- The latest answer or request when it started, which the Owner reads on the Issue. -/
   answerAtStart : Option Kind
   /-- The decisions section was not empty when it started. -/
   decidedAtStart : Bool
   emitted : Bool
   ended : Bool
+  /-- For an Owner, its next push meets the current requests. For a Verifier, its SHA meets the requests
+  it read at the start. -/
+  meetsRequest : Bool := true
   deriving BEq, Hashable, Repr
 
 structure Question where
@@ -96,12 +104,17 @@ structure St where
   waitAt : Option Nat := none
   answer : Option (Nat × Kind) := none
   rerunAt : Option Nat := none
+  /-- The latest request not cancelled. DD: "A record the session writes from a change the person asks for
+  in its conversation" -/
+  request : Option Nat := none
   /-- An Owner started on an open PR, and no commit was pushed since. -/
   repairOpen : Bool := false
-  /-- DD: "An answer or a re-run request recorded through oe appends its decision to a decisions section" -/
+  /-- DD: "An answer, a request, or a re-run request recorded through oe appends its decision to a decisions
+  section of the Issue body", and "it takes precedence over the criteria it contradicts". A request adds a
+  change and contradicts no criterion, so only an answer that changes no code and a re-run request set it. -/
   decided : Bool := false
   merged : Bool := false
-  /-- DD: "An Owner opens every PR as a draft, and a PR is ready for review only once oe marks it so" -/
+  /-- DD: "An Owner opens every PR as a draft, and oe marks it ready for review only on a judged head" -/
   ready : Bool := false
   /-- The person made the PR's latest conversion to a draft. -/
   personDraft : Bool := false
@@ -111,7 +124,7 @@ structure St where
 structure Switches where
   /-- Breaks "No double start": row 6 is gone. -/
   ignoreLiveMarker : Bool := false
-  /-- Breaks "A result belongs to its start": oe end writes into whatever marker is there. -/
+  /-- Breaks "A result belongs to its start": an end record counts for whatever start the marker holds. -/
   endAnyMarker : Bool := false
   /-- Breaks "Starts are bounded": row 8 never holds on the cap. -/
   noFailureCap : Bool := false
@@ -146,6 +159,9 @@ structure Switches where
   /-- Restores a defect the Design Doc fixed: a success that oe did not mark ready, such as one that verified
   nothing or a late one from a replaced start, waits for a merge at row 13 though the PR stays a draft. -/
   draftWaitsMerge : Bool := false
+  /-- Restores a defect the Design Doc fixed: a re-run request or an answer that changes no code leaves an
+  older request in place, so a person who sees no fault cannot withdraw it. -/
+  requestOutlivesInput : Bool := false
   deriving BEq, Hashable, Repr
 
 structure Config where
@@ -164,6 +180,21 @@ def newer (t : Nat) : Option Nat → Bool
   | some u => t > u
 
 def answerAt (s : St) : Option Nat := s.answer.map (·.1)
+
+/-- The latest answer or request. DD: "It counts as an answer for the repair signals, row 8's cap, the
+failure verdict's once, and what the next Owner reads, never for row 2 or a marker" -/
+def countedAt (s : St) : Option Nat :=
+  match answerAt s, s.request with
+  | some a, some r => some (max a r)
+  | a, r => a <|> r
+
+/-- What the next Owner reads: the kind of the latest answer, or `request` when a request is newer. -/
+def countedKind (s : St) : Option Kind :=
+  match s.answer, s.request with
+  | some (a, k), some r => if r > a then some .request else some k
+  | some (_, k), none => some k
+  | none, some _ => some .request
+  | none, none => none
 
 def head? (s : St) : Option Commit := s.commits.getLast?
 
@@ -239,15 +270,15 @@ structure Decision where
   action : Action
   deriving BEq, Repr
 
-/-- DD: "no re-run request came since the latest answer" -/
+/-- DD: "no re-run request came since the latest answer", where a request counts as an answer. -/
 def rerunSinceAnswer (s : St) : Bool :=
-  match s.rerunAt, answerAt s with
+  match s.rerunAt, countedAt s with
   | some r, some a => r > a
   | some _, none => true
   | none, _ => false
 
-/-- Commits of the PR pushed since the latest answer. -/
-def sinceAnswer (s : St) : List Commit := s.commits.filter (newer ·.pushedAt (answerAt s))
+/-- Commits of the PR pushed since the latest answer or request, which row 8's cap and the once read. -/
+def sinceAnswer (s : St) : List Commit := s.commits.filter (newer ·.pushedAt (countedAt s))
 
 def failedCheck (c : Commit) : Bool := c.ci == .failure
 
@@ -263,9 +294,9 @@ def repairSignal (cfg : Config) (s : St) : Bool :=
     -- no other commit of the PR committed since the latest answer had a failure verdict"
     ((headVerdict s).any (!·.success) && !rerunSinceAnswer s &&
       !((sinceAnswer s).any fun c => c.sha != h.sha && (verdictOf s c).any (!·.success))) ||
-    -- DD: "Since the PR's head was pushed, one of these was given: An answer recorded through oe, unless a
-    -- re-run request came after it"
-    ((answerAt s).any (· > h.pushedAt) && (cfg.sw.answerOutlivesRerun || !rerunSinceAnswer s))
+    -- DD: "Since the PR's head was pushed, one of these was given" and "An answer recorded through oe, unless
+    -- a re-run request came after it", where a request counts as an answer
+    ((countedAt s).any (· > h.pushedAt) && (cfg.sw.answerOutlivesRerun || !rerunSinceAnswer s))
 
 /-- DD: "For each Issue, oe ready reads this table from the top and outputs the action of the first row
 that matches." Rows 3, 4, and 5 are absent: the Issue has no dependency, and the person closes nothing,
@@ -326,13 +357,15 @@ inductive Event
   | expire
   | answer (k : Kind)
   | rerun
+  | request
   | merge
   | skewTo (k : Int)
   deriving Repr
 
-/-- The person's own inputs, which "Starts are bounded" counts between. -/
+/-- The person's own inputs, which "Starts are bounded" counts between. DD: "Engineer input is only ... an
+answer or a request the session records through oe" -/
 def Event.isInput : Event → Bool
-  | .answer _ | .rerun | .merge | .personDrafts => true
+  | .answer _ | .rerun | .request | .merge | .personDrafts => true
   | _ => false
 
 def Event.isStart : Event → Bool
@@ -354,7 +387,9 @@ def Event.label : Event → String
   | .answer k => match k with
     | .change => "the person answers that the code must change"
     | .noCode => "the person answers that no code changes"
+    | .request => "the person requests a change"
   | .rerun => "the person asks for a re-run"
+  | .request => "the person requests a change"
   | .merge => "the person merges"
   | .skewTo k => if k > 0 then "the host clock runs ahead of GitHub" else "the host clock runs behind GitHub"
 
@@ -381,9 +416,10 @@ marker" -/
 def start (cfg : Config) (s : St) (role : Role) : St :=
   let (s, t) := tick s
   let id := nextId s
-  let sha := if role == .verifier then (head? s).map (·.sha) else none
-  let a : Agent := { id, role, sha, answerAtStart := s.answer.map (·.2), decidedAtStart := s.decided,
-                     emitted := false, ended := false }
+  let head := if role == .verifier then head? s else none
+  let sha := head.map (·.sha)
+  let a : Agent := { id, role, sha, answerAtStart := countedKind s, decidedAtStart := s.decided,
+                     emitted := false, ended := false, meetsRequest := head.all (·.meetsRequest) }
   let kept := if s.agents.length ≥ cfg.maxAgents then s.agents.drop 1 else s.agents
   -- DD: "oe start converts a PR that is ready for review back to a draft when it starts an Owner, and
   -- writes the time of the conversion into the marker", so the latest conversion is oe's, not the person's.
@@ -402,7 +438,8 @@ def mayPush (cfg : Config) (a : Agent) : Bool :=
 
 /-- The verdict a Verifier reaches on the commit it judges. -/
 def passes (cfg : Config) (a : Agent) (c : Commit) : Bool :=
-  match cfg.view with
+  -- DD: "each request in it is judged as a criterion"
+  a.meetsRequest && match cfg.view with
   | .codeFault => c.fixed
   -- DD: "The Issue body's decisions section takes precedence over the criteria it contradicts"
   | .noFault => a.decidedAtStart
@@ -415,9 +452,10 @@ def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
       let push :=
         if mayPush cfg a then
           let (s', t) := tick s
+          -- A push from an Owner a request started is not `fixed`, a conservative reading for codeFault.
           let c : Commit := { sha := nextSha s', pushedAt := t, src := a.id, ci := .pending,
                               fixed := a.answerAtStart == some .change, mayFail := s'.repairOpen,
-                              verdict := none }
+                              verdict := none, meetsRequest := a.meetsRequest }
           [(.push a.id, setAgent { s' with commits := s'.commits ++ [c], repairOpen := false }
             { a with emitted := true })]
         else []
@@ -451,10 +489,11 @@ def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
   let ending : List (Event × St) :=
     if a.ended then [] else
     let (s', t) := tick s
-    -- DD: "when the Issue's marker has another start time, it writes nothing and removes nothing"
+    -- DD: "The end time is the GitHub timestamp of the first trusted end record for the current start ID",
+    -- and "If a successor starts during the write, the record still belongs to the earlier start ID"
     let marker := s'.marker.map fun m =>
       if (m.start == a.id || cfg.sw.endAnyMarker) && m.endAt.isNone then
-        { m with endAt := some (stamp s' t), endedBy := some a.id }
+        { m with endAt := some t, endedBy := some a.id }
       else m
     [(.agentEnd a.id, setAgent { s' with marker } { a with ended := true })]
   let dies : List (Event × St) :=
@@ -495,6 +534,14 @@ def clockEvents (cfg : Config) (s : St) : List (Event × St) :=
     else []
   marker ++ skew
 
+/-- DD: "A re-run request, or an answer that no code changes, newer than a request cancels that request".
+Every request is older than the input, so a push or a new Verifier has no request to meet. -/
+def cancelRequest (cfg : Config) (s : St) : St :=
+  if cfg.sw.requestOutlivesInput then s else
+  { s with request := none,
+           agents := s.agents.map fun a => if a.role == .owner then { a with meetsRequest := true } else a,
+           commits := s.commits.map ({ · with meetsRequest := true }) }
+
 /-- design-verification.md: "A person who sees a defect in the code answers that it must change. A person
 who sees none asks for a re-run where the Issue accepts one, and otherwise answers that no code changes" -/
 def personEvents (cfg : Config) (s : St) : List (Event × St) :=
@@ -502,6 +549,7 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
     -- DD: "The Issue waits on the person at row 2 until the session records an answer or a re-run request"
     if (decide cfg s).action != .waitPerson then [] else
     let answer (k : Kind) := let (s', t) := tick s
+      let s' := if k == .noCode then cancelRequest cfg s' else s'
       -- DD: "It may carry a decision, which goes into the decisions section as an answer's does"
       (Event.answer k, { s' with answer := some (t, k), decided := s'.decided || k == .noCode })
     -- With no PR there is no code to see a fault in, so either person asks for the code.
@@ -515,48 +563,61 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
             { s' with commits := s'.commits.map fun c =>
                 if some c.sha == (head? s').map (·.sha) && c.ci == .failure then { c with ci := .pending } else c }
           else s'
-        [(.rerun, { s' with rerunAt := some t, decided := true })]
+        [(.rerun, { cancelRequest cfg s' with rerunAt := some t, decided := true })]
       else [answer .noCode]
-  -- DD: "The person merges only a PR that oe marked ready"
+  -- DD: "Approves and merges a PR that oe marked ready for review"
   let merge := if !s.merged && s.ready then [(Event.merge, { s with merged := true })] else []
-  -- DD: "Converts a PR to a draft to hold it"
-  let hold := if (head? s).isSome && !s.personDraft then
+  -- DD: "Converts a PR to a draft to hold it". GitHub converts only a PR that is ready for review.
+  let hold := if (head? s).isSome && !s.personDraft && s.ready then
       [(Event.personDrafts, { s with ready := false, personDraft := true })]
     else []
-  replies ++ merge ++ hold
+  -- DD: "oe question accepts it only while the Issue does not wait on the person and its working marker is
+  -- not live". Earlier Owners and commits miss the request. A Verifier keeps the criteria it read.
+  let request :=
+    if (decide cfg s).action == .waitPerson || markerLive cfg s then [] else
+    let (s', t) := tick s
+    [(Event.request, { s' with request := some t,
+                               agents := s'.agents.map fun a =>
+                                 if a.role == .owner then { a with meetsRequest := false } else a,
+                               commits := s'.commits.map ({ · with meetsRequest := false }) })]
+  replies ++ merge ++ hold ++ request
 
 /-! ## Keeping the state space finite
 
-Records that no rule can read again are dropped, and identities and times are renumbered by their order,
-so two states that differ only in numbering are one state. -/
+Records that no rule can read again are dropped, what an agent can no longer read is forgotten,
+identities are renumbered by their order, and times keep only the order the rules read, so two states
+that differ only there are one state. -/
 
 def prune (s : St) : St :=
   let headSha := (head? s).map (·.sha)
   let markerSha := s.marker.bind (·.sha)
-  -- A superseded commit matters only for row 8's cap and the once rule, so one whose check is still
-  -- pending is dropped: the model gives CI results only to commits it keeps.
-  let keep (c : Commit) := some c.sha == headSha || some c.sha == markerSha ||
-    (newer c.pushedAt (answerAt s) && (c.ci == .failure || (verdictOf s c).any (!·.success)))
-  -- Row 8's cap reads at most 3 failed commits since the answer, so older ones are dropped.
-  let failed := ((s.commits.filter keep).filter fun c =>
-    some c.sha != headSha && some c.sha != markerSha && c.ci == .failure).map (·.sha)
-  let extra := failed.take (failed.length - 3)
-  let commits := (s.commits.filter keep).filter (!extra.contains ·.sha)
+  let current (c : Commit) := some c.sha == headSha || some c.sha == markerSha
+  -- Row 8 reads at most the three latest failed checks. Measure from the answer here because a re-run
+  -- can cancel a newer request and make earlier failed checks count again.
+  let failed := s.commits.filter fun c => !current c && failedCheck c && newer c.pushedAt (answerAt s)
+  let recentFailed := (failed.drop (failed.length - 3)).map (·.sha)
+  -- The once rule reads failure verdicts since the latest answer or request. A re-run also invalidates
+  -- earlier verdicts, so cancelling a request cannot bring those verdicts back.
+  let commits := s.commits.filter fun c => current c || recentFailed.contains c.sha ||
+    (newer c.pushedAt (countedAt s) && (verdictOf s c).any (!·.success))
   let shas := commits.map (·.sha)
   let agents := s.agents.map fun a => if a.sha.any (!shas.contains ·) then { a with sha := none } else a
   let questions := match s.marker with
     | some m => s.questions.filter (·.time > m.startAt)
     | none => []
-  { s with commits, agents, questions }
+  -- A request older than the latest answer is read by no rule: `countedAt` and `countedKind` take the
+  -- answer. Whether an agent read it and a commit met it stays in their own fields.
+  let request := s.request.filter fun r => !(answerAt s).any (· > r)
+  { s with commits, agents, questions, request }
 
 def rank (xs : List Nat) : Nat → Nat :=
   let sorted := (xs.eraseDups).mergeSort (· ≤ ·)
   fun x => (sorted.idxOf x) + 1
 
-def times (s : St) : List Nat :=
-  s.commits.flatMap (fun c => c.pushedAt :: (c.verdict.toList.map (·.time))) ++
-  s.marker.toList.flatMap (fun m => m.startAt :: m.endAt.toList) ++
-  s.questions.map (·.time) ++ s.waitAt.toList ++ (answerAt s).toList ++ s.rerunAt.toList
+/-- The times the rules compare with each other: the latest answer, the latest re-run request, the latest
+request, and the marker's start. Every other time is compared only with some of these. -/
+def pivots (s : St) : List Nat :=
+  (answerAt s).toList ++ s.rerunAt.toList ++ s.request.toList ++ s.marker.toList.map (·.startAt)
 
 /-- The number `normalize` gives each start identity of a pruned state. -/
 def idRank (s : St) : Nat → Nat :=
@@ -565,27 +626,60 @@ def idRank (s : St) : Nat → Nat :=
 
 def shaRank (s : St) : Nat → Nat := rank (s.commits.map (·.sha))
 
+/-- What an agent can still read. An Owner reads the answer and the requests, and a Verifier the decisions
+and the head it judges, and only before it writes; after that only its identity counts, for its end. -/
+def forget (headSha : Option Nat) (a : Agent) : Agent :=
+  if a.emitted then
+    { a with role := .owner, sha := none, answerAtStart := none, decidedAtStart := false, meetsRequest := true }
+  else match a.role with
+    | .owner => { a with decidedAtStart := false }
+    -- A Verifier whose SHA is no longer the head never writes its verdict.
+    | .verifier => if a.sha == headSha then { a with answerAtStart := none }
+      else { a with sha := none, answerAtStart := none, decidedAtStart := false, meetsRequest := true }
+
 def normalize (s : St) : St :=
   let s := prune s
   let id := idRank s
   let sha := shaRank s
-  let ts := times s
-  let lows := ((ts.filter (· + 1 < s.now)).eraseDups).mergeSort (· ≤ ·)
-  let now := lows.length + 10
-  let t (x : Nat) : Nat := if x + 1 < s.now then lows.idxOf x else x + now - s.now
+  let answer := answerAt s
+  let request := s.request
+  let start := s.marker.map (·.startAt)
+  -- A new time is newer than every time of the state, or, written by a host behind GitHub, older only
+  -- than the latest event's. So the latest event's time and a start time ahead of it keep their distance
+  -- from `now`, and an older time keeps only the order the rules read: a pivot its place among the
+  -- pivots, and any other time its place among the pivots it is compared with.
+  let lows := ((pivots s).filter (· < s.now)).mergeSort (· ≤ ·)
+  let now := 3 * lows.length + 3
+  let pivot (x : Nat) : Nat := if x < s.now then 3 * (lows.idxOf x + 1) else x + now - s.now
+  let time (ps : List (Option Nat)) (x : Nat) : Nat :=
+    if x < s.now then
+      match (ps.reduceOption.filter (· < x)).max? with
+      | some p => pivot p + 1
+      | none => 0
+    else x + now - s.now
+  let headSha := (head? s).map (·.sha)
   { s with
     now
     commits := s.commits.map fun c =>
-      { c with sha := sha c.sha, pushedAt := t c.pushedAt, src := id c.src,
-               verdict := c.verdict.map fun v => { v with time := t v.time, src := id v.src } }
+      -- A push is compared with the latest answer or request, and the head's also with the marker's start.
+      -- Only a new Verifier of the head reads whether it meets the requests.
+      let isHead := some c.sha == headSha
+      let compared := if isHead then [answer, request, start] else [answer, request]
+      { c with sha := sha c.sha, pushedAt := time compared c.pushedAt, src := id c.src,
+               verdict := c.verdict.map fun v => { v with time := time [s.rerunAt] v.time, src := id v.src },
+               meetsRequest := c.meetsRequest || !isHead }
+    -- No rule reads the end time, only whether there is one.
     marker := s.marker.map fun m =>
-      { m with start := id m.start, startAt := t m.startAt, sha := m.sha.map sha,
-               endAt := m.endAt.map t, endedBy := m.endedBy.map id }
-    agents := s.agents.map fun a => { a with id := id a.id, sha := a.sha.map sha }
-    questions := s.questions.map fun q => { time := t q.time, src := id q.src }
-    waitAt := s.waitAt.map t
-    answer := s.answer.map fun (x, k) => (t x, k)
-    rerunAt := s.rerunAt.map t }
+      { m with start := id m.start, startAt := pivot m.startAt, sha := m.sha.map sha,
+               endAt := m.endAt.map fun _ => 0, endedBy := m.endedBy.map id }
+    agents := s.agents.map fun a =>
+      let a := forget headSha a
+      { a with id := id a.id, sha := a.sha.map sha }
+    questions := s.questions.map fun q => { time := time [start] q.time, src := id q.src }
+    waitAt := s.waitAt.map (time [answer, s.rerunAt])
+    answer := s.answer.map fun (x, k) => (pivot x, k)
+    rerunAt := s.rerunAt.map pivot
+    request := request.map pivot }
 
 /-- Every event that can happen next, before renumbering. -/
 def rawStep (cfg : Config) (s : St) : List (Event × St) :=
