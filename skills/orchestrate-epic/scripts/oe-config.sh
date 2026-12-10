@@ -92,7 +92,7 @@ session_harness() {
 agent_command() {
   case "$1" in
   claude) agent_argv=(claude -p) ;;
-  opencode) agent_argv=(opencode run) ;;
+  opencode) agent_argv=(opencode run --standalone) ;;
   dsh) agent_argv=(dsh --profile headless) ;;
   *) return 1 ;;
   esac

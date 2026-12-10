@@ -11,16 +11,19 @@
 # - oe start runs it in a process session of its own, from the shared checkout, with stdout and stderr appended to the run log.
 # - The prompt is the file prompt in the run record. The agent runs in the worktree, in a process group of its own,
 #   with the harness's non-interactive command from agent_command in oe-config.sh and the prompt as its last argument.
-# - The agent gets none of the session's harness variables, because it is a harness session of its own and must not
-#   pass for the session that started it.
+# - The agent gets none of the variables a harness sets for the sessions and tools it runs, because it is a harness
+#   session of its own and must not pass for the session that started it.
 # - The run record names the watcher in watcher and the agent's process group in agent while they run. The watcher
 #   removes the record once it is done, so oe start can start the Issue again.
 # - The wall clock is read every watch_interval seconds, and the agent is stopped once agent_limit seconds passed
-#   since the watcher started, so a host that slept stops it on waking. A termination, interrupt, or hangup signal
-#   to the watcher stops the agent at once.
-# - Stopping signals the agent's process group to terminate, and kills the group kill_grace seconds later if it still runs.
-#   Once the agent itself exits, any process left in its group is stopped the same way, so oe end never removes a
-#   worktree a process still uses.
+#   since the watcher started, so a host that slept stops it on waking. A termination or hangup signal to the watcher
+#   stops the agent at once.
+# - Stopping signals the agent's process group, and every process whose working directory is in the worktree, to
+#   terminate, and kills those still running kill_grace seconds later. A harness may run a tool command in a process
+#   session of its own, out of the agent's group, so the working directory is what finds it. Once the agent itself
+#   exits, whatever is left is stopped the same way, so oe end never removes a worktree a process still uses.
+#   A process with a terminal, such as a shell a person opened there, is left alone. Finding processes by working
+#   directory needs lsof; without it only the group is stopped.
 # - oe end runs again every end_retry_interval seconds while it fails, for end_retry_window seconds. Exit 4, a marker
 #   that belongs to another start, is final.
 # - OE_AGENT_LIMIT, OE_WATCH_INTERVAL, OE_KILL_GRACE, OE_END_RETRY_WINDOW, and OE_END_RETRY_INTERVAL replace those
@@ -60,6 +63,8 @@ agent_command "${harness}" || {
   agent_argv=()
 }
 prompt="$(<"${record}/prompt")"
+# lsof names the directory a process works in by its real path, so the worktree is compared by its real path too.
+real_worktree="$(cd "${worktree}" 2>/dev/null && pwd -P)" || real_worktree="${worktree}"
 
 apid=""
 if ((${#agent_argv[@]} > 0)); then
@@ -68,7 +73,8 @@ if ((${#agent_argv[@]} > 0)); then
   (
     cd "${worktree}" || exit 1
     for entry in "${harness_variables[@]}"; do unset "${entry%%:*}"; done
-    unset CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT OPENCODE
+    unset CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED CLAUDE_PID
+    unset OPENCODE AGENT AI_AGENT
     exec perl -e 'setpgrp(0, 0) or die "setpgrp: $!\n"; exec @ARGV or die "exec: $!\n"' "${agent_argv[@]}" "${prompt}"
   ) </dev/null &
   apid=$!
@@ -76,16 +82,43 @@ if ((${#agent_argv[@]} > 0)); then
   say "started the agent with ${agent_argv[*]} in ${worktree} as process ${apid}, start ${start_id}"
 fi
 
-# Stops the agent's process group: a termination signal first, then a kill after the grace if any process remains.
+# Prints the process IDs whose working directory is the worktree or a directory in it, and that have no terminal.
+# A process with a terminal is a person's, such as a shell they opened in the worktree, and is never stopped.
+worktree_users() {
+  local pid tty
+  command -v lsof >/dev/null || return 0
+  lsof -a -d cwd -Fpn 2>/dev/null | awk -v wt="${real_worktree}" \
+    '/^p/ { pid = substr($0, 2) } /^n/ { n = substr($0, 2); if (n == wt || index(n, wt "/") == 1) print pid }' |
+    while read -r pid; do
+      tty="$(ps -o tty= -p "${pid}" 2>/dev/null | tr -d ' ')"
+      [[ -z "${tty}" || "${tty}" == "?" || "${tty}" == "??" ]] && printf '%s\n' "${pid}"
+    done
+}
+
+# Succeeds while the agent's process group or any process named in $@ still runs.
+anything_left() {
+  local pid
+  [[ -n "${apid}" ]] && kill -0 -- "-${apid}" 2>/dev/null && return 0
+  for pid in "$@"; do kill -0 "${pid}" 2>/dev/null && return 0; done
+  return 1
+}
+
+# Stops the agent's process group and every process working in the worktree: a termination signal first, then a
+# kill after the grace for whatever still runs.
 stop_agent() {
-  local waited=0
-  [[ -n "${apid}" ]] || return 0
-  kill -TERM -- "-${apid}" 2>/dev/null || return 0
-  while kill -0 -- "-${apid}" 2>/dev/null && ((waited < grace * 10)); do
+  local waited=0 users=()
+  read -r -d '' -a users < <(worktree_users) || true
+  anything_left ${users[@]+"${users[@]}"} || return 0
+  ((${#users[@]} == 0)) || say "stopping ${#users[@]} process(es) still working in ${worktree}: ${users[*]}"
+  [[ -z "${apid}" ]] || kill -TERM -- "-${apid}" 2>/dev/null
+  ((${#users[@]} == 0)) || kill -TERM "${users[@]}" 2>/dev/null
+  while anything_left ${users[@]+"${users[@]}"} && ((waited < grace * 10)); do
     sleep 0.1
     waited=$((waited + 1))
   done
-  kill -KILL -- "-${apid}" 2>/dev/null || true
+  [[ -z "${apid}" ]] || kill -KILL -- "-${apid}" 2>/dev/null
+  ((${#users[@]} == 0)) || kill -KILL "${users[@]}" 2>/dev/null
+  return 0
 }
 
 on_signal() {

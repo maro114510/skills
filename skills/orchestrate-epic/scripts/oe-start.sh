@@ -93,6 +93,10 @@ start_id="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || fail "cannot genera
 harness="$(session_harness)" || exit 1
 agent_command "${harness}"
 command -v "${agent_argv[0]}" >/dev/null || fail "${agent_argv[0]} is not on PATH, so there is no harness to run the agent in"
+command -v perl >/dev/null || fail "perl is not on PATH, so no watcher can run the agent"
+# The agent keeps the session's own GitHub token, never the one the steps below mint, which expires within the hour.
+session_token_set="${GH_TOKEN+set}"
+session_token="${GH_TOKEN-}"
 
 # A clone that opts in starts no agent when its Bot helper cannot mint a token: acting as the
 # person instead would make the agent's work look like the person's.
@@ -192,6 +196,7 @@ prepare_run() {
   logs="$(log_root)" || fail "cannot find the main checkout"
   mkdir -p "${logs}" || fail "cannot create ${logs}"
   log="${logs}/issue-${n}-${start_id}.log"
+  echo "${start_id}" >"${record}/start" || fail "cannot write the run record ${record}"
 }
 
 if [[ "${role}" == owner ]]; then
@@ -209,9 +214,18 @@ fi
 # setsid puts the watcher in a process session of its own, so a harness that stops the session's process group
 # stops neither the watcher nor its agent. Every descriptor past stderr is closed, so a caller that reads oe start's
 # output until it ends never waits on the watcher.
+unset OE_BOT_ID
+if [[ -n "${session_token_set}" ]]; then
+  export GH_TOKEN="${session_token}"
+else
+  unset GH_TOKEN
+fi
 perl -MPOSIX -e 'POSIX::setsid() >= 0 or die "setsid: $!\n"; exec @ARGV or die "exec: $!\n"' \
   bash "${dir}/oe-watch.sh" "${repo}" "${n}" "${at}" "${start_id}" "${worktree}" "${harness}" "${record}" \
   </dev/null >>"${log}" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
+# The watcher's process ID goes into the run record before oe start exits, because perl and bash keep it, so a
+# second start never finds the record naming only an oe start that has already exited.
+echo $! >"${record}/watcher"
 label="an Owner"
 [[ "${role}" == owner ]] || label="a Verifier"
 printf 'Started %s on Issue #%s with start %s; its run log is %s\n' "${label}" "${n}" "${start_id}" "${log}"
