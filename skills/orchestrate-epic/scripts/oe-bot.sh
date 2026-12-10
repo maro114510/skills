@@ -11,7 +11,7 @@
 # | bot_export_token <owner/repo> | Requires a fresh Bot token and puts it in GH_TOKEN |
 # | bot_env <owner/repo> | Puts a fresh Bot token in GH_TOKEN when this worktree carries the identity |
 # | bot_env_start <owner/repo> | Puts a fresh Bot token in GH_TOKEN for the steps a start runs, in an opted-in clone |
-# | bot_require_ready <owner/repo> | Refuses with a reason when the clone opts in but a start could not act as the Bot |
+# | bot_require_ready <owner/repo> | Refuses with a reason when the clone opts in but a start could not act as the Bot, returning 3 when only a person can fix it |
 #
 # The helper command is read from the global git config skills.bot.helper only, never from a
 # clone's own config, so a repository cannot name the command that mints its credentials.
@@ -206,12 +206,13 @@ bot_user_id() {
 # ready, the helper can mint a token, and GitHub gives the Bot an id. The id is passed to the
 # worktree step, which runs in a child process.
 # It runs before any step, so a refused start spends no attempt and creates no branch.
+# It returns 3 when the settings or the helper refuse, which only a person fixes, and 1 when the id read fails.
 bot_require_ready() {
   local id login
-  bot_config_ready || return 1
-  login="$(bot_login)" || return 1
+  bot_config_ready || return 3
+  login="$(bot_login)" || return 3
   [[ -n "${login}" ]] || return 0
-  bot_token "$1" >/dev/null || return 1
+  bot_token "$1" >/dev/null || return 3
   id="$(bot_user_id "${login}")" || return 1
   export OE_BOT_ID="${id}"
 }

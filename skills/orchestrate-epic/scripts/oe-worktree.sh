@@ -29,8 +29,9 @@
 # | Code | Meaning |
 # |---|---|
 # | 0 | Done |
-# | 1 | Git failed, the branch is not on origin for add --detach, or the path holds something oe did not create |
+# | 1 | Git failed, or the branch is not on origin for add --detach |
 # | 2 | The arguments are invalid, or this is not a Git repository |
+# | 3 | The path holds something oe did not create, which stays until a person moves it |
 # | 4 | The worktree or pending branch cleanup no longer belongs to the requested start |
 set -uo pipefail
 
@@ -107,7 +108,10 @@ is_our_worktree() {
 remove_worktree() {
   git worktree prune || fail "cannot prune deleted worktrees"
   [[ -e "${wt}" ]] || return 0
-  is_our_worktree || fail "${wt} is not a worktree of this clone, so it stays"
+  is_our_worktree || {
+    echo "oe worktree: ${wt} is not a worktree of this clone, so it stays" >&2
+    exit 3
+  }
   git worktree remove --force "${wt}" || fail "cannot remove ${wt}"
 }
 

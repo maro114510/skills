@@ -9,6 +9,7 @@
 #   oe hold <owner/repo> <issue-number> <reason>
 #
 # - oe ready prints this command, filled in, as the fourth field of each hold line.
+#   The session also runs it with the error of an oe start that exited 3, which every retry would meet.
 # - Only the orchestrate-epic session runs it. The session also shows the reason in its conversation, because the comment is the record of the wait, never its only notice.
 # - The comment is written in the language create-pr's lang.sh resolves:
 #

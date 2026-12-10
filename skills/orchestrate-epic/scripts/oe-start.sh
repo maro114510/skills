@@ -41,6 +41,7 @@
 # | 0 | The prompt was printed; start the agent with it |
 # | 1 | A GitHub read or write, or Git, failed |
 # | 2 | The arguments are invalid |
+# | 3 | A cause every retry meets until a person fixes it: the Bot settings or helper refuse, the agent's SKILL.md is missing, or the worktree path holds something oe did not create |
 # | 4 | A state change: the Verifier's head moved |
 set -uo pipefail
 
@@ -88,8 +89,9 @@ start_id="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || fail "cannot genera
 # A clone that opts in starts no agent when its Bot helper cannot mint a token: acting as the
 # person instead would make the agent's work look like the person's.
 bot_require_ready "${repo}" || {
+  rc=$?
   echo "oe start: not starting an agent because the Bot identity is not ready" >&2
-  exit 1
+  exit "${rc}"
 }
 
 # The steps below write the branch, the assignee, and the Verifier's pending status, so they take a
@@ -105,7 +107,7 @@ agent=pr-owner
 skill="$(cd "${dir}/../../${agent}" 2>/dev/null && pwd -P)/SKILL.md"
 [[ -f "${skill}" ]] || {
   echo "Cannot find ${agent}/SKILL.md next to orchestrate-epic" >&2
-  exit 1
+  exit 3
 }
 worktree=""
 err="$(mktemp)" || fail "mktemp failed"
