@@ -9,6 +9,7 @@
 # On a non-default base, Closes stays but nothing is linked, because GitHub honors the keyword only once the PR targets the default branch.
 # A PR the agents' bot, git config skills.bot, opens requests a review from each issue it closes: the assignees other than the bot and the PR's author, else the issue's author unless it is one of them.
 # That request prints REVIEW_REQUESTED <login>, a NOTICE when nobody is left, and a WARN when it fails; neither changes the exit.
+# A PR it creates has a body ending with the line <!-- created-by: create-pr -->, added once; --link adds none.
 # Everything but linking goes through REST, because another job can drain the GraphQL limit while REST still has room; with GraphQL exhausted, linking is skipped with a NOTICE and the body keyword remains.
 set -uo pipefail
 
@@ -255,6 +256,12 @@ if [[ "${head_ref}" != *:* ]]; then
   if [[ -n "${origin_owner}" && "$(tr '[:upper:]' '[:lower:]' <<<"${origin_owner}")" != "$(tr '[:upper:]' '[:lower:]' <<<"${owner}")" ]]; then
     head_ref="${origin_owner}:${head_ref}"
   fi
+fi
+# Marks the body as create-pr's, so a measurement can tell it from one written by hand; --link never adds it.
+marker="<!-- created-by: create-pr -->"
+if [[ "$(tail -n 1 "${tmp}")" != "${marker}" ]]; then
+  [[ -s "${tmp}" && -n "$(tail -c 1 "${tmp}")" ]] && echo >>"${tmp}"
+  printf '\n%s\n' "${marker}" >>"${tmp}"
 fi
 create_args=(-f title="${title}" -F body=@"${tmp}" -f head="${head_ref}" -f base="${base}")
 [[ "${draft}" == 1 ]] && create_args+=(-F draft=true)
