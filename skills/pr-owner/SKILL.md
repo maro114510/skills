@@ -42,7 +42,13 @@ If any of the first four is missing, end without changing anything and say which
    Ignore a PR whose `isCrossRepository` is true. No PR means the task is new; one PR means it is a repair of that PR.
 3. Collect the context from GitHub only. On a failed read, end without pushing.
    Engineer input is a comment or review by a trusted author, never the agents' own bot, whose body does not start with `<!-- oe:`.
-   - Answers: in `gh api repos/<repo>/issues/<issue>/comments --paginate`, take the questions, comments starting with `<!-- oe:question -->`, and after the first of them the engineer input and the answers, comments starting with `<!-- oe:answer -->` from a trusted author or the agents' own bot. An answer holds an option's letter and label, or the person's own words.
+   Each read of comments or reviews below keeps only trusted authors and the agents' own bot inside its own `--jq`, so no other author's text reaches you. `<trusted>` in a read stands for this condition, pasted verbatim:
+
+   ```text
+   ((.author_association // .authorAssociation // "") | IN("OWNER", "MEMBER", "COLLABORATOR")) or ((env.OE_BOT // "" | sub("\\[bot\\]$"; "") | ascii_downcase) as $b | (.user // .author // {}) as $u | $b != "" and ($u.type // $u.__typename) == "Bot" and (($u.login // "") | sub("\\[bot\\]$"; "") | ascii_downcase) == $b)
+   ```
+
+   - Answers: in `OE_BOT="$(git -C <worktree> config --get skills.bot)" gh api repos/<repo>/issues/<issue>/comments --paginate --jq 'map(select(<trusted>))[]'`, take the questions, comments starting with `<!-- oe:question -->`, and after the first of them the engineer input and the answers, comments starting with `<!-- oe:answer -->` from a trusted author or the agents' own bot. An answer holds an option's letter and label, or the person's own words.
    - Requests: in the same comments, take each comment starting with `<!-- oe:request -->` from a trusted author or the agents' own bot, as an answer is read. A request holds a change the person asked for in the session's conversation, as they gave it. Read it as an answer, and treat it as a requirement of this Issue.
    - For a repair, also collect each item below, then keep only the items present:
 
@@ -51,20 +57,20 @@ If any of the first four is missing, end without changing anything and say which
      | Failed checks | `gh pr checks <pr> --repo <repo>`, leaving out the `oe/verify` status, which holds a verdict and is no check, and `gh run view --job <job-id> --repo <repo> --log-failed` for each failed GitHub Actions job |
      | Failure verdict | The first `oe/verify` status other than `pending` whose `created_at` is newer than the latest re-run request in `gh api 'repos/<repo>/commits/<headRefOid>/statuses?per_page=100' --paginate` is `failure` or `error`, and its findings are every `-> failed:` line of the findings block, read as below. The latest re-run request is the `createdAt` of the last Issue comment starting with `<!-- oe:rerun -->` from a trusted author or the agents' own bot; with none, every status counts. Compare the two as times, never as strings, so a re-run request makes an older failure count as none |
      | Conflict | `mergeable` is `CONFLICTING` in step 2 |
-     | Changes requested reviews | Engineer input in `CHANGES_REQUESTED` reviews from `gh api repos/<repo>/pulls/<pr>/reviews --paginate` whose `commit_id` is the PR's `headRefOid` from step 2 |
+     | Changes requested reviews | Engineer input in `CHANGES_REQUESTED` reviews from `OE_BOT="$(git -C <worktree> config --get skills.bot)" gh api repos/<repo>/pulls/<pr>/reviews --paginate --jq 'map(select(<trusted>))[]'` whose `commit_id` is the PR's `headRefOid` from step 2 |
      | Review-thread comments | Every comment of each thread the query below prints that is not resolved, not outdated, and whose last comment is engineer input posted after the PR's head was pushed |
 
      ```bash
-     gh api graphql -F owner=<owner> -F name=<name> -F pr=<pr> -f query='
+     OE_BOT="$(git -C <worktree> config --get skills.bot)" gh api graphql -F owner=<owner> -F name=<name> -F pr=<pr> -f query='
        query($owner: String!, $name: String!, $pr: Int!) {
          repository(owner: $owner, name: $name) { pullRequest(number: $pr) { reviewThreads(last: 100) { totalCount nodes {
            isResolved isOutdated path line
            comments(last: 20) { nodes { authorAssociation author { login __typename } body createdAt } }
          } } } }
-       }'
+       }' --jq '.data.repository.pullRequest.reviewThreads | .nodes[].comments.nodes |= map(select(<trusted>))'
      ```
 
-     A `reviewThreads.totalCount` above the threads read is a read cut short, so end without pushing. A thread's last 20 comments always hold its last one, so older comments left out cut nothing short.
+     A `reviewThreads.totalCount` above the threads read is a read cut short, so end without pushing. A thread's last 20 comments always hold its last one, so older comments left out cut nothing short. A thread's last comment is the last one the read kept.
      The head was pushed at the `timestamp` of the first entry whose `after` is `headRefOid` in `gh api 'repos/<repo>/activity?ref=refs/heads/<branch>&per_page=100'`. When no entry has it, take `gh api repos/<repo>/commits/<headRefOid> --jq .commit.committer.date`. Compare it with a comment's `createdAt` as times, never as strings.
 
      The findings block is the lines between a line `<!-- oe:findings -->` and a line `<!-- oe:findings-end -->` in `gh api repos/<repo>/pulls/<pr> --jq '.body // ""'`. Its `<summary>` line reads `Verifier failure on <sha>`.
