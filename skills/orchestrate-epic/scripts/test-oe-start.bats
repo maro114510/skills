@@ -34,6 +34,9 @@ setup() {
   agent="${FAKE_AGENT_DIR}"
   # Agents run under Claude Code unless a test names another harness, and each waits for its release.
   export CLAUDECODE=1 FAKE_AGENT_MODE=release
+  # The watcher reads the real clock and counts its limit from OE_NOW, the marker's start, so the limit ends 2 hours
+  # from now whatever OE_NOW says, and no agent is stopped while a test still checks it.
+  export OE_AGENT_LIMIT=$(($(date -u +%s) - OE_NOW + 7200))
 
   git init -q --bare "${tmp}/origin.git"
   git clone -q "${tmp}/origin.git" "${tmp}/seed" 2>/dev/null
