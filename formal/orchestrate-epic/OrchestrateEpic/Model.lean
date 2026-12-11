@@ -505,7 +505,8 @@ def sessionEvents (cfg : Config) (s : St) : List (Event × St) :=
   match d.action with
   | .startOwner => [(.read d, start cfg s .owner)]
   | .startVerifier => [(.read d, start cfg s .verifier)]
-  -- DD: "oe hold writes the reason on the Issue"
+  -- DD: "oe hold writes that question on the Issue as a hold record".
+  -- The question's wording and lettered options use the same answer and re-run events.
   | .hold => let (s', t) := tick s; [(.read d, { s' with waitAt := some t })]
   | _ => []
 
@@ -546,7 +547,7 @@ def cancelRequest (cfg : Config) (s : St) : St :=
 who sees none asks for a re-run where the Issue accepts one, and otherwise answers that no code changes" -/
 def personEvents (cfg : Config) (s : St) : List (Event × St) :=
   let replies :=
-    -- DD: "The Issue waits on the person at row 2 until the session records an answer or a re-run request"
+    -- DD: "The Issue waits on the person at row 2 until a newer answer or re-run request counts."
     if (decide cfg s).action != .waitPerson then [] else
     let answer (k : Kind) := let (s', t) := tick s
       let s' := if k == .noCode then cancelRequest cfg s' else s'
