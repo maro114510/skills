@@ -155,7 +155,7 @@ specialist 返却を 1 件ずつ surface / mid / deep に分類する。
 Filter の前に、以下 4 Pillar を specialist 候補から確認する。
 各 Pillar について候補がゼロの場合は、担当 specialist を「force-investigate this pillar: <pillar name>」プロンプトで再起動する。
 再起動は `references/specialist-restart.md` に従う。
-再起動後も発見なければ `N/A: scope confirmed — <確認した具体的根拠 (ファイルパス・ADR ID・メトリクス名) を 20 語以上で記録>` とする。
+再起動後も発見なければ、確認した具体的根拠 (ファイルパス・ADR ID・メトリクス名) を 20 語以上で内部に記録してから、その Pillar を該当なしとする。この根拠は出力しない。
 
 1. **Existing-code alignment**: ADR・CLAUDE.md・AGENTS.md・既存実装パターン・ユビキタス言語との整合。担当: architecture-reviewer。
 2. **Release / Rollback / Compat.**: マルチ PR 順序・フィーチャーフラグ・ロールバック経路・データ移行順。担当: operational-reviewer。
@@ -163,7 +163,7 @@ Filter の前に、以下 4 Pillar を specialist 候補から確認する。
 4. **Scalability**: N+1・上限なしバルク処理・OOM・タイムアウトを引き起こすパスの充足確認。担当: scalability-reviewer。
 
 Pillar 候補にも他の候補と同じ Filter と Quality Gates を適用する。通過した発見には `[pillar]` マーカーを指摘事項の severity に並記し (`**[must][pillar]**` 形式)、同一 Pillar の同一修正アクションは 1 件にまとめる。
-通過した発見を Mandatory Pillars テーブルと指摘事項の双方に記録し、通過した発見のない Pillar は確認した根拠を添えて N/A とする。
+通過した発見を Mandatory Pillars テーブルと指摘事項の双方に記録する。通過した発見のない Pillar は確認した根拠を内部で確かめてから該当なしとし、テーブルに行を作らず `該当なし:` 行に名前だけを書く。
 
 ## Step 6: Filter
 
@@ -179,15 +179,14 @@ Pillar 候補にも他の候補と同じ Filter と Quality Gates を適用す�
 2. PR description の設計意図と矛盾する指摘も廃棄しない: 3 つの reverse-generated alternative intents (各 1 文) を内部生成し、PR description が選択意図をいずれの代替に対しても正当化できていない場合は `[ask]` でその正当化を求める (出力に代替は列挙しない)。
 3. 引用は diff hunk に限らない: { diff hunk / 関連既存コード / 関連 ADR・RFC / CLAUDE.md・AGENTS.md・プロジェクト規約 / 関連過去 PR } のうち少なくとも 1 件を引用元として持てば候補に残す。
 
-Confidence-Low かつ risk-exception に該当しない候補は除外し、除外件数と理由を False-Negative log として記録する。
-**deep** に分類された候補が除外される場合は、specialist 名・指摘概要（10 語以内）・除外理由を個別に記録し、最終出力の FN log に含める。
+Confidence-Low かつ risk-exception に該当しない候補は除外する。
 
 ### Quality Gates (R-1〜R-2)
 
 上記 Filter の通過候補に対して、さらに以下の 2 gate を順に適用する。
 
 **R-1: Typo Quota** — surface 候補（typo・命名スタイル・段落体裁）は最大 3 件に制限する。
-4 件目以降の surface 候補は出力に含めず FN log に記録する（除外理由: `surface quota 超過`）。
+4 件目以降の surface 候補は出力に含めない。
 制限で空いた枠は mid/deep 指摘で埋めることを優先する。
 
 **R-2: Why-Chain-3** — mid/deep 候補ごとに次の 3 ステップ推論チェーンを内部で構築する。
@@ -197,7 +196,7 @@ Confidence-Low かつ risk-exception に該当しない候補は除外し、除�
 
 **チェーンの完成基準**: 各ステップは当該指摘に固有の tool 呼び出し結果（Read・Grep・Bash 出力）・diff hunk・またはコードベース引用に紐付けられていなければならない。一般的知識のみで補完されたステップは「根拠なし（evidence-free）」とみなし、そのステップを「不完全」として扱う。
 
-チェーンを 3 ステップ完成させられない候補は FN log に除外する（除外理由: `Why-Chain-3 failure: <不足または evidence-free のステップ名>`）。
+チェーンを 3 ステップ完成させられない候補は除外する。
 ただし risk-exception（セキュリティ・データ整合性・API 契約・runtime crash・計算可能なスケーラビリティ後退）に該当する候補はチェーン不完全でも通過させる。
 チェーンの内容は内部処理として保持し、最終出力には露出しない。
 
@@ -207,13 +206,6 @@ Confidence-Low かつ risk-exception に該当しない候補は除外し、除�
 
 ## Step 8: 出力フォーマット
 
-**メトリクス計算ルール（R-4）**:
-- `T` = 全出力指摘件数（surface + mid/deep 合計）
-- `D` = 出力に含まれる mid/deep 指摘件数（surface を除く）
-- `B` = D のうち evidence 引用付きの complete chain（全 3 ステップが evidence-grounded）を持つ件数
-- `C` = 出力に含まれる surface 指摘件数
-- `D=0` の場合（surface のみ）、`why-chain-3` は `N/A` と表示する（0 除算を行わない）
-
 ```markdown
 ## PR #NNN レビュー: <タイトル>
 
@@ -222,12 +214,11 @@ Confidence-Low かつ risk-exception に該当しない候補は除外し、除�
 
 ### Mandatory Pillars
 
-| Pillar | 発見 / N/A |
-|--------|-----------|
-| [pillar] Existing-code alignment | <発見または N/A: scope confirmed — ファイルパス・ADR ID・確認した根拠を 20 語以上> |
-| [pillar] Release / Rollback / Compat. | <発見または N/A: scope confirmed — デプロイ手順・ロールバックパス・確認した根拠を 20 語以上> |
-| [pillar] Observability | <発見または N/A: scope confirmed — logs / metrics / traces の確認根拠を 20 語以上> |
-| [pillar] Scalability | <発見または N/A: scope confirmed — N+1・OOM・タイムアウトパスの確認根拠を 20 語以上> |
+| Pillar | 発見 |
+|--------|------|
+| [pillar] <発見のある Pillar 名> | <発見の要約> |
+
+該当なし: <発見のない Pillar 名をカンマ区切りで列挙>
 
 ### 指摘事項
 
@@ -239,14 +230,9 @@ Confidence-Low かつ risk-exception に該当しない候補は除外し、除�
 
 ### 良い点
 - [good] `path/to/file:15`: 評価できる設計判断 (引用不要)
-
-### 自己検証結果
-起動 specialists: <起動した specialist 名をカンマ区切りで列挙>
-Brainstorm N → Self-Refine M → Filter K → Quality Gates → Meta-Review L 件
-除外: X 件 (うち Confidence-Low 廃棄: Y、risk-exception 経由復活: Z、Why-Chain-3 失敗: W、surface quota 超過: U)
-Findings: T (why-chain-3: B/D or N/A, surface: C/3 quota)
-FN log — deep 除外: <specialist 名 / 指摘概要（10 語以内）/ 除外理由 を改行区切りで列挙。除外なしの場合は「なし」>
 ```
+
+Mandatory Pillars のテーブルは発見のある Pillar だけを 1 Pillar 1 行で書く。発見のある Pillar がなければテーブルを省いて `該当なし:` 行だけを書き、全 Pillar に発見があれば `該当なし:` 行を省く。
 
 指摘事項がない場合は `### 指摘事項` 内に「指摘事項なし。Approve 推奨。」と書く (見出しは省略しない)。
 `[good]` は `### 良い点` セクション専用。`### 良い点` は指摘事項なしでも出力してよい。
