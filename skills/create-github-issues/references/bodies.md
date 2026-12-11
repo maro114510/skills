@@ -27,15 +27,20 @@ Every `Pn`, as `references/structure.md` § Person Issues defines it:
 Only when Step 2 promoted it:
 
 - No Requirements, Specs, or Acceptance Criteria section — those live only on its `Tn.m` leaves.
-- Background and Scope sections, same shape as the Epic's but scoped to this one theme: what the grouped `Tn.m` children cover.
+- Background section: why this theme is its own grouping. No Scope section, because the dependency section already names every `Tn.m`.
 - The template's dependency section: a small Mermaid `flowchart` grouping its own `Tn.m` children by wave, using `{{Tn.m}}` tokens. Past 12 grandchildren, use the wave table instead — same threshold as the Epic, rarely reached in practice. Scoped to this container only: never another `Tn`'s children, and the Epic's own diagram still shows this `Tn` as a single node, exactly like a leaf.
 
 ## Epic
 
+- Scope section: only the excluded items the conversation named, and no list of the included Issues, because the dependency section names every `Tn`. Omit the section when no exclusion was named.
 - Verification may hold checks of the whole Epic that a person runs, besides checks built from the children's Verification.
 - Dependencies & Parallel Execution Plan section: a Mermaid `flowchart` grouping child Issues into `subgraph` blocks per wave, using `{{Tn}}` tokens (double curly braces) everywhere a real Issue number will later be substituted — both in node labels and in any prose. **If there are more than 12 child Issues, replace the flowchart with the compact wave table** in `references/templates.<LANG>.md` instead — a graph that large stops being readable.
   - **Escaping in node labels:** if a title contains a double quote, write it as the entity code `#quot;` inside the `["..."]` label — never a raw `"` (it terminates the label) and never a backslash-escaped `\"` (Mermaid does not support backslash escaping and the diagram fails to render). Same rule applies to the Step 3 dependency preview.
 - This diagram is a rendering of the same `depends_on`/wave data that Step 5 also uses to set native GitHub blocked-by/blocking relations on each child Issue. Both are generated once, from the same approved data, in the same run — the diagram is a human-readable view, not a hand-maintained duplicate that can drift from the real relations after creation.
+
+## Marker
+
+Every body this skill creates, the Epic, a container `Tn`, a leaf, and a person Issue, ends with the line `<!-- created-by: create-github-issues -->`, with nothing after it. It goes last, never first, because a reader of the body's opening characters, such as pick-next, would spend them on it, and orchestrate-epic reads lines that start with `<!-- oe:` as its own records.
 
 ## Tokens
 
@@ -50,4 +55,5 @@ Check the generated bodies mechanically, by re-reading each one against every ch
 - Every leaf Issue's Verification has at least one item that observes the behavior or content that its own Requirements ask for. A regression-only item, such as "existing tests pass" or "CI passes", does not count toward this, because it shows only that nothing broke. Such an item that came from the source stays in the list. When a leaf fails, stop as Step 4.6 says: the missing item is an addition, so it goes back to Step 3 for approval, never written in at Step 4.
 - No Mermaid node label (Step 3 preview, Epic body, or a container `Tn` body) contains a raw `"` — a title with a quote must use `#quot;` instead.
 - Leaf bodies never contain a `{{Tn}}` or `{{Tn.m}}` token — that substitution syntax is container-body-only (the Epic for its `Tn` tokens, a container `Tn` for its own `Tn.m` tokens).
-- Collect every `{{Tn}}` token appearing anywhere in the Epic body (diagram/table node labels, dependency-column references, prose) and confirm that set of ids exactly matches the set of `Tn` (leaf and container alike) about to be created — none missing, none referring to a `Tn` that doesn't exist. Separately, for each container `Tn`, collect every `{{Tn.m}}` token in its own body and confirm that set exactly matches the set of its own `Tn.m` grandchildren — none missing, none referring to a different container's child. A given id may legitimately appear more than once within its own scope (e.g. once as its own row, again in another row's dependency column), so check set membership, not occurrence count.
+- Every body's last line is `<!-- created-by: create-github-issues -->`, as § Marker says, and no Epic or container body lists its included Issues under a Scope section.
+- Collect every `{{Tn}}` token appearing anywhere in the Epic body (diagram/table node labels, dependency-column references, prose) and confirm that set of ids exactly matches the set of `Tn` (leaf and container alike) about to be created — none missing, none referring to a `Tn` that doesn't exist. The diagram or table is the only place the Epic names each `Tn`, so a `Tn` with no dependency in either direction still needs its own node or row. Separately, for each container `Tn`, collect every `{{Tn.m}}` token in its own body and confirm that set exactly matches the set of its own `Tn.m` grandchildren — none missing, none referring to a different container's child. A given id may legitimately appear more than once within its own scope (e.g. once as its own row, again in another row's dependency column), so check set membership, not occurrence count.

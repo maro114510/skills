@@ -24,7 +24,6 @@ The Epic is created first: `gh issue create --parent` needs the parent to exist,
 - Neither a failed `Tn` nor a failed `Tn.m` aborts the rest of the run.
 - A failed `Tn`/`Tn.m` never gets a real number, so any not-yet-created sibling whose `depends_on` names it must drop that id from its own `--blocked-by` list — never pass a number that doesn't exist. Note the dropped edge in the Step 6 report so the user knows that dependency was never wired, rather than silently creating an Issue that was supposed to wait but isn't blocked on anything.
 - Before each `gh issue edit` in 5.4 and 5.5, confirm no token remains in that body's scope; if one does and a failed create doesn't explain it, the substitution missed it — fix it before submitting.
-- Note in the Step 6 report that the Epic's number is lowest, `Tn` numbers come next in wave order, every `Tn.m` number comes after all of them, and every person Issue number comes last, since person Issues are created last.
 
 Every title goes in single quotes, so the shell expands nothing in it, such as a backtick-quoted name; write a `'` inside a title as `'\''`.
 

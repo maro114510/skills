@@ -39,7 +39,6 @@ In any Mermaid node label, a double quote in a title must be written as `#quot;`
 **タイトル**: <Epic タイトル>
 **サマリー**: <目的を1行で>
 **背景**: <この Epic が必要になった経緯を1〜2文で>
-**スコープ（含む）**: <bullet> / <bullet>
 **スコープ（含まない）**: <該当する場合のみ。ソースが後回し・対象外・別 Epic とした項目と、会話で明示的に除外された項目。ソースから外した項目には「<項目> — ソース: 「<外す根拠となるソースの文言>」」の形でその文言を添える。どれもなければこの行ごと省略>
 **目標状態**: <すべての子 Issue が完了したときに成り立つ状態を1行で>
 **検証**: <Epic 全体の完了を確かめる方法。下の子 Issue の検証と、人が行う Epic 全体の確認から組み立てる>
@@ -95,7 +94,6 @@ flowchart LR
 
 #### T3: <タイトル>（コンテナ / Wave 1 / 依存: なし）
 - 背景: <このテーマが独立したまとまりとして必要な理由を1行で>
-- スコープ: <T3.1, T3.2 が含まれる、など>
 
 ##### T3.1: <タイトル>（Wave 1 / 依存: なし）
 - 背景・要件・仕様・理想状態・検証方法は通常の子 Issue と同じ形式
@@ -140,11 +138,8 @@ Use the Mermaid variant when there are 12 or fewer child Issues; otherwise use t
 
 ## スコープ
 
-**含まれるもの:**
-- {List child Issue titles}
-
 **含まれないもの:**
-- {Intentionally excluded items — only ones actually discussed. Omit this subsection entirely if the conversation never named an exclusion; don't invent one just to fill the template.}
+- {Intentionally excluded items — only ones actually discussed. Omit this whole スコープ section if the conversation never named an exclusion; don't invent one just to fill the template.}
 
 ## 依存関係と並列実行計画
 
@@ -166,6 +161,8 @@ flowchart LR
 
 ### 検証方法
 {How to confirm completion — E2E or integration checks, including any check of the whole Epic that a person runs}
+
+<!-- created-by: create-github-issues -->
 ````
 
 ### Table variant (>12 child Issues)
@@ -193,11 +190,6 @@ Step 2 で `Tn` がコンテナに昇格した場合のみ使う。要件・仕�
 
 {このテーマが独立したまとまりとして必要な理由 — 元の Tn のスコープとの関係を1〜2文で}
 
-## スコープ
-
-**含まれるもの:**
-- {孫 Issue のタイトル一覧}
-
 ## 依存関係と実行計画
 
 ```mermaid
@@ -210,6 +202,8 @@ flowchart LR
   end
   T1_1 --> T1_2
 ```
+
+<!-- created-by: create-github-issues -->
 ````
 
 要件・仕様・検証方法セクションはここには書かない — それらは各 `Tn.m` 本文にのみ書く。依存図はこのコンテナ配下の孫だけを示し、他の `Tn` の孫とは混ぜない。
@@ -247,6 +241,8 @@ flowchart LR
 - {Check observable from a checkout or CI: assert what, run which command}
 
 {Up to 5 bullets. If it takes more than 5 to cover the real scenarios, that's a signal this Issue should be split — see Step 2 — unless an upstream authoritative document owns the full list: then keep 5 bullets chosen by failure mode rather than happy path, and add one prose line after the bullets (never a sixth bullet) pointing to that document as the authoritative full list. The pointer option is unavailable when no such document exists.}
+
+<!-- created-by: create-github-issues -->
 ````
 
 **Banned in every section above:** lettered step sequences (`a→b→c→d`), pseudocode, function signatures, multi-level nested bullets. If a task genuinely needs that much detail to specify, split it into more child Issues, or add a single line linking to an existing design doc — never restate the doc inline.
@@ -263,6 +259,8 @@ flowchart LR
 ## やること
 
 - {Manual verification the plan explicitly requires, such as a check on a real device; never a deployment or other operational work}
+
+<!-- created-by: create-github-issues -->
 ````
 
 ## Step 4.5: Body Review Format
@@ -323,7 +321,6 @@ Only used when the user explicitly asked to see the full draft (see Step 4.5 in 
 
 ### Epic
 - #<number> <title>  (<URL>)
-  Epic を先に作成しているため、Epic の番号は子 Issue より小さくなります。子 Issue は wave 順に続きます<。孫はすべての子 Issue の後に続きます — コンテナがある場合のみ><。人が行う Issue は最後に続きます — 人が行う Issue がある場合のみ>。
 
 ### 子Issue
 - #<number> <title>
@@ -335,11 +332,6 @@ Only used when the user explicitly asked to see the full draft (see Step 4.5 in 
 （人が行う Issue がある場合のみ:
 ### 人が行う Issue（Epic のサブ Issue ではない）
 - #<number> <title> — #<number>, #<number> にブロックされています）
-
-Epic と各Tn、コンテナ化されたTnと各孫Issueは `gh issue create --parent` による Sub-issue 関係で紐づけました。
-依存関係は `--blocked-by` による Blocked-by/Blocking 関係として設定済みです — 孫同士の依存は同じ親Tn配下のみです。
-GitHub 上の Issue サイドバー（Sub-issues / Relationships）で確認できます。
-Epic 本文の依存関係図（または表）とコンテナ化されたTn本文の依存関係図は、いずれも実際の Issue 番号で確定済みです。
 
 （作成に失敗した Issue がある場合のみ:
 ### 作成失敗

@@ -39,7 +39,6 @@ In any Mermaid node label, a double quote in a title must be written as `#quot;`
 **Title**: <Epic title>
 **Summary**: <purpose in one line>
 **Background**: <what led to needing this Epic, in 1-2 sentences>
-**Scope (included)**: <bullet> / <bullet>
 **Scope (not included)**: <only if applicable: items the source defers, puts out of scope, or assigns to another Epic, and exclusions the conversation named. Give each item left out of the source with the wording that excludes it, as "<item> — source: "<excluding wording>"". Omit this line entirely if there are none>
 **Target state**: <what must be true when every child Issue is done, in one line>
 **Verification**: <how to confirm the whole Epic is done, built from the children's verification below, plus any check of the whole Epic that a person runs>
@@ -95,7 +94,6 @@ Only when a Tn was promoted to a container, show it in this shape instead — Re
 
 #### T3: <title> (container / Wave 1 / Depends on: none)
 - Background: <why this theme needs to be its own grouping, in one line>
-- Scope: <e.g. covers T3.1, T3.2>
 
 ##### T3.1: <title> (Wave 1 / Depends on: none)
 - Background/Requirements/Specs/Target state/Verification, same shape as a regular child Issue
@@ -140,11 +138,8 @@ Use the Mermaid variant when there are 12 or fewer child Issues; otherwise use t
 
 ## Scope
 
-**Included:**
-- {List child Issue titles}
-
 **Not included:**
-- {Intentionally excluded items — only ones actually discussed. Omit this subsection entirely if the conversation never named an exclusion; don't invent one just to fill the template.}
+- {Intentionally excluded items — only ones actually discussed. Omit this whole Scope section if the conversation never named an exclusion; don't invent one just to fill the template.}
 
 ## Dependencies & Parallel Execution Plan
 
@@ -166,6 +161,8 @@ flowchart LR
 
 ### Verification
 {How to confirm completion — E2E or integration checks, including any check of the whole Epic that a person runs}
+
+<!-- created-by: create-github-issues -->
 ````
 
 ### Table variant (>12 child Issues)
@@ -193,11 +190,6 @@ Use only when Step 2 promoted a `Tn` to a container. It has no Requirements, Spe
 
 {Why this theme needs to be its own grouping — its relation to the original Tn's scope, in 1-2 sentences}
 
-## Scope
-
-**Included:**
-- {List grandchild Issue titles}
-
 ## Dependencies & Execution Plan
 
 ```mermaid
@@ -210,6 +202,8 @@ flowchart LR
   end
   T1_1 --> T1_2
 ```
+
+<!-- created-by: create-github-issues -->
 ````
 
 No Requirements / Specs / Verification section here — those live only on each `Tn.m` body. The diagram shows only this container's own grandchildren, never mixed with another `Tn`'s.
@@ -247,6 +241,8 @@ Both a non-container `Tn` (leaf) and a `Tn.m` (grandchild) use this shape.
 - {Check observable from a checkout or CI: assert what, run which command}
 
 {Up to 5 bullets. If it takes more than 5 to cover the real scenarios, that's a signal this Issue should be split — see Step 2 — unless an upstream authoritative document owns the full list: then keep 5 bullets chosen by failure mode rather than happy path, and add one prose line after the bullets (never a sixth bullet) pointing to that document as the authoritative full list. The pointer option is unavailable when no such document exists.}
+
+<!-- created-by: create-github-issues -->
 ````
 
 **Banned in every section above:** lettered step sequences (`a→b→c→d`), pseudocode, function signatures, multi-level nested bullets. If a task genuinely needs that much detail to specify, split it into more child Issues, or add a single line linking to an existing design doc — never restate the doc inline.
@@ -263,6 +259,8 @@ Every `Pn` uses this shape. It is not a sub-issue of the Epic; Step 5 sets its b
 ## What to do
 
 - {Manual verification the plan explicitly requires, such as a check on a real device; never a deployment or other operational work}
+
+<!-- created-by: create-github-issues -->
 ````
 
 ## Step 4.5: Body Review Format
@@ -323,7 +321,6 @@ Let me know which part needs changes. If everything looks good, reply "create th
 
 ### Epic
 - #<number> <title>  (<URL>)
-  (The Epic's number is lower than the child Issues' since it was created first; the child Issues follow in wave order<, and every grandchild comes after all of them — only when a container exists><, and every person Issue comes last — only when a person Issue exists>.)
 
 ### Child Issues
 - #<number> <title>
@@ -335,11 +332,6 @@ Let me know which part needs changes. If everything looks good, reply "create th
 (Only when a person Issue exists:
 ### Person Issues (not sub-issues of the Epic)
 - #<number> <title> — blocked by #<number>, #<number>)
-
-The Epic and each Tn, and any container Tn and its grandchild Issues, are linked via `gh issue create --parent` sub-issue relationships.
-Dependencies are set as Blocked-by/Blocking relationships via `--blocked-by` — grandchild-to-grandchild dependencies only within the same parent Tn.
-You can check both in the Issue sidebar on GitHub (Sub-issues / Relationships).
-The Epic body's dependency diagram (or table), and any container Tn's own dependency diagram, now use the real Issue numbers.
 
 (Only when a create failed:
 ### Not created
