@@ -257,7 +257,6 @@ if [[ "${head_ref}" != *:* ]]; then
     head_ref="${origin_owner}:${head_ref}"
   fi
 fi
-# Marks the body as create-pr's, so a measurement can tell it from one written by hand; --link never adds it.
 marker="<!-- created-by: create-pr -->"
 if [[ "$(tail -n 1 "${tmp}")" != "${marker}" ]]; then
   [[ -s "${tmp}" && -n "$(tail -c 1 "${tmp}")" ]] && echo >>"${tmp}"
