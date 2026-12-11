@@ -147,9 +147,9 @@ JSON
 {"issues": [{"number": 5, "branch": true}]}
 JSON
 
-  # DSH_SESSION_ID also names DeepSeek Harness, so Claude Code's variable is left out beside it.
-  for var in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID; do
-    if [ "${var}" = DSH_SESSION_ID ]; then
+  # DSH_SESSION_ID and OPENCODE_SESSION_ID also name a harness, so Claude Code's variable is left out beside them.
+  for var in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
+    if [ "${var}" = DSH_SESSION_ID ] || [ "${var}" = OPENCODE_SESSION_ID ]; then
       env -u CLAUDECODE "${var}=from-${var}" bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null
     else
       env "${var}=from-${var}" bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null

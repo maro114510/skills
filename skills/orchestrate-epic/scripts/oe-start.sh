@@ -157,11 +157,11 @@ record="${runs}/issue-${n}"
 echo $$ >"${record}/owner" || fail "cannot write the run record ${record}"
 
 # Prints the session ID the harness set, or nothing when it set none.
-# The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, and DSH_SESSION_ID wins.
+# The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, DSH_SESSION_ID, and OPENCODE_SESSION_ID wins.
 # A value holding a space, a control character, or a dash pair reads as empty, so no value can end or break the marker line.
 harness_session_id() {
   local name
-  for name in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID; do
+  for name in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
     if [[ -n "${!name:-}" ]]; then
       [[ "${!name}" =~ ^[A-Za-z0-9._:/-]+$ && "${!name}" != *--* ]] && printf '%s\n' "${!name}"
       return 0
