@@ -76,9 +76,9 @@ flowchart TB
 |---|---|---|
 | `answer` | Wait for the answer | Reply to the Question or the hold in the Coordinator's conversation |
 | `merge` | Wait for an engineer to merge | Review and merge, or let repository automation merge |
-| `restart` | Hold the Issue at row 7, 8, 10, or 12 of `orchestrate-epic.md` | Delete the branch and answer the hold so the Coordinator starts over, or finish and merge by hand |
-| `dependency` | Hold the Issue at row 4 of `orchestrate-epic.md`, with a dependency closed as not planned or duplicate | Replace or remove the dependency |
-| `issue` | Hold the Issue at row 3 of `orchestrate-epic.md`, with the pull request closed unmerged or merged while the Ticket stays open | Close the Ticket, or delete the branch and answer the hold |
+| `restart` | Hold the Issue at row 7, 8, 10, or 12 of `orchestrate-epic.md` | Answer the [hold question](orchestrate-epic.md#hold-questions) for the cause |
+| `dependency` | Hold the Issue at row 4 of `orchestrate-epic.md`, with a dependency closed as not planned or duplicate | Replace or remove the dependency on GitHub and confirm in the Coordinator's conversation |
+| `issue` | Hold the Issue at row 3 of `orchestrate-epic.md`, with the pull request closed unmerged or merged while the Ticket stays open | Answer the hold question about continuing or closing the Ticket |
 
 oe start maps each need below onto the harness the Coordinator runs in, as Agent process in `orchestrate-epic.md` says.
 
