@@ -86,16 +86,16 @@ harness_variables=(CLAUDECODE:claude OPENCODE_SESSION_ID:opencode DSH_SESSION_ID
 # Returns 1 with the reason on stderr when no harness variable is set, or more than one is, because then
 # the harness the session runs in is unknown.
 session_harness() {
-  local entry name found=() names=()
+  local entry name harnesses=() names=()
   for entry in "${harness_variables[@]}"; do
     name="${entry%%:*}"
     if [[ -n "${!name:-}" ]]; then
-      found+=("${entry##*:}")
+      harnesses+=("${entry##*:}")
       names+=("${name}")
     fi
   done
-  case ${#found[@]} in
-  1) printf '%s\n' "${found[0]}" ;;
+  case ${#harnesses[@]} in
+  1) printf '%s\n' "${harnesses[0]}" ;;
   0)
     echo "oe: no harness variable is set, so there is no harness to run the agent in. Claude Code sets CLAUDECODE, OpenCode sets OPENCODE_SESSION_ID, and DeepSeek Harness sets DSH_SESSION_ID" >&2
     return 1
