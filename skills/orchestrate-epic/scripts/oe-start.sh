@@ -19,9 +19,10 @@
 # | verifier | the run record, oe worktree add --detach, oe brief verifier, the working marker with the worktree's SHA, the watcher | pr-verify |
 #
 # - The harness is the one whose variable session_harness in oe-config.sh finds. With none or more than one,
-#   or without the harness's command on PATH, nothing starts.
+#   or without the harness's command, perl, or lsof on PATH, nothing starts and the run exits 3.
 # - The run record is a directory per Issue under run_root in oe-config.sh. Creating it is what claims the Issue
-#   on this host: while a process it names still runs, nothing starts and the run exits 5.
+#   on this host: while a process it names still runs, nothing starts and the run exits 5. A lock file beside
+#   run_root is held while a start reads, replaces, or creates a record, so of two starts at once only one claims it.
 # - The working marker is one hidden line at the end of the Issue body, replacing any earlier one:
 #
 #   <!-- oe:working role=<owner|verifier> at=<UTC start time> [sha=<SHA>] [session=<ID>] start=<start ID> -->
@@ -42,9 +43,9 @@
 # | Code | Meaning |
 # |---|---|
 # | 0 | The agent started under its watcher |
-# | 1 | No harness to run the agent in, or a GitHub read or write, or Git, failed |
+# | 1 | A GitHub read or write, Git, or the watcher's launch failed |
 # | 2 | The arguments are invalid |
-# | 3 | A cause every retry meets until a person fixes it: the Bot settings refuse, the agent's SKILL.md is missing, or the worktree path or the Issue branch is held by something oe did not create |
+# | 3 | A cause every retry meets until a person fixes it: no harness to run the agent in, its command, perl, or lsof missing from PATH, the Bot settings refuse, the agent's SKILL.md is missing, or the worktree path or the Issue branch is held by something oe did not create |
 # | 4 | A state change: the Verifier's head moved |
 # | 5 | An earlier start for the Issue still runs on this host |
 set -uo pipefail
@@ -90,11 +91,18 @@ now="${OE_NOW:-$(date -u +%s)}"
 start_id="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || fail "cannot generate a start ID"
 [[ "${start_id}" =~ ^[0-9a-f]{32}$ ]] || fail "cannot generate a start ID"
 
+# Ends the run with exit 3, for a cause every retry meets until a person fixes the host or the harness.
+fail_until_fixed() {
+  echo "oe start: $1" >&2
+  exit 3
+}
+
 # The harness is checked before any step writes, so a session whose harness is unknown starts nothing.
-harness="$(session_harness)" || exit 1
+harness="$(session_harness)" || exit 3
 agent_command "${harness}"
-command -v "${agent_argv[0]}" >/dev/null || fail "${agent_argv[0]} is not on PATH, so there is no harness to run the agent in"
-command -v perl >/dev/null || fail "perl is not on PATH, so no watcher can run the agent"
+command -v "${agent_argv[0]}" >/dev/null || fail_until_fixed "${agent_argv[0]} is not on PATH, so there is no harness to run the agent in"
+command -v perl >/dev/null || fail_until_fixed "perl is not on PATH, so no watcher can run the agent"
+command -v lsof >/dev/null || fail_until_fixed "lsof is not on PATH, so no watcher can stop what an agent leaves running in its worktree"
 # The agent keeps the session's own GitHub token, never the one the steps below mint, which expires within the hour.
 session_token_set="${GH_TOKEN+set}"
 session_token="${GH_TOKEN-}"
@@ -140,23 +148,25 @@ cleanup() {
 trap cleanup EXIT
 
 # Claims the Issue on this host by creating its run record, so no second start replaces the worktree an agent uses.
-# mkdir is atomic, so of two starts at once only one creates it. A record whose processes are all gone is left
-# from a watcher that could not remove it, and is replaced.
+# The lock is held from reading the record until it names this run, so a record another start has made but not yet
+# written to is never taken for one left behind. flock ties the lock to the open file on descriptor 8, so it lasts
+# until that is closed, and goes with this run if it dies. A record whose processes are all gone is left from a
+# watcher that could not remove it, and is replaced.
 runs="$(run_root)" || fail "cannot find the main checkout"
 mkdir -p "${runs}" || fail "cannot create ${runs}"
-if ! mkdir "${runs}/issue-${n}" 2>/dev/null; then
+exec 8>>"${runs}.lock" || fail "cannot open ${runs}.lock"
+perl -MFcntl=:flock -e 'flock(STDIN, LOCK_EX) or die "flock: $!\n"' <&8 || fail "cannot lock ${runs}.lock"
+if [[ -e "${runs}/issue-${n}" ]]; then
   if run_record_live "${runs}/issue-${n}"; then
     echo "oe start: an earlier start for Issue #${n} still runs on this host, as ${runs}/issue-${n} records" >&2
     exit 5
   fi
   rm -rf "${runs}/issue-${n}"
-  mkdir "${runs}/issue-${n}" 2>/dev/null || {
-    echo "oe start: another start for Issue #${n} claimed it on this host at the same time" >&2
-    exit 5
-  }
 fi
+mkdir "${runs}/issue-${n}" || fail "cannot create the run record ${runs}/issue-${n}"
 record="${runs}/issue-${n}"
 echo $$ >"${record}/owner" || fail "cannot write the run record ${record}"
+exec 8>&-
 
 # Prints the session ID the harness set, or nothing when it set none.
 # The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, DSH_SESSION_ID, and OPENCODE_SESSION_ID wins.
@@ -198,6 +208,7 @@ prepare_run() {
   logs="$(log_root)" || fail "cannot find the main checkout"
   mkdir -p "${logs}" || fail "cannot create ${logs}"
   log="${logs}/issue-${n}-${start_id}.log"
+  : >>"${log}" || fail "cannot write the run log ${log}"
   echo "${start_id}" >"${record}/start" || fail "cannot write the run record ${record}"
 }
 
@@ -227,7 +238,17 @@ perl -MPOSIX -e 'POSIX::setsid() >= 0 or die "setsid: $!\n"; exec @ARGV or die "
   </dev/null >>"${log}" 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&- &
 # The watcher's process ID goes into the run record before oe start exits, because perl and bash keep it, so a
 # second start never finds the record naming only an oe start that has already exited.
-echo $! >"${record}/watcher"
+watcher=$!
+echo "${watcher}" >"${record}/watcher"
+# The watcher removes owner from the record once it runs. A watcher that exits before that never started the
+# agent, so the start fails instead of reporting an agent that does not run. One that is only slow is left to run.
+waited=0
+while [[ -e "${record}/owner" ]] && ((waited < 100)); do
+  kill -0 "${watcher}" 2>/dev/null ||
+    fail "the watcher did not start, so no agent runs, and the working marker on Issue #${n} stays live until it expires; ${log} may say why"
+  sleep 0.1
+  waited=$((waited + 1))
+done
 label="an Owner"
 [[ "${role}" == owner ]] || label="a Verifier"
 printf 'Started %s on Issue #%s with start %s; its run log is %s\n' "${label}" "${n}" "${start_id}" "${log}"

@@ -23,9 +23,16 @@
 #   session of its own, out of the agent's group, so the working directory is what finds it. Once the agent itself
 #   exits, whatever is left is stopped the same way, so oe end never removes a worktree a process still uses.
 #   A process with a terminal, such as a shell a person opened there, is left alone. Finding processes by working
-#   directory needs lsof; without it only the group is stopped.
-# - oe end runs again every end_retry_interval seconds while it fails, for end_retry_window seconds. Exit 4, a marker
-#   that belongs to another start, is final.
+#   directory needs lsof, which oe start requires on PATH.
+# - A termination or hangup signal is handled before the record names the watcher, and one that comes before the
+#   agent starts keeps it from starting.
+# - oe end runs again every end_retry_interval seconds while it fails, for end_retry_window seconds. Each run is
+#   stopped with everything it started once that window has passed, so a GitHub write or a Bot helper that never
+#   answers cannot hold the watcher. Exit 4, a marker that belongs to another start or a worktree that no longer
+#   belongs to this one, is final.
+# - Whether a process still runs is read with kill -0, which a zombie passes, so the host needs a PID 1 that reaps
+#   orphans, as systemd and launchd do. Without one, as in a container started without an init, every stop waits
+#   the full kill_grace, and the agent of a watcher killed in a way it cannot catch keeps its run record live.
 # - OE_AGENT_LIMIT, OE_WATCH_INTERVAL, OE_KILL_GRACE, OE_END_RETRY_WINDOW, and OE_END_RETRY_INTERVAL replace those
 #   limits for tests.
 #
@@ -55,9 +62,6 @@ now() {
   date -u +%s
 }
 
-echo $$ >"${record}/watcher"
-# oe start's own process ID is no longer needed to show the record is live, and a later process could reuse it.
-rm -f "${record}/owner"
 agent_command "${harness}" || {
   say "unknown harness ${harness}, so no agent runs"
   agent_argv=()
@@ -65,28 +69,13 @@ agent_command "${harness}" || {
 prompt="$(<"${record}/prompt")"
 # lsof names the directory a process works in by its real path, so the worktree is compared by its real path too.
 real_worktree="$(cd "${worktree}" 2>/dev/null && pwd -P)" || real_worktree="${worktree}"
-
 apid=""
-if ((${#agent_argv[@]} > 0)); then
-  # perl makes the agent the leader of a process group of its own before it becomes the harness, so the group
-  # holds the agent and every process it starts, and nothing else.
-  (
-    cd "${worktree}" || exit 1
-    for entry in "${harness_variables[@]}"; do unset "${entry%%:*}"; done
-    unset CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED CLAUDE_PID
-    unset OPENCODE AGENT AI_AGENT
-    exec perl -e 'setpgrp(0, 0) or die "setpgrp: $!\n"; exec @ARGV or die "exec: $!\n"' "${agent_argv[@]}" "${prompt}"
-  ) </dev/null &
-  apid=$!
-  echo "${apid}" >"${record}/agent"
-  say "started the agent with ${agent_argv[*]} in ${worktree} as process ${apid}, start ${start_id}"
-fi
+stopped=""
 
 # Prints the process IDs whose working directory is the worktree or a directory in it, and that have no terminal.
 # A process with a terminal is a person's, such as a shell they opened in the worktree, and is never stopped.
 worktree_users() {
   local pid tty
-  command -v lsof >/dev/null || return 0
   lsof -a -d cwd -Fpn 2>/dev/null | awk -v wt="${real_worktree}" \
     '/^p/ { pid = substr($0, 2) } /^n/ { n = substr($0, 2); if (n == wt || index(n, wt "/") == 1) print pid }' |
     while read -r pid; do
@@ -95,9 +84,25 @@ worktree_users() {
     done
 }
 
-# Succeeds while the agent's process group or any process named in $@ still runs.
+# Succeeds while the agent has started but not yet made its process group, so it still runs in the watcher's.
+# The watcher leads its own process session, so its group's ID is its process ID.
+agent_ungrouped() {
+  [[ -n "${apid}" && "$(ps -o pgid= -p "${apid}" 2>/dev/null | tr -d ' ')" == "$$" ]]
+}
+
+# Sends signal $1 to the agent's process group, and to the agent itself while it has not made that group yet.
+signal_agent() {
+  [[ -n "${apid}" ]] || return 0
+  agent_ungrouped && kill -s "$1" "${apid}" 2>/dev/null
+  kill -s "$1" -- "-${apid}" 2>/dev/null
+  return 0
+}
+
+# Succeeds while the agent, its process group, or any process named in $@ still runs.
+# The agent is read before its group, so an agent that makes its group between the two reads is still found.
 anything_left() {
   local pid
+  agent_ungrouped && return 0
   [[ -n "${apid}" ]] && kill -0 -- "-${apid}" 2>/dev/null && return 0
   for pid in "$@"; do kill -0 "${pid}" 2>/dev/null && return 0; done
   return 1
@@ -110,22 +115,47 @@ stop_agent() {
   read -r -d '' -a users < <(worktree_users) || true
   anything_left ${users[@]+"${users[@]}"} || return 0
   ((${#users[@]} == 0)) || say "stopping ${#users[@]} process(es) still working in ${worktree}: ${users[*]}"
-  [[ -z "${apid}" ]] || kill -TERM -- "-${apid}" 2>/dev/null
+  signal_agent TERM
   ((${#users[@]} == 0)) || kill -TERM "${users[@]}" 2>/dev/null
   while anything_left ${users[@]+"${users[@]}"} && ((waited < grace * 10)); do
     sleep 0.1
     waited=$((waited + 1))
   done
-  [[ -z "${apid}" ]] || kill -KILL -- "-${apid}" 2>/dev/null
+  signal_agent KILL
   ((${#users[@]} == 0)) || kill -KILL "${users[@]}" 2>/dev/null
   return 0
 }
 
 on_signal() {
+  stopped=1
   say "the watcher was asked to stop, so it stops the agent first"
   stop_agent
 }
+# The handler is set before the record names the watcher, so no stop sent to the process the record names is lost.
 trap on_signal TERM INT HUP
+
+echo $$ >"${record}/watcher"
+# oe start's own process ID is no longer needed to show the record is live, and a later process could reuse it.
+rm -f "${record}/owner"
+
+if ((${#agent_argv[@]} > 0)) && [[ -z "${stopped}" ]]; then
+  # perl makes the agent the leader of a process group of its own before it becomes the harness, so the group
+  # holds the agent and every process it starts, and nothing else.
+  (
+    cd "${worktree}" || exit 1
+    for entry in "${harness_variables[@]}"; do unset "${entry%%:*}"; done
+    unset CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED CLAUDE_PID
+    unset OPENCODE AGENT AI_AGENT
+    exec perl -e 'setpgrp(0, 0) or die "setpgrp: $!\n"; exec @ARGV or die "exec: $!\n"' "${agent_argv[@]}" "${prompt}"
+  ) </dev/null &
+  apid=$!
+  echo "${apid}" >"${record}/agent"
+  say "started the agent with ${agent_argv[*]} in ${worktree} as process ${apid}, start ${start_id}"
+  # A stop that came while the agent was being started found no agent to stop.
+  [[ -z "${stopped}" ]] || stop_agent
+elif [[ -n "${stopped}" ]]; then
+  say "no agent runs, because the watcher was asked to stop before it started one"
+fi
 
 timer=""
 if [[ -n "${apid}" ]]; then
@@ -153,16 +183,37 @@ if [[ -n "${apid}" ]]; then
   stop_agent
 fi
 
+# Runs oe end once in a process group of its own, and stops the group once the retry window has passed, because
+# nothing else bounds a GitHub write or a Bot helper, and one that never answers would hold the watcher and its record.
+end_once() {
+  local pid
+  perl -e 'setpgrp(0, 0) or die "setpgrp: $!\n"; exec @ARGV or die "exec: $!\n"' \
+    bash "${dir}/oe" end "${repo}" "${n}" "${at}" "${start_id}" &
+  pid=$!
+  while kill -0 "${pid}" 2>/dev/null; do
+    if (($(now) >= retry_deadline)); then
+      say "oe end for start ${start_id} did not return within the retry window, so it is stopped"
+      kill -TERM -- "-${pid}" 2>/dev/null
+      sleep 1
+      kill -KILL -- "-${pid}" 2>/dev/null
+      wait "${pid}" 2>/dev/null
+      return 1
+    fi
+    sleep 0.2
+  done
+  wait "${pid}"
+}
+
 retry_deadline=$(($(now) + retry_window))
 while :; do
-  bash "${dir}/oe" end "${repo}" "${n}" "${at}" "${start_id}"
+  end_once
   case $? in
   0)
     say "recorded the end of start ${start_id}"
     break
     ;;
   4)
-    say "the working marker of Issue #${n} belongs to another start, so the end of start ${start_id} is not recorded"
+    say "oe end for start ${start_id} exited 4: the working marker of Issue #${n} belongs to another start, or the worktree no longer belongs to this start, so it is not run again"
     break
     ;;
   *)

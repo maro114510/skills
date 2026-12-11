@@ -86,20 +86,20 @@ run_log() {
   cat "${tmp}/shared-oe/.oe-logs/issue-5-$1.log"
 }
 
-@test "with no harness variable set, oe start starts nothing, writes no marker, and leaves no worktree" {
+@test "with no harness variable set, oe start exits 3, which no retry changes, starts nothing, writes no marker, and leaves no worktree" {
   run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
   [[ "${stderr}" == *"no harness"* ]]
   [ -z "$(marker_start_id)" ]
   [ ! -e "${wt}" ]
   [ ! -e "${agent}/pid" ]
 }
 
-@test "with two harness variables set, oe start starts nothing" {
+@test "with two harness variables set, oe start exits 3 and starts nothing" {
   CLAUDECODE=1 DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
   [[ "${stderr}" == *"CLAUDECODE"*"DSH_SESSION_ID"* ]]
   [ -z "$(marker_start_id)" ]
   [ ! -e "${wt}" ]
@@ -385,13 +385,13 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   eventually 5 group_gone "${watcher}"
 }
 
-@test "a harness whose command is not on PATH starts nothing" {
+@test "a harness whose command is not on PATH makes oe start exit 3 and start nothing" {
   rm "${tmp}/bin/claude"
   PATH="${tmp}/bin:/usr/bin:/bin"
 
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
   [[ "${stderr}" == *"claude is not on PATH"* ]]
   [ -z "$(marker_start_id)" ]
   [ ! -e "${wt}" ]
@@ -427,8 +427,9 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
 @test "oe start starts nothing while an earlier start's watcher is still being launched" {
   export FAKE_AGENT_MODE=release
   real_perl="$(command -v perl)"
-  # A perl that takes 3 seconds before it runs stretches the time between oe start's exit and the watcher's own record.
-  printf '#!/usr/bin/env bash\nsleep 3\nexec "%s" "$@"\n' "${real_perl}" >"${tmp}/bin/perl"
+  # A perl that takes 12 seconds before it runs the watcher outlasts oe start's wait for the watcher, so oe start
+  # exits before the watcher writes its own record.
+  printf '#!/usr/bin/env bash\n[[ "$*" != *oe-watch.sh* ]] || sleep 12\nexec "%s" "$@"\n' "${real_perl}" >"${tmp}/bin/perl"
   chmod +x "${tmp}/bin/perl"
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
   [ "${status}" -eq 0 ]
@@ -439,7 +440,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
 
   [ "${status}" -eq 5 ]
   [ "$(marker_start_id)" = "${first}" ]
-  eventually 15 test -f "${agent}/pid"
+  eventually 20 test -f "${agent}/pid"
   touch "${agent}/release"
   eventually 15 watcher_done
 }
@@ -480,4 +481,55 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   eventually 15 watcher_done
   gone "$(cat "${agent}/pid")"
   run_log "$(marker_start_id)" | grep -q 'stopping the agent at the time limit'
+}
+
+@test "a watcher that exits before it runs makes oe start fail instead of reporting the start" {
+  real_perl="$(command -v perl)"
+  printf '#!/usr/bin/env bash\n[[ "$*" != *oe-watch.sh* ]] || exit 1\nexec "%s" "$@"\n' "${real_perl}" >"${tmp}/bin/perl"
+  chmod +x "${tmp}/bin/perl"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 1 ]
+  [[ "${stderr}" == *"the watcher did not start"* ]]
+  [ "${output}" = "" ]
+  [ ! -e "${wt}" ]
+  watcher_done
+  [ ! -e "${agent}/pid" ]
+}
+
+@test "an oe end that never returns is stopped at the end of the retry window, and the watcher removes its run record" {
+  export OE_END_RETRY_INTERVAL=1 OE_END_RETRY_WINDOW=2
+  # fake-gh.sh answers a call naming GH_HANG only after 30 seconds, far past the retry window.
+  export GH_HANG="-X POST"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 15 watcher_done
+  [ -z "$(comment_bodies)" ]
+  run_log "${start_id}" | grep -q 'did not return within the retry window'
+  run_log "${start_id}" | grep -q 'gave up recording the end'
+}
+
+@test "an agent past its time limit before it made its process group is stopped, not left to run without a timer" {
+  export FAKE_AGENT_MODE=hang OE_WATCH_INTERVAL=1 OE_KILL_GRACE=1
+  # The marker's start is past the time limit, as if the host slept through oe start, so the timer fires at once.
+  export OE_NOW=$(($(date -u +%s) - 7300))
+  real_perl="$(command -v perl)"
+  # A perl that takes 2 seconds before it makes the agent's process group keeps the agent in the watcher's group,
+  # and waits outside the worktree, so only the agent's own process ID finds it.
+  printf '#!/usr/bin/env bash\nif [[ "$*" == *dangerously* ]]; then d="${PWD}"; cd /; sleep 2; cd "${d}"; fi\nexec "%s" "$@"\n' \
+    "${real_perl}" >"${tmp}/bin/perl"
+  chmod +x "${tmp}/bin/perl"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 15 watcher_done
+  sleep 3
+  [ ! -e "${agent}/pid" ]
+  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
 }
