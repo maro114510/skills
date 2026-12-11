@@ -12,7 +12,8 @@
 # - The prompt is the file prompt in the run record. The agent runs in the worktree, in a process group of its own,
 #   with the harness's non-interactive command from agent_command in oe-config.sh and the prompt as its last argument.
 # - The agent gets none of the variables a harness sets for the sessions and tools it runs, because it is a harness
-#   session of its own and must not pass for the session that started it.
+#   session of its own and must not pass for the session that started it. It keeps the CLAUDE_CODE_ variables that
+#   authenticate or configure Claude Code, and loses every other one.
 # - The run record names the watcher in watcher and the agent's process group in agent while they run. The watcher
 #   removes the record once it is done, so oe start can start the Issue again.
 # - The wall clock is read every watch_interval seconds, and the agent is stopped once agent_limit seconds passed
@@ -144,8 +145,17 @@ if ((${#agent_argv[@]} > 0)) && [[ -z "${stopped}" ]]; then
   (
     cd "${worktree}" || exit 1
     for entry in "${harness_variables[@]}"; do unset "${entry%%:*}"; done
-    unset CLAUDE_CODE_SESSION_ID CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_CHILD_SESSION CLAUDE_CODE_SESSION_ATTENDED CLAUDE_PID
-    unset OPENCODE AGENT AI_AGENT
+    # Claude Code sets more session variables than any list here would name, so every CLAUDE_CODE_ variable goes
+    # except those that authenticate or configure Claude Code, which the agent needs as the session did.
+    for name in $(compgen -v CLAUDE_CODE_); do
+      case "${name}" in
+      CLAUDE_CODE_OAUTH_* | CLAUDE_CODE_API_KEY_* | CLAUDE_CODE_CLIENT_* | CLAUDE_CODE_USE_* | CLAUDE_CODE_SKIP_*_AUTH) ;;
+      CLAUDE_CODE_DISABLE_* | CLAUDE_CODE_ENABLE_* | CLAUDE_CODE_MAX_* | CLAUDE_CODE_*_MODEL | CLAUDE_CODE_EFFORT_LEVEL) ;;
+      CLAUDE_CODE_SHELL | CLAUDE_CODE_SHELL_PREFIX | CLAUDE_CODE_GIT_BASH_PATH | CLAUDE_CODE_TMPDIR | CLAUDE_CODE_EXTRA_BODY) ;;
+      *) unset "${name}" ;;
+      esac
+    done
+    unset CLAUDE_PID OPENCODE AGENT AI_AGENT
     exec perl -e 'setpgrp(0, 0) or die "setpgrp: $!\n"; exec @ARGV or die "exec: $!\n"' "${agent_argv[@]}" "${prompt}"
   ) </dev/null &
   apid=$!

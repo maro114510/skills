@@ -165,6 +165,26 @@ repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
   [ -z "$(grep -E '^(CLAUDECODE|CLAUDE_CODE_SESSION_ID)=' "${agent}/env")" ]
 }
 
+@test "the agent loses every CLAUDE_CODE_ variable of the session, and keeps those that authenticate or configure Claude Code" {
+  # The caller's own Claude Code variables would otherwise reach the agent too.
+  for name in $(compgen -v CLAUDE_CODE_); do unset "${name}"; done
+  export CLAUDE_CODE_BRIDGE_SESSION_ID=b CLAUDE_CODE_HOST_WORKTREE=/w CLAUDE_CODE_HOST_WORKTREE_FENCE=f
+  export CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS=s CLAUDE_CODE_CHILD_NOTES_DIR=/n CLAUDE_CODE_SOMETHING_NEW=x
+  export CLAUDE_CODE_OAUTH_TOKEN=t CLAUDE_CODE_USE_BEDROCK=1 CLAUDE_CODE_SKIP_BEDROCK_AUTH=1
+  export CLAUDE_CODE_MAX_OUTPUT_TOKENS=8000 CLAUDE_CODE_SUBAGENT_MODEL=m CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  eventually 10 watcher_done
+  [ "$(grep -E '^CLAUDE_CODE_' "${agent}/env" | sort)" = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+CLAUDE_CODE_MAX_OUTPUT_TOKENS=8000
+CLAUDE_CODE_OAUTH_TOKEN=t
+CLAUDE_CODE_SKIP_BEDROCK_AUTH=1
+CLAUDE_CODE_SUBAGENT_MODEL=m
+CLAUDE_CODE_USE_BEDROCK=1" ]
+}
+
 @test "under OpenCode the agent runs as opencode run" {
   OPENCODE=1 OPENCODE_SESSION_ID=ses-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
