@@ -39,7 +39,7 @@ oe starts no agent, edits no code, never merges a PR, and never writes to a PR's
 | oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and prints the agent's prompt and the oe end command for this start | The working marker in the Issue body, and the PR's draft state as Draft state under Source of Truth says |
 | oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | oe ready's local cache |
 | oe hold | Records the hold question supplied by oe ready | An Issue comment |
-| oe brief | Builds the brief handed to an Owner or a Verifier | nothing |
+| oe brief | Builds the brief handed to an Owner or a Verifier | Nothing for an Owner. For a Verifier, a pending verify status on its SHA, which oe ready never counts |
 | oe end | Records that an agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record contains the ID and takes its time from GitHub. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
 | oe worktree | Creates an agent's worktree outside the shared checkout, on the Issue branch for an Owner and detached at its head for a Verifier, and removes it after the agent ends. When origin has no Issue branch, it creates the branch locally from the base branch, and the Owner's first push creates it on origin | A local worktree and branch |
 | oe question | Writes an Owner's question in a fixed format, and records the person's answer, request, or re-run request from the session's conversation | An Issue comment for each record, and the decision each record but a question carries, in the Issue body's decisions section |
@@ -103,7 +103,7 @@ flowchart TB
   Person -->|"Engineer deletes the branch and answers"| Blocked
 ```
 
-For each Issue, oe ready reads this table from the top and outputs the action of the first row that matches. It never reads the default branch's checks, so a failure on the default branch holds no Issue, and a PR failure the base causes is a failed check like any other. An Issue whose PR moved during the read matches no row: it gets read-again, which starts no agent and keeps the loop running.
+For each Issue, oe ready reads this table from the top and outputs the action of the first row that matches. It never reads the default branch's checks, so a failure on the default branch holds no Issue, and a PR failure the base causes is a failed check like any other. Rows 1 to 5 read no head, so they still decide an Issue whose PR moved during the read. When none of them matches, the Issue gets read-again before row 6, which starts no agent and keeps the loop running.
 
 | Row | State | Next action |
 |---|---|---|
