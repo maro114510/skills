@@ -109,9 +109,11 @@ session_harness() {
 
 # Sets agent_argv to the non-interactive command of harness $1, to which the prompt is appended as the last argument.
 # Each grants every permission the harness can grant without a person, so no harness setting has to allow the agents' tools.
+# Claude Code reads only the user's settings, because the agent runs in the worktree, and the branch under work would
+# otherwise configure its own agent's hooks and environment, the Verifier's included.
 agent_command() {
   case "$1" in
-  claude) agent_argv=(claude -p --dangerously-skip-permissions) ;;
+  claude) agent_argv=(claude -p --dangerously-skip-permissions --setting-sources user) ;;
   opencode) agent_argv=(opencode run --standalone --auto) ;;
   dsh) agent_argv=(dsh --profile headless --permission-mode danger-full-access --approval-policy never) ;;
   *) return 1 ;;

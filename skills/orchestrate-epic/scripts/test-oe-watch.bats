@@ -106,14 +106,16 @@ run_log() {
   [ ! -e "${agent}/pid" ]
 }
 
-@test "under Claude Code the agent runs as claude -p with every permission in its worktree with the prompt, outside the session's harness" {
+@test "under Claude Code the agent runs as claude -p with every permission and only the user's settings in its worktree with the prompt, outside the session's harness" {
   CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=parent run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
   [ "${status}" -eq 0 ]
   eventually 10 watcher_done
   [ "$(cat "${agent}/name")" = claude ]
   [ "$(cat "${agent}/args")" = "-p
---dangerously-skip-permissions" ]
+--dangerously-skip-permissions
+--setting-sources
+user" ]
   [ "$(cat "${agent}/cwd")" = "${wt}" ]
   [ "$(cat "${agent}/prompt")" = "Read the SKILL.md at the path below and follow it with the brief below as its arguments.
 ${skills}/pr-owner/SKILL.md
