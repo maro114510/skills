@@ -14,10 +14,15 @@ Step numbers below are SKILL.md's.
 
 A rerun's own exit goes through this table again, except that a second 3 or 4 is not rerun: it takes that row's "if still missing" action, or for 4 stops as the last row says.
 
+## Lines to Show
+
+"The output" means every run's output from 6.1 and the reruns above together, on stdout and stderr, since a line printed before a rerun is not printed again.
+The lines to show are each line of the output that starts with `REVIEW_REQUESTED`, `NOTICE:`, or `WARN:`. pr-owner's Output reads this section too, so both show the same lines and only this list names them.
+
 ## Finish
 
-Run nothing more: the output holds the PR URL and every link, and `--web` already opened it. "The output" means every run's output from 6.1 and the reruns above together, since a `NOTICE` printed before a rerun is not printed again.
-Show the PR URL, whether it is draft or ready, each issue as `Closes` and linked, `Related`, or still unlinked after the rerun, each reviewer a `REVIEW_REQUESTED` line names, and every `NOTICE` or `WARN` line verbatim.
+Run nothing more: the output holds the PR URL and every link, and `--web` already opened it.
+Show the PR URL, whether it is draft or ready, each issue as `Closes` and linked, `Related`, or still unlinked after the rerun, and each of the Lines to Show: a `REVIEW_REQUESTED` line as the reviewer it names, and every other line verbatim.
 If a `NOTICE` rewrote an issue to `Related` while a commit footer still says `Closes` for it, warn that merging would still close the issue through that footer, even with a squash merge under GitHub's default message; edit the squash message or reword the footer before merging.
 If a `NOTICE` kept `Closes` unlinked on a non-default base, tell the user to run `create-linked-pr.sh --link <url>` once the PR is retargeted to the default branch.
 If a `NOTICE` skipped linking because the GraphQL rate limit is exhausted, say the link was skipped and tell the user to run `create-linked-pr.sh --link <url>` once the limit resets; until then only the body's `Closes` line links the issue, which GitHub can take hours to do.

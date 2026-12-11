@@ -12,9 +12,13 @@
 # | verify_context | The commit status context that holds the verdict |
 # | branch_prefix | The prefix of an Issue branch, followed by the Issue number |
 # | pr_heads | The verdicts, newest first, and the push time of each open pull request head |
+# | permanent | The prefix of an error on a state that no retry reads differently, which oe-ready.sh turns into exit 3 |
 
 # The positions in an array whose element matches f.
 def indexes(f): . as $a | [range(0; length) | select($a[.] | f)];
+
+# Fails on a state that every retry reads the same way, such as more than one read holds, so the session shows it to the person instead of reading again.
+def unreadable($why): error(permanent + $why);
 
 # Who counts on GitHub: trusted, record, and engineer_input come from oe-records.jq.
 
@@ -45,7 +49,7 @@ def check_class:
     if .state == "SUCCESS" then "passed"
     elif .state == "PENDING" or .state == "EXPECTED" then "pending"
     else "failed" end
-  else error("unknown check type \(.__typename)") end;
+  else unreadable("unknown check type \(.__typename)") end;
 def check_key($i):
   if .__typename == "StatusContext" then ["status", check_name]
   elif (.checkSuite.databaseId | type) == "number" then ["suite", (.checkSuite.databaseId | tostring), check_name]
@@ -112,10 +116,10 @@ def epic_lines:
   | ($r.defaultBranchRef.name // error("default branch unreadable")) as $default
   | "default\t\($default)",
     (($r.issue // error("Epic not found")).subIssues
-      | if .totalCount > (.nodes | length) then error("more than \(.nodes | length) child Issues") else . end
+      | if .totalCount > (.nodes | length) then unreadable("more than \(.nodes | length) child Issues") else . end
       | .nodes[]
       | if (.repository.nameWithOwner | ascii_downcase) != ($r.nameWithOwner | ascii_downcase)
-        then error("child Issue #\(.number) is in \(.repository.nameWithOwner), not \($r.nameWithOwner)")
+        then unreadable("child Issue #\(.number) is in \(.repository.nameWithOwner), not \($r.nameWithOwner)")
         else "issue\t\(.number)\t\(.state)\t\(.title | gsub("[\t\r\n]"; " "))" end);
 
 # The facts of each child Issue that the Epic read holds, keyed by Issue number.
@@ -185,7 +189,7 @@ def issue_state:
       | select($comments[$i] | record("answer") or ($first_wait != null and $i > $first_wait and engineer_input))] as $answers
   | if $issue.comments.totalCount > ($comments | length) and ($branch or ($prs | length) > 0)
       and ($waits | length) == 0 and ($answers | length) == 0
-    then error("Issue #\($issue.number) has over \($comments | length) comments, and the read holds no hold, question, or answer")
+    then unreadable("Issue #\($issue.number) has over \($comments | length) comments, and the read holds no hold, question, or answer")
     else . end
   | ($comments | indexes(record("rerun"))) as $reruns
   | ($comments | indexes(record("request"))) as $requests
@@ -203,7 +207,7 @@ def issue_state:
       | if $target.oid != $pr.headRefOid then error("PR #\($pr.number) head changed during the read") else . end
       | (pr_heads[$target.oid] // error("PR #\($pr.number) head \($target.oid) changed during the read")) as $facts
       | if $pr.reviewThreads.totalCount > ($pr.reviewThreads.nodes | length)
-        then error("PR #\($pr.number) has more review threads than one read holds") else . end
+        then unreadable("PR #\($pr.number) has more review threads than one read holds") else . end
       | ($target | ci) as $ci
       | ($facts.pushed // ($target.committedDate | epoch)) as $pushed
       | {sha: $target.oid[0:7], oid: $target.oid, ci: $ci.state, ci_detail: $ci.detail, verdict: verdict_of($target.oid; $rerun_at),
@@ -220,8 +224,9 @@ def issue_state:
      | working_state($marker; $comments; $result; $answered_at; $rerun_at)
      end) as $working
   | ($issue.blockedBy
-      | if (.nodes | type) != "array" or .totalCount > (.nodes | length)
-        then error("Issue #\($issue.number) dependencies unreadable") else .nodes end) as $dependencies
+      | if (.nodes | type) != "array" then error("Issue #\($issue.number) dependencies unreadable")
+        elif .totalCount > (.nodes | length) then unreadable("Issue #\($issue.number) has more dependencies than one read holds")
+        else .nodes end) as $dependencies
   | {
       number: $issue.number,
       closed: ($issue.state == "CLOSED"),

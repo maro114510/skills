@@ -64,6 +64,7 @@ gh skill install maro114510/skills --all --agent claude-code --scope user
 | `logistics-master` | Question a logistics or warehousing requirement or design from the shipper side, and route each open point to the source that settles it. |
 | `manage-design-documents` | Decide whether a change needs a Design Doc, an ADR, both, or neither, and keep them small and free of metadata Git already holds. |
 | `orchestrate-epic` | Turn an Epic's child Issues into verified PRs in dependency order, leaving every merge to a human. |
+| `payments-master` | Question an e-commerce payment requirement or design from the merchant side, and route each open point to the source or counterparty that settles it. |
 | `pick-next` | Pick what to work on next in the current repository, and say what waits on you and what is blocked; optionally list open Discussions. |
 | `pr-doc-review-pe` | Review design documents from a Principal Engineer perspective. |
 | `pr-review-pe` | Review code diffs from a Principal Engineer perspective. |

@@ -337,6 +337,24 @@ JSON
   [ -z "${output}" ]
 }
 
+@test "a state that no retry reads differently ends the wait at once with exit 3, oe ready's error, and no next actions" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "success"}, "older_threads": 100}]}]}
+JSON
+  timeout=5
+  started="$(date +%s)"
+
+  run --separate-stderr bash "${oe}" wait o/r 1 --timeout "${timeout}"
+
+  [ "$(($(date +%s) - started))" -lt "${timeout}" ]
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  case "${stderr}" in
+  *"PR #15 has more review threads than one read holds"*) ;;
+  *) return 1 ;;
+  esac
+}
+
 # Prints the UTC time of epoch second $1 as oe wait shows a reset time, YYYY-MM-DDTHH:MM:SSZ.
 utc_time() {
   date -u -d "@$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ'

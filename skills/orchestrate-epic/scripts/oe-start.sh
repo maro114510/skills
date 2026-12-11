@@ -44,6 +44,7 @@
 # | 0 | The agent started under its watcher |
 # | 1 | No harness to run the agent in, or a GitHub read or write, or Git, failed |
 # | 2 | The arguments are invalid |
+# | 3 | A cause every retry meets until a person fixes it: the Bot settings refuse, the agent's SKILL.md is missing, or the worktree path or the Issue branch is held by something oe did not create |
 # | 4 | A state change: the Verifier's head moved |
 # | 5 | An earlier start for the Issue still runs on this host |
 set -uo pipefail
@@ -101,8 +102,9 @@ session_token="${GH_TOKEN-}"
 # A clone that opts in starts no agent when its Bot helper cannot mint a token: acting as the
 # person instead would make the agent's work look like the person's.
 bot_require_ready "${repo}" || {
+  rc=$?
   echo "oe start: not starting an agent because the Bot identity is not ready" >&2
-  exit 1
+  exit "${rc}"
 }
 
 # The steps below write the branch, the assignee, and the Verifier's pending status, so they take a
@@ -118,7 +120,7 @@ agent=pr-owner
 skill="$(cd "${dir}/../../${agent}" 2>/dev/null && pwd -P)/SKILL.md"
 [[ -f "${skill}" ]] || {
   echo "Cannot find ${agent}/SKILL.md next to orchestrate-epic" >&2
-  exit 1
+  exit 3
 }
 worktree=""
 record=""

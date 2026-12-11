@@ -84,6 +84,16 @@ owner_worktree() {
   [ ! -e "${wt}" ]
 }
 
+@test "oe end records the end and removes the worktree with a nonnumeric OE_NOW" {
+  owner_worktree
+
+  OE_NOW='1 + 1' run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(end_records)" -eq 1 ]
+  [ ! -e "${wt}" ]
+}
+
 @test "a different start or a missing current marker prevents both effects" {
   owner_worktree
   run --separate-stderr bash "${oe}" end o/r 5 2027-01-15T07:01:00Z "${start_id}"

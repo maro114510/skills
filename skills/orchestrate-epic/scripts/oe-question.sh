@@ -279,9 +279,8 @@ if [[ "${3-}" == --request ]]; then
     exit 5
   fi
   # The marker is live as oe ready reads it, with oe-marker.jq's rules and the result the agent's role gives.
-  now="${OE_NOW:-$(date -u +%s)}"
-  [[ "${now}" =~ ^[0-9]+$ ]] || usage "OE_NOW must be epoch seconds"
-  marker_rules="def now_s: ${now}; def marker_ttl: ${marker_ttl}; def marker_grace: ${marker_grace};"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")" ||
+  now="$(oe_now)" || usage "OE_NOW must be epoch seconds"
+  marker_rules="$(marker_jq_prelude "${now}")"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")" ||
     fail "cannot read oe-marker.jq"
   body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" ||
     fail "reading the body of Issue #${n} failed: $(head -n1 "${err}")"
