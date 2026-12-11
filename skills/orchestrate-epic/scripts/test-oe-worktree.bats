@@ -103,8 +103,7 @@ snapshot() {
 }
 
 @test "a leftover Issue worktree is replaced by a fresh one at the origin head, discarding its unpushed work" {
-  wt="${tmp}/shared-oe/issue-5"
-  git -C "${shared}" worktree add -q -b feat/issue-5 "${wt}" origin/feat/issue-5
+  wt="$(bash "${oe}" worktree add 5)"
   echo unpushed >"${wt}/unpushed"
   git -C "${wt}" add unpushed
   git -C "${wt}" commit -q -m unpushed
@@ -120,8 +119,8 @@ snapshot() {
 }
 
 @test "removing an Issue worktree deletes it and leaves the shared checkout unchanged" {
-  git -C "${shared}" worktree add -q -b feat/issue-5 "${tmp}/shared-oe/issue-5" origin/feat/issue-5
-  echo dirty >"${tmp}/shared-oe/issue-5/dirty"
+  wt="$(bash "${oe}" worktree add 5)"
+  echo dirty >"${wt}/dirty"
   before="$(snapshot)"
 
   run --separate-stderr bash "${oe}" worktree remove 5
@@ -132,18 +131,73 @@ snapshot() {
   [ "$(snapshot)" = "${before}" ]
 }
 
-@test "a directory at the Issue worktree path that is not a worktree of this clone is left alone" {
+@test "a directory at the Issue worktree path that is not a worktree of this clone is left alone, with exit 3 because no retry changes it" {
   mkdir -p "${tmp}/shared-oe/issue-5"
   echo mine >"${tmp}/shared-oe/issue-5/notes"
 
   run --separate-stderr bash "${oe}" worktree add 5
 
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
   case "${stderr}" in
   *"not a worktree"*) ;;
   *) return 1 ;;
   esac
   [ "$(cat "${tmp}/shared-oe/issue-5/notes")" = mine ]
+}
+
+@test "removing a manually created worktree of the same clone exits 3 and preserves it" {
+  wt="${tmp}/shared-oe/issue-5"
+  git worktree add -q -b feat/issue-5 "${wt}" origin/feat/issue-5
+  echo mine >"${wt}/notes"
+
+  run --separate-stderr bash "${oe}" worktree remove 5
+
+  [ "${status}" -eq 3 ]
+  [ "$(cat "${wt}/notes")" = mine ]
+  [ "$(git -C "${wt}" branch --show-current)" = feat/issue-5 ]
+}
+
+@test "a dangling symlink at the Issue worktree path exits 3 and stays in place" {
+  wt="${tmp}/shared-oe/issue-5"
+  mkdir -p "${wt%/*}"
+  ln -s "${tmp}/missing" "${wt}"
+
+  run --separate-stderr bash "${oe}" worktree add 5
+
+  [ "${status}" -eq 3 ]
+  [ "$(readlink "${wt}")" = "${tmp}/missing" ]
+}
+
+@test "an Issue branch checked out in a worktree oe did not create exits 3, which no retry changes, and leaves that worktree alone" {
+  git -C "${shared}" worktree add -q "${tmp}/mine" feat/issue-5
+
+  run --separate-stderr bash "${oe}" worktree add 5
+
+  [ "${status}" -eq 3 ]
+  case "${stderr}" in
+  *"${tmp}/mine"*) ;;
+  *) return 1 ;;
+  esac
+  [ "$(git -C "${tmp}/mine" symbolic-ref HEAD)" = refs/heads/feat/issue-5 ]
+  [ ! -e "${tmp}/shared-oe/issue-5" ]
+}
+
+@test "an Issue branch reserved by a paused rebase exits 3 and names the worktree" {
+  mine="${tmp}/my worktree"
+  git worktree add -q -b feat/issue-5 "${mine}" origin/feat/issue-5
+  run git -C "${mine}" rebase --exec false main
+  [ "${status}" -eq 1 ]
+  [ -z "$(git -C "${mine}" branch --show-current)" ]
+
+  run --separate-stderr bash "${oe}" worktree add 5
+
+  [ "${status}" -eq 3 ]
+  case "${stderr}" in
+  *"${mine}"*) ;;
+  *) return 1 ;;
+  esac
+  [ -z "$(git -C "${mine}" branch --show-current)" ]
+  [ ! -e "${tmp}/shared-oe/issue-5" ]
 }
 
 @test "OE_WORKTREE_ROOT places the Issue worktree under it" {
@@ -180,8 +234,7 @@ snapshot() {
 }
 
 @test "a Verifier worktree replaces the Owner worktree left at the path, with its unpushed work" {
-  wt="${tmp}/shared-oe/issue-5"
-  git -C "${shared}" worktree add -q -b feat/issue-5 "${wt}" origin/feat/issue-5
+  wt="$(bash "${oe}" worktree add 5 --start-id 0123456789abcdef0123456789abcdef)"
   echo unpushed >"${wt}/unpushed"
   git -C "${wt}" add unpushed
   git -C "${wt}" commit -q -m unpushed

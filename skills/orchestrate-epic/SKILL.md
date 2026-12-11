@@ -69,6 +69,7 @@ The agents running are the `wait-agent` lines, whose working marker in the Issue
 |---|---|
 | 0 | Go to 2.2 with the lines |
 | 1 | A GitHub read failed and decides nothing. Start nothing and go to 2.3 |
+| 3 | The read holds a state that every retry reads the same way, such as more than 100 child Issues or review threads, so waiting never ends it. Start nothing and no wait: show the error to the person, saying that no Issue of the Epic starts until they change what it names on GitHub and reply here, and go to 2.1 when they reply |
 | 2 or other | End the session as in Step 3 and show the error |
 
 When every line's action is `done`, end the session as in Step 3.
@@ -103,6 +104,7 @@ A person who wants an Issue started over deletes its branch on GitHub and answer
 
 For each line to start, run its start command exactly as printed, an `oe start` call that runs every step the start needs.
 On a nonzero exit, start no agent for that Issue this pass, because the next `oe ready` reads it again.
+On exit 3, every later start fails the same way until a person fixes the cause: show the error `oe start` printed to the person, with the Issue named as a link, unless you showed the same error in this conversation, and start nothing for that Issue this pass. Never record it with `oe hold`, because an answer to a hold starts an Owner and enters the Issue body's decisions.
 On exit 0, pass all lines before the last, in order, as the agent's whole prompt. The last line is the `oe end` command for this start, which is never part of the prompt.
 Start the agent in the background where your harness can, so the loop keeps running while it works:
 
@@ -140,7 +142,7 @@ The harness wakes you when an agent ends or the wait returns, and whichever come
 | Wake | Action |
 |---|---|
 | An agent ended | Run `oe worktree remove <n>` for its Issue, and go to 2.1. Its final line goes into the summary only |
-| The wait exited 0 or 5 | Go to 2.1 |
+| The wait exited 0, 3, or 5 | Go to 2.1 |
 | The wait exited 1 | Every read failed until its timeout: go to 2.1 |
 | The harness stopped the wait, as on a time limit | Go to 2.1 |
 

@@ -277,7 +277,7 @@ sequenceDiagram
 |---|---|
 | Signals that start a repair Owner | Only the repair signals above. Plain PR comments and review bots start nothing |
 | The default branch's checks | oe ready does not read them. A check run by changed paths shows only what the head commit triggered, so a gate on it missed a broken base and held Issues for checks no child PR runs |
-| Waiting | The session waits in oe wait until oe ready's next actions change or an agent it started ends. It ends only when the Epic is done or a person stops it, never after an idle time, failed reads, or every remaining Issue waiting on the person |
+| Waiting | The session waits in oe wait until oe ready's next actions change or an agent it started ends. When oe ready reads a state that every retry reads the same way, it shows the error and waits for the person's reply instead, with no oe wait running. It ends only when the Epic is done or a person stops it, never after an idle time, failed reads, or every remaining Issue waiting on the person |
 | Agents running at once | 3 Owners and Verifiers combined per session by default, set by the skill's `max-agents` argument |
 | Harnesses | The skill's Harnesses table maps the Executor contract of `development-pipeline.md` onto Claude Code, DeepSeek Harness, and OpenCode V2. Agents start with no view of any other session. The target is a harness that runs oe wait in the background, so idle waiting spends no tokens |
 | Agent mode | The agents declare `mode: subagent`, because OpenCode V2 refuses to start an agent without it as a subagent |
@@ -294,4 +294,4 @@ sequenceDiagram
 | Starting agents | Through oe start, which oe ready prints for each line that starts an agent, because a session that lost the skill to a compaction rebuilt the steps from memory and passed the Epic number as the Issue |
 | Polling | Every 2 minutes, oe wait checks for changes with light reads. A warm cache uses one batched read of the open child Issues' branch heads. A child Issue is read again when it, its branch, its PR, or its checks change, or at a deadline such as a head with no checks for 10 minutes, 2 minutes after a marker's end, or a marker's 6 hours |
 | Open PRs | oe ready reads only the PRs of the child Issues' branches |
-| Rate limit | oe wait waits until the reset time. Any other failed read is tried again at the next poll, and the wait goes on |
+| Rate limit | oe wait waits until the reset time. Any other failed read is tried again at the next poll, and the wait goes on, except a read whose state every retry reads the same way, such as more than 100 review threads, which ends the wait at once so the session shows it to the person |
