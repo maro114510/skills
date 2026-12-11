@@ -21,12 +21,12 @@ Each row's Content is the only rule for what its section holds, except where the
 |---|---|---|
 | Background | 背景 | Why the change is needed, for a reviewer who lacks the surrounding context: the root problem, constraints, and why it matters now |
 | Summary | 概要 | The outcome in 1-3 sentences: what is different once this merges and the problem it solves, such as "merged skills reach every local Claude Code, whatever branch is checked out" rather than "add X". Never how it is done, or the files touched or settings changed |
-| Implementation Details | 実装方針 | Why this approach was chosen: the tradeoffs accepted and the alternatives rejected, when the diff, commits, or conversation show them. Never what each part does |
-| Changes | 変更内容 | What changed, under `###` group headings by behavior or area rather than by code edit, each bullet giving the change's meaning to a user or reviewer |
+| Implementation Details | 実装方針 | Why this approach was chosen: one sentence per decision that had a rejected alternative, naming the choice, the alternative, and why it lost, when the diff, commits, or conversation show them. A decision with no rejected alternative is a change, not a decision here. One sentence means one, such as "Reuses the full sync's writer rather than a separate one, which would duplicate it." Never what each part does |
+| Changes | 変更内容 | What changed, under `###` group headings by behavior or area rather than by code edit, each bullet giving the change's meaning to a user or reviewer. The heading stays unfolded, and everything under it goes in one folded block |
 | Impact | 影響範囲 | What merging affects: pages, features, APIs, data formats, configuration, workflows, or users, with breaking changes called out. Facts, not doubts |
 | Concerns | 懸念点 | Unresolved uncertainty or open risk a reviewer should weigh, and where to focus review. Only when one genuinely exists, not merely because the change touches performance, defaults, existing behavior, compatibility, data formats, configuration, or APIs; when unsure, include it. Never an Impact fact restated, and never what was run |
 | Future Considerations | 今後の検討事項 | Follow-up deliberately left out of this PR: what, why, and how it could improve things |
-| Test Plan | テスト計画 | The verification performed and its result as terse evidence: commands run, tool limits hit, automated reviews passed. State tests added but not run as not run once: in the reason on a template's box when it has one, otherwise as prose here. For UI changes, consider before/after screenshots |
+| Test Plan | テスト計画 | The verification performed, as terse evidence. Unfolded, only what was not run, not verified, or failed, each with its reason; then the commands run, tool limits hit, and automated reviews passed, with their results, in one folded block, which alone fills the section when everything ran. State tests added but not run as not run once: in the reason on a template's box when it has one, otherwise as an unfolded line here. For UI changes, consider before/after screenshots, unfolded |
 
 ## Writing Principles
 
@@ -38,6 +38,7 @@ Reviewers can read the diff. The PR description is valuable because it explains 
 - **Omission**: Remove a section that is genuinely irrelevant, unless the template has it.
 - **Large diffs**: When the diff has more than 20 files or 1,000 changed lines, organize the description into logical groups.
 - **Line breaks**: Write each paragraph or bullet as a single source line, however long and even when the commit messages break lines, because GitHub renders every newline in a PR body as a line break.
+- **Folded blocks**: Fold only what a Content above says to fold, as `<details>`, a `<summary>` line naming what it holds in `LANG`, a blank line, the content, a blank line, and `</details>`, each on its own line, because GitHub renders no Markdown inside without the blank line after `</summary>`. Never fold a `Closes` or `Related` line or a checkbox, and never put text in an HTML comment.
 
 ## Compact Pass
 
