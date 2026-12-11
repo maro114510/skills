@@ -68,6 +68,13 @@ field_of() {
 
 # Source of truth
 
+@test "oe ready rejects a nonnumeric OE_NOW" {
+  OE_NOW='1 + 1' run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 2 ]
+  [ "${stderr_lines[0]}" = 'OE_NOW must be epoch seconds' ]
+}
+
 @test "oe ready reads no file under the state directory" {
   mkdir -p "${OE_STATE_DIR}/records"
   echo 'not json' >"${OE_STATE_DIR}/records/garbage.jsonl"

@@ -1,6 +1,6 @@
 # The working marker of an Issue and whether it is live, shared by every oe subcommand that reads it.
 # A subcommand puts this file in front of its own jq program, after the oe_bot definition and oe-records.jq,
-# with now_s, marker_ttl, and marker_grace defined as oe-ready.jq lists them.
+# with now_s, marker_ttl, and marker_grace supplied by marker_jq_prelude in oe-config.sh.
 
 def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
 

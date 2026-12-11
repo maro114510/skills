@@ -84,6 +84,17 @@ hold_comment='{"by": "OWNER", "at": "07:30", "body": "<!-- oe:hold -->\nfailure 
 
 # Recording
 
+@test "a request with a nonnumeric OE_NOW is rejected before writing" {
+  issue "${criteria_body}"
+
+  OE_NOW='1 + 1' run --separate-stderr bash "${oe}" question o/r 5 --request "Rename the flag to --force"
+
+  [ "${status}" -eq 2 ]
+  [ "${stderr_lines[0]}" = 'OE_NOW must be epoch seconds' ]
+  [ "$(comment_count)" -eq 0 ]
+  [ "$(body_of_5)" = "${criteria_body}" ]
+}
+
 @test "a request is written as its own record, and its change is appended to a new decisions section" {
   issue "${criteria_body}" '[]'
 
