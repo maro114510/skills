@@ -471,11 +471,15 @@ EOF
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 
-@test "oe start exits 3, which no retry changes, when the clone opts in but the helper is unset" {
+@test "oe start and oe worktree add exit 3 when the clone opts in but the helper is unset" {
   opt_in
   git config --global --unset skills.bot.helper || true
 
   run bash "${start}" owner maro/x 5
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"skills.bot.helper"* ]]
+
+  run bash "${BATS_TEST_DIRNAME}/oe" worktree add 5
   [ "${status}" -eq 3 ]
   [[ "${output}" == *"skills.bot.helper"* ]]
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]

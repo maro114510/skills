@@ -271,6 +271,22 @@ JSON
   [ -z "$(marker_lines)" ]
 }
 
+@test "a start preserves a manually created worktree of the same clone and writes no marker" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true}]}
+JSON
+  git worktree add -q -b feat/issue-5 "${wt}" origin/feat/issue-5
+  echo mine >"${wt}/notes"
+
+  run --separate-stderr bash "${oe}" start owner o/r 5
+
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  [ "$(cat "${wt}/notes")" = mine ]
+  [ "$(git -C "${wt}" branch --show-current)" = feat/issue-5 ]
+  [ -z "$(marker_lines)" ]
+}
+
 @test "a start from a copy of oe with no pr-owner skill beside it exits 3, which no retry changes, and creates nothing" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true}]}

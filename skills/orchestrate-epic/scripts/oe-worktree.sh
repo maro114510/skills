@@ -19,8 +19,8 @@
 # | remove | Removes the worktree and the local Issue branch, discarding unpushed work |
 #
 # - add replaces a leftover worktree at the path, so a fresh agent starts from what origin holds.
-# - Only a worktree of this clone is ever replaced or removed; any other directory at the path stays.
-# - With --start-id, add marks the new worktree and remove checks the mark before removing it.
+# - Only a worktree marked by oe in this clone is ever replaced or removed. Manual worktrees and other paths stay.
+# - add records the start ID (empty for a direct add). With --start-id, remove requires a matching ID.
 #   Once that worktree is gone, retries can finish deleting its branch until another add takes over.
 # - A per-Issue file lock covers replacement and removal, including the ownership check.
 #
@@ -31,7 +31,7 @@
 # | 0 | Done |
 # | 1 | Git failed, or the branch is not on origin for add --detach |
 # | 2 | The arguments are invalid, or this is not a Git repository |
-# | 3 | The path holds something oe did not create, a worktree oe did not create has the Issue branch checked out for add, or the checked-out tree cannot act as the Bot, as with submodules; each stays until a person changes it |
+# | 3 | The path holds something oe did not create, another worktree holds the Issue branch for add, or Bot settings refuse; each stays until a person changes it |
 # | 4 | The worktree or pending branch cleanup no longer belongs to the requested start |
 set -uo pipefail
 
@@ -94,22 +94,26 @@ lock_worktree() {
   fi
 }
 
-# Succeeds when $wt is the top of a worktree of this clone, not just a directory that happens to sit there.
-is_our_worktree() {
-  local top there
+# Prints the Git directory of a worktree that oe created in this clone.
+owned_worktree_gitdir() {
+  local top there gitdir
+  [[ ! -L "${wt}" && -f "${wt}/.git" ]] || return 1
   top="$(git -C "${wt}" rev-parse --show-toplevel 2>/dev/null)" || return 1
   there="$(git -C "${wt}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || return 1
-  [[ "$(cd "${top}" && pwd -P)" == "$(cd "${wt}" && pwd -P)" ]] &&
-    [[ "$(cd "${there}" && pwd -P)" == "$(cd "${common}" && pwd -P)" ]]
+  [[ "$(cd "${top}" && pwd -P)" == "$(cd "${wt}" && pwd -P)" &&
+    "$(cd "${there}" && pwd -P)" == "$(cd "${common}" && pwd -P)" ]] || return 1
+  gitdir="$(git -C "${wt}" rev-parse --absolute-git-dir)" || return 1
+  [[ -f "${gitdir}/oe-start-id" ]] || return 1
+  printf '%s\n' "${gitdir}"
 }
 
 # Removes the worktree at $wt when there is one, and fails on anything else there.
 # Pruning first drops the registration of a worktree whose directory is gone, which would block the path and the branch.
 remove_worktree() {
   git worktree prune || fail "cannot prune deleted worktrees"
-  [[ -e "${wt}" ]] || return 0
-  is_our_worktree || {
-    echo "oe worktree: ${wt} is not a worktree of this clone, so it stays" >&2
+  [[ -e "${wt}" || -L "${wt}" ]] || return 0
+  owned_worktree_gitdir >/dev/null || {
+    echo "oe worktree: ${wt} is not a worktree created by oe in this clone, so it stays" >&2
     exit 3
   }
   git worktree remove --force "${wt}" || fail "cannot remove ${wt}"
@@ -119,9 +123,8 @@ if [[ "${cmd}" == remove ]]; then
   lock_worktree
   if [[ -n "${start_id}" ]]; then
     if [[ -e "${wt}" || -L "${wt}" ]]; then
-      if ! is_our_worktree ||
-        ! worktree_gitdir="$(git -C "${wt}" rev-parse --absolute-git-dir)" ||
-        [[ ! -f "${worktree_gitdir}/oe-start-id" || "$(<"${worktree_gitdir}/oe-start-id")" != "${start_id}" ]]; then
+      if ! worktree_gitdir="$(owned_worktree_gitdir)" ||
+        [[ "$(<"${worktree_gitdir}/oe-start-id")" != "${start_id}" ]]; then
         echo "oe worktree: ${wt} does not belong to start ${start_id}" >&2
         exit 4
       fi
@@ -153,7 +156,7 @@ fi
 tracking="refs/remotes/origin/${branch}"
 # A clone that opted in but cannot act as the Bot refuses here, before a fetch could use the
 # person's credential.
-bot_config_ready || exit 1
+bot_config_ready || exit 3
 # ls-remote exits 2 only when origin answered and holds no such branch, so a failed read is never taken for a missing branch.
 bot_git ls-remote --quiet --exit-code --heads origin "refs/heads/${branch}" >/dev/null
 case $? in
@@ -173,29 +176,31 @@ git rev-parse --verify --quiet "${tracking}^{commit}" >/dev/null || fail "cannot
 
 lock_worktree
 remove_worktree
-# Git refuses a branch another worktree has checked out, and oe's own one is gone by now, so the one that holds it is a person's.
-if ((detach == 0)) && grep -qxF "branch ${branch_ref}" < <(git worktree list --porcelain); then
-  echo "oe worktree: ${branch} is checked out in a worktree oe did not create, so it stays" >&2
-  exit 3
-fi
-rm -f "${cleanup}" || fail "cannot clear branch cleanup for Issue #${n}"
 mkdir -p "${root}" || fail "cannot create ${root}"
 if ((detach)); then
   git worktree add --quiet --detach "${wt}" "${tracking}" || fail "cannot create ${wt} at the head of ${branch}"
-elif [[ -n "${start}" ]]; then
-  git worktree add --quiet --track -B "${branch}" "${wt}" "${start}" ||
-    fail "cannot create ${wt} on ${branch}"
 else
-  git worktree add --quiet --no-track -B "${branch}" "${wt}" "${tracking}" ||
-    fail "cannot create ${wt} on ${branch} from ${fetched}"
+  track=--no-track
+  [[ -z "${start}" ]] || track=--track
+  # Git detects branch reservations even when worktree list reports a detached HEAD during rebase.
+  if ! message="$(LC_ALL=C git worktree add --quiet "${track}" -B "${branch}" "${wt}" "${start:-${tracking}}" 2>&1)"; then
+    printf '%s\n' "${message}" >&2
+    case "${message}" in
+    "fatal: '${branch}' is already used by worktree at "* | "fatal: '${branch}' is already checked out at "*) exit 3 ;;
+    esac
+    fail "cannot create ${wt} on ${branch}"
+  fi
+  [[ -z "${message}" ]] || printf '%s\n' "${message}" >&2
 fi
-if [[ -n "${start_id}" ]] && {
-  ! worktree_gitdir="$(git -C "${wt}" rev-parse --absolute-git-dir)" ||
-  ! printf '%s\n' "${start_id}" >"${worktree_gitdir}/oe-start-id"
-}; then
-  remove_worktree
+if ! worktree_gitdir="$(git -C "${wt}" rev-parse --absolute-git-dir)" ||
+  ! printf '%s\n' "${start_id}" >"${worktree_gitdir}/oe-start-id"; then
+  git worktree remove --force "${wt}" >/dev/null 2>&1 || true
   fail "cannot record the start ID of ${wt}"
 fi
+rm -f "${cleanup}" || {
+  remove_worktree
+  fail "cannot clear branch cleanup for Issue #${n}"
+}
 # The Issue branch can bring settings the shared checkout lacks, such as submodules, which every retry would check out again.
 bot_config_ready "${wt}" || {
   git worktree remove --force "${wt}" >/dev/null 2>&1 || true
