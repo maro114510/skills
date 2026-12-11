@@ -386,6 +386,31 @@ refute_called() { ! called "$1"; }
   has_line "LINKED #12"
 }
 
+@test "a created PR's body ends with the create-pr marker line after a blank line" {
+  stub_state $'Body\n\nCloses #12'
+  create
+  [ "${rc}" -eq 0 ]
+  [ "$(tail -n 2 "${STUB_DIR}/created_body")" = $'\n<!-- created-by: create-pr -->' ]
+  grep -qx "Closes #12" "${STUB_DIR}/created_body"
+}
+
+@test "a body that already ends with the create-pr marker gets no second one" {
+  stub_state $'Body\n\n<!-- created-by: create-pr -->'
+  create
+  [ "${rc}" -eq 0 ]
+  [ "$(grep -c -- "<!-- created-by: create-pr -->" "${STUB_DIR}/created_body")" -eq 1 ]
+}
+
+@test "--link rewriting an existing PR body adds no create-pr marker" {
+  stub_state ""
+  printf 'Closes #12\n' >"${STUB_DIR}/body"
+  echo 2 >"${STUB_DIR}/open.12"
+  invoke --link 7
+  [ "${rc}" -eq 0 ]
+  grep -qx "Related #12 (2 open sub-issues remain)" "${STUB_DIR}/edited_body"
+  ! grep -q -- "created-by" "${STUB_DIR}/edited_body"
+}
+
 @test "gh-merge-base of the current branch is the base" {
   stub_state $'Closes #12'
   echo develop >"${STUB_DIR}/merge-base.feat-x"
