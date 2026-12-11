@@ -52,6 +52,7 @@ oe starts each agent only through oe start, edits no code, never merges a PR, an
 - Reviews the PR's code and submits Changes requested when something must change
 - Updates a PR's branch with the base branch through GitHub when it needs a merged sibling PR
 - Stops the session
+- Stops a running agent at once by sending a termination signal to its watcher, whose process the Issue's run record names
 - Approves and merges a PR that oe marked ready for review, or marks a draft ready by hand to merge it before a verdict
 - Converts a PR to a draft to hold it, and marks it ready by hand to release it
 - Deletes an Issue's branch to start it over, then confirms the change in the session
@@ -273,6 +274,9 @@ sequenceDiagram
 - An agent that needs more than 2 hours is stopped, and its unpushed work is lost. Of 370 measured runs that gave a result, 2 ran longer than 2 hours
 - Agents are harness sessions of their own: they do not appear under the session in the harness, do not inherit its model choice, and are billed apart from it
 - Agents run with every permission their harness can grant without a person, so nothing stops a command an agent runs, in its worktree or anywhere else the host's user can reach. The owner chose this over managing each harness's settings
+- An agent can use the person's GitHub token and the Bot's token, so "The AI never merges and never enables auto-merge", and leaving every other repository of the account alone, rest on the agents' prompts only. Requiring an approval on `main` would stop only the Bot's token and would turn the owner's own merges into bypasses, so it is not used
+- A watcher that fails to launch leaves a live marker with no agent, and the Issue is held when the marker expires. oe start reports the failure only when the watcher exits within 10 seconds, before it takes over the run record
+- The run record belongs to one clone's worktree root, so a second clone of the repository on the same host can start an agent beside one that still runs
 - An agent reads the marker and then writes, so a start that replaces the marker between the two lets one late write count for the newer start
 - When the agents and the person write as one account, a person's push counts as an Owner's result, and a person's comment or review cannot be told from an agent's
 - oe ready reads only the newest PR with an Issue's branch name, so a newer PR from a fork with that name hides the Issue's own PR
