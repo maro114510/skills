@@ -394,6 +394,14 @@ refute_called() { ! called "$1"; }
   grep -qx "Closes #12" "${STUB_DIR}/created_body"
 }
 
+@test "a body file without a final newline still gets a blank line before the create-pr marker" {
+  stub_state ""
+  printf 'Body' >"${STUB_DIR}/input_body"
+  create
+  [ "${rc}" -eq 0 ]
+  [ "$(cat "${STUB_DIR}/created_body")" = $'Body\n\n<!-- created-by: create-pr -->' ]
+}
+
 @test "a body that already ends with the create-pr marker gets no second one" {
   stub_state $'Body\n\n<!-- created-by: create-pr -->'
   create
