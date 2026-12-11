@@ -106,7 +106,8 @@ When the person asks in this conversation for a change to an Issue's work, such 
 
 A person who wants an Issue started over deletes its branch on GitHub and answers its hold here, and a person who repairs it by hand does that on GitHub. Never start a general agent to repair an Issue, because it leaves no working marker.
 
-For each line to start, run its start command exactly as printed, an `oe start` call that runs every step the start needs and starts the agent itself, in this harness's non-interactive mode, under a watcher that stops it after 2 hours and records its end on GitHub. Act on the exit code:
+For each line to start, run its start command exactly as printed, an `oe start` call that runs every step the start needs and starts the agent itself, in this harness's non-interactive mode, under a watcher that stops it after 2 hours and records its end on GitHub.
+Run `oe start` outside your harness's sandbox, such as with Claude Code's `dangerouslyDisableSandbox: true`: the watcher leaves the shell tool's process group but not its sandbox, so a sandbox confines the watcher and the agent, and one that ends with the tool command kills both. Act on the exit code:
 
 | Exit | Action |
 |---|---|
