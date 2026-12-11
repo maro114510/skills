@@ -112,8 +112,11 @@ anything_left() {
 # Stops the agent's process group and every process working in the worktree: a termination signal first, then a
 # kill after the grace for whatever still runs.
 stop_agent() {
-  local waited=0 users=()
-  read -r -d '' -a users < <(worktree_users) || true
+  local waited=0 users=() list
+  # A command substitution, unlike a process substitution, leaves $! alone, so a stop that runs between starting a
+  # process and reading $! never makes $! name the wrong process.
+  list="$(worktree_users)"
+  read -r -d '' -a users <<<"${list}" || true
   anything_left ${users[@]+"${users[@]}"} || return 0
   ((${#users[@]} == 0)) || say "stopping ${#users[@]} process(es) still working in ${worktree}: ${users[*]}"
   signal_agent TERM
