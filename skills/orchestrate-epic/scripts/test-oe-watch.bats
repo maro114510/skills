@@ -53,7 +53,49 @@ setup() {
 }
 
 teardown() {
+  [ ! -f "${tmp}/bystanders" ] || xargs kill -KILL <"${tmp}/bystanders" 2>/dev/null || true
   stop_watchers
+}
+
+# Succeeds once process $1 runs sleep, so the directory it was started in is its working directory.
+runs_sleep() {
+  [ "$(ps -o comm= -p "$1" 2>/dev/null | sed 's|.*/||')" = sleep ]
+}
+
+# Starts a sleep that no agent started, working in directory $1, and prints its process ID.
+# With $2 set to tty, it gets a terminal of its own from a parent that waits outside the worktree.
+bystander() {
+  local pid
+  if [ "${2:-}" = tty ]; then
+    (cd / && exec python3 -I -c 'import os, pty, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.chdir(sys.argv[1])
+    os.execvp("sleep", ["sleep", "1000"])
+open(sys.argv[2], "w").write(str(pid))
+os.waitpid(pid, 0)' "$1" "${tmp}/tty-pid") </dev/null >/dev/null 2>&1 3>&- &
+    echo $! >>"${tmp}/bystanders"
+    eventually 10 test -s "${tmp}/tty-pid" || return 1
+    pid="$(cat "${tmp}/tty-pid")"
+  else
+    (cd "$1" && exec sleep 1000) </dev/null >/dev/null 2>&1 3>&- &
+    pid=$!
+  fi
+  echo "${pid}" >>"${tmp}/bystanders"
+  eventually 10 runs_sleep "${pid}" || return 1
+  echo "${pid}"
+}
+
+# Starts an Owner whose agent waits, runs bystander with $@ while it does, then lets the agent exit, so the
+# watcher sweeps the worktree with the bystander running. Prints the bystander's process ID.
+sweep_beside() {
+  local pid
+  FAKE_AGENT_MODE=release CLAUDECODE=1 bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null 2>&1 || return 1
+  eventually 10 test -f "${agent}/pid" || return 1
+  pid="$(bystander "$@")" || return 1
+  touch "${agent}/release"
+  eventually 15 watcher_done || return 1
+  echo "${pid}"
 }
 
 alive() {
@@ -534,4 +576,32 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   sleep 3
   [ ! -e "${agent}/pid" ]
   [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+}
+
+@test "the sweep leaves alone a process with a terminal working in the worktree" {
+  export OE_KILL_GRACE=1
+
+  pid="$(sweep_beside "${wt}" tty)"
+
+  alive "${pid}"
+  [ "$(comment_bodies)" = "$(end_record "$(marker_start_id)")" ]
+}
+
+@test "the sweep leaves alone a process in a sibling worktree whose path shares the worktree's as a prefix" {
+  export OE_KILL_GRACE=1
+  mkdir -p "${wt}0"
+
+  pid="$(sweep_beside "${wt}0")"
+
+  alive "${pid}"
+  [ "$(comment_bodies)" = "$(end_record "$(marker_start_id)")" ]
+}
+
+@test "the sweep leaves alone a process working outside the worktree" {
+  export OE_KILL_GRACE=1
+
+  pid="$(sweep_beside "${tmp}")"
+
+  alive "${pid}"
+  [ "$(comment_bodies)" = "$(end_record "$(marker_start_id)")" ]
 }
