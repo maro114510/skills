@@ -2,10 +2,10 @@
 name: orchestrate-epic
 description: >
   Turn a GitHub Epic's child Issues into verified PRs in dependency order.
-  A loop asks oe ready for each Issue's next action, starts a fresh pr-owner agent to implement or repair one Issue and a fresh pr-verify agent to check one PR head SHA, and waits for GitHub to change with oe wait, with agents and the wait running in the background where the harness allows, so waiting costs no tokens there.
+  A loop asks oe ready for each Issue's next action, has oe start run a fresh pr-owner agent to implement or repair one Issue and a fresh pr-verify agent to check one PR head SHA, each in the harness's non-interactive mode under a watcher that bounds it and records its end on GitHub, and waits for GitHub to change with oe wait, in the background where the harness allows, so waiting costs no tokens there.
   State lives on GitHub only, so rerunning with the same Epic resumes from anywhere.
   The AI never merges and never enables auto-merge: an engineer or repository automation merges, and a merged dependency starts the next Issue.
-  Invoking it is consent to push branches and open PRs; ending the session stops everything.
+  Invoking it is consent to push branches and open PRs; ending the session stops new starts, and each running agent ends under its watcher.
   Use when the user runs it to implement an Epic — "Epic を実装して", "この Epic を進めて", "Issue 群を順に実装して", "オーケストレーションして".
 disable-model-invocation: true
 argument-hint: "epic <number|url> [repo <owner/repo>] [max-agents <n>]"
@@ -17,6 +17,10 @@ Drive an Epic's child Issues to verified PRs, one step per fresh agent, with eve
 
 `<skill-dir>` is the directory containing this file, and `<skills-root>` is its parent.
 `oe` below means `bash <skill-dir>/scripts/oe`; each subcommand's header documents its arguments, output, and exit codes.
+
+## Upgrading from a version where the session started agents
+
+An agent such a session started has no watcher, so nothing records its end: its Issue waits until its marker expires, 2 hours and 10 minutes after its start. Let those agents finish, and stop their sessions, before resuming with this version.
 
 ## Upgrading from a version without start IDs
 
@@ -102,29 +106,27 @@ When the person asks in this conversation for a change to an Issue's work, such 
 
 A person who wants an Issue started over deletes its branch on GitHub and answers its hold here, and a person who repairs it by hand does that on GitHub. Never start a general agent to repair an Issue, because it leaves no working marker.
 
-For each line to start, run its start command exactly as printed, an `oe start` call that runs every step the start needs.
-On a nonzero exit, start no agent for that Issue this pass, because the next `oe ready` reads it again.
-On exit 3, every later start fails the same way until a person fixes the cause: show the error `oe start` printed to the person, with the Issue named as a link, unless you showed the same error in this conversation, and start nothing for that Issue this pass. Never record it with `oe hold`, because an answer to a hold starts an Owner and enters the Issue body's decisions.
-On exit 0, pass all lines before the last, in order, as the agent's whole prompt. The last line is the `oe end` command for this start, which is never part of the prompt.
-Start the agent in the background where your harness can, so the loop keeps running while it works:
+For each line to start, run its start command exactly as printed, an `oe start` call that runs every step the start needs and starts the agent itself, in this harness's non-interactive mode, under a watcher that stops it after 2 hours and records its end on GitHub.
+Run `oe start` outside your harness's sandbox, such as with Claude Code's `dangerouslyDisableSandbox: true`: the watcher leaves the shell tool's process group but not its sandbox, so a sandbox confines the watcher and the agent, and one that ends with the tool command kills both. Act on the exit code:
 
-| Start command | Agent type | Prompt |
-|---|---|---|
-| `oe start owner …` | `pr-owner` | All lines before the last |
-| `oe start verifier …` | `pr-verify` | All lines before the last |
+| Exit | Action |
+|---|---|
+| 0 | The agent runs on its own. Count it as running, and never start, stop, or end it yourself |
+| 3 | Every later start fails the same way until a person fixes the cause: show the error `oe start` printed to the person, with the Issue named as a link, unless you showed the same error in this conversation, and start nothing for that Issue this pass. Never record it with `oe hold`, because an answer to a hold starts an Owner and enters the Issue body's decisions |
+| 5 | An earlier start for the Issue still runs on this host. Start nothing for it this pass. When the same Issue's start exits 5 again on a later pass, show the person the error `oe start` printed, once in this conversation with the Issue named as a link, because a process its run record names keeps the Issue from starting until that process ends or the person stops it |
+| Other | Show the error and start nothing for that Issue this pass, because the next `oe ready` reads it again |
 
-- Start it with the tool the Harnesses table below names for the tools you have.
-- Never give an agent anything else: no PR body, earlier report, or summary, because a Verifier must see only the Issue and the code.
+Never start an agent with your harness's own agent or subagent tool: it has no watcher, so its end never reaches GitHub and its Issue waits until the marker expires.
 
 ### Harnesses
 
-Pick the first row whose tools you have, by the tool names and parameters you see, never by environment variables:
+Pick the first row whose shell tool you have, by the tool names and parameters you see:
 
-| Harness | Start an agent | Run the wait |
-|---|---|---|
-| Claude Code: `Agent` tool | `Agent` with `run_in_background: true`. A plugin install registers the agent as `skills:pr-owner` or `skills:pr-verify`; use the bare name when only that resolves | Bash with `run_in_background: true` |
-| OpenCode V2: `subagent` tool with an `agent` parameter | `subagent` with `agent` set to the agent type and `background: true` | `shell` with `background: true` |
-| DSH: `subagent` tool without an `agent` parameter | `subagent` with `name` set to `<role>-<n>`, `<role>` being `owner` or `verifier` and `<n>` the Issue number, `description` naming the role and the Issue, and `prompt` set to the prompt from 2.2. DSH has no agent types, so the prompt alone defines the agent, and the call returns its name at once while it runs in the background | `bash` with `run_in_background: true`, and `--timeout 1800` added to the `oe wait` command, because DSH puts no time limit on a background command |
+| Harness | Run the wait |
+|---|---|
+| Claude Code: `Bash` tool | `Bash` with `run_in_background: true` |
+| OpenCode V2: `shell` tool | `shell` with `background: true` |
+| DSH: `bash` tool with a `run_in_background` parameter | `bash` with `run_in_background: true`, and `--timeout 1800` added to the `oe wait` command, because DSH puts no time limit on a background command |
 
 ### 2.3 Wait
 
@@ -136,20 +138,19 @@ bash <skill-dir>/scripts/oe wait <repo> <epic> --max-agents <cap>
 
 `<cap>` is `max-agents`, or the number of running agents when a start failed or was refused in this pass, so the wait does not return that Issue again at once.
 
-Never stop a wait to start another, and never start a wait while one of its waits runs. A running wait returns with the Issue's new action when an agent pushes, asks, or gives a verdict, because that changes the Issue's line in `oe ready`.
-The harness wakes you when an agent ends or the wait returns, and whichever comes first is handled below.
+Never stop a wait to start another, and never start a wait while one of its waits runs. A running wait returns with the Issue's new action when an agent pushes, asks, or gives a verdict, or when its watcher records its end, because each changes the Issue's line in `oe ready`.
+The harness wakes you when the wait returns.
 
 | Wake | Action |
 |---|---|
-| An agent ended | Run `oe worktree remove <n>` for its Issue, and go to 2.1. Its final line goes into the summary only |
 | The wait exited 0, 3, or 5 | Go to 2.1 |
 | The wait exited 1 | Every read failed until its timeout: go to 2.1 |
 | The harness stopped the wait, as on a time limit | Go to 2.1 |
 
 ## Step 3: End the session
 
-1. Start nothing new, and stop the wait if one is still running, so it never wakes the session after it ends. Wait for each agent the latest `wait-agent` lines name to end, then run `oe worktree remove <n>` for it.
-2. Report to the user in Japanese with the format below, from the last `oe ready` output and the agents' final lines. Show first each open hold or question that 2.2 has not shown yet, and record a reply to it as 2.2 says.
+1. Start nothing new, and stop the wait if one is still running, so it never wakes the session after it ends. Leave each agent the latest `wait-agent` lines name running: its watcher records its end and removes its worktree, and a later session reads the result from GitHub.
+2. Report to the user in Japanese with the format below, from the last `oe ready` output. Show first each open hold or question that 2.2 has not shown yet, and record a reply to it as 2.2 says.
 
 ```markdown
 ## orchestrate-epic: Epic [<Epic のタイトル>](https://github.com/<repo>/issues/<epic>) を終了しました

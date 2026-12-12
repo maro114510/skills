@@ -12,7 +12,7 @@ Each part does one job and stores no state of its own. State lives on GitHub onl
 
 | Part | Job | Does not | Uses |
 |---|---|---|---|
-| orchestrate-epic session | Started by a person on one Epic. Gets each Issue's next action from oe ready, starts each agent it needs with the oe start command that oe ready prints, up to its `max-agents` argument at once, and waits with oe wait until the next actions change or an agent ends. When an agent ends, it records the end through oe end, with the oe end command that oe start printed for that agent, or with the one on the Issue's wait-agent line when it lost oe start's output. It uses a wait-agent line's command only when it can identify the ended agent as the start that line names. Otherwise the 6 hours apply. It is the person's only window: it shows every Issue that waits on the person in its conversation, with the decision and options, and records the person's reply, and each change they ask for, through oe. It ends only as Waiting under Decisions says | Merge, enable auto-merge, approve, or close anything. Write to GitHub except through oe. Edit code or touch the shared checkout. Decide a next action other than from oe ready. Ask a person a question of its own | oe, pr-owner, pr-verify |
+| orchestrate-epic session | Started by a person on one Epic. Gets each Issue's next action from oe ready, runs the oe start command that oe ready prints for each agent it needs, up to its `max-agents` argument at once, and waits with oe wait until the next actions change. It learns an agent's end only from GitHub, where the agent's watcher records it. It is the person's only window: it shows every Issue that waits on the person in its conversation, with the decision and options, and records the person's reply, and each change they ask for, through oe. It ends only as Waiting under Decisions says | Merge, enable auto-merge, approve, or close anything. Write to GitHub except through oe. Edit code or touch the shared checkout. Decide a next action other than from oe ready. Ask a person a question of its own. Start, stop, or end an agent other than through oe start | oe |
 
 ### Agents
 
@@ -31,16 +31,16 @@ Each part does one job and stores no state of its own. State lives on GitHub onl
 
 ### oe
 
-oe starts no agent, edits no code, never merges a PR, and never writes to a PR's branch.
+oe starts each agent only through oe start, edits no code, never merges a PR, and never writes to a PR's branch.
 
 | Part | Job | Writes to |
 |---|---|---|
-| oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title. A wait-agent line carries the oe end command for the working marker's start, so a session that lost oe start's output to a compaction still records the end of an agent whose marker is live | A local cache of each open Issue's line, per repository and Epic, which only saves reads |
-| oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and prints the agent's prompt and the oe end command for this start | The working marker in the Issue body, and the PR's draft state as Draft state under Source of Truth says |
+| oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title | A local cache of each open Issue's line, per repository and Epic, which only saves reads |
+| oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and starts the agent as Agent process under Source of Truth says. It starts nothing while an earlier start for the Issue still runs on the host | The working marker in the Issue body, the PR's draft state as Draft state under Source of Truth says, and the start's run log on the host |
 | oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | oe ready's local cache |
 | oe hold | Records the hold question supplied by oe ready | An Issue comment |
 | oe brief | Builds the brief handed to an Owner or a Verifier | Nothing for an Owner. For a Verifier, a pending verify status on its SHA, which oe ready never counts |
-| oe end | Records that an agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record contains the ID and takes its time from GitHub. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
+| oe end | Run by an agent's watcher once the agent has stopped. Records that the agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record contains the ID and takes its time from GitHub. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
 | oe worktree | Creates an agent's worktree outside the shared checkout, on the Issue branch for an Owner and detached at its head for a Verifier, and removes it after the agent ends. When origin has no Issue branch, it creates the branch locally from the base branch, and the Owner's first push creates it on origin | A local worktree and branch |
 | oe question | Writes an Owner's question in a fixed format, and records the person's answer, request, or re-run request from the session's conversation | An Issue comment for each record, and the decision each record but a question carries, in the Issue body's decisions section |
 | oe verdict | Writes a Verifier's verdict, and its findings as Findings under Source of Truth says | A commit status on the SHA, the findings block in the PR body, and the PR's draft state as Draft state under Source of Truth says |
@@ -52,6 +52,7 @@ oe starts no agent, edits no code, never merges a PR, and never writes to a PR's
 - Reviews the PR's code and submits Changes requested when something must change
 - Updates a PR's branch with the base branch through GitHub when it needs a merged sibling PR
 - Stops the session
+- Stops a running agent at once by sending a termination signal to its watcher, whose process the Issue's run record names
 - Approves and merges a PR that oe marked ready for review, or marks a draft ready by hand to merge it before a verdict
 - Converts a PR to a draft to hold it, and marks it ready by hand to release it
 - Deletes an Issue's branch to start it over, then confirms the change in the session
@@ -63,7 +64,8 @@ oe starts no agent, edits no code, never merges a PR, and never writes to a PR's
 |---|---|
 | The AI never merges and never enables auto-merge | The merge conditions, such as the merge grant, the expected-SHA merge, and the post-merge freeze. They are dropped because the AI never merges |
 | No Issue starts until every Issue it depends on is closed as completed | Dependencies done before starting |
-| No agent starts on an Issue while its working marker is live | No double start |
+| No agent starts on an Issue while its working marker is live, or while an earlier start's watcher or agent for the Issue still runs on the host | No double start |
+| Every agent runs under a watcher that stops it 2 hours after its start by the wall clock and records its end however it exits, so, unless the watcher itself is killed in a way it cannot catch, a working marker expires only after its agent has stopped | A bounded run whose end always reaches GitHub |
 | A verdict is written as a commit status on the SHA that was checked, and is not written once that SHA is no longer the PR's head | Verdict bound to the SHA |
 | A Verifier receives only the Issue, the SHA, and the base branch, never the PR body or the Owner's report | Verifier never sees the worker's report |
 | Every Owner and Verifier starts fresh for one job and ends when the job is done | A fresh agent per step |
@@ -131,11 +133,19 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - A push, a question, or a verdict gives a marker its result only when the start the marker records wrote it. An agent writes one only while the Issue's marker still holds its own start time, read just before it writes, and otherwise ends without writing, so a late write from an expired or replaced start never counts for a newer one
   - A marker that gives its result never holds the Issue, whether or not it has an end time
   - A marker with an end time and no result stays live for 2 minutes after the end, one poll interval, so a push or a verdict that GitHub shows late is not held, and ended with no result after that
-  - A marker with no end time is live until it gives its result or 6 hours pass since its start time, and expired with no result after that. The 6 hours cover only a session that died with its agents, and a session that lost oe start's output and cannot tell which start an ended agent's was, so it is far longer than a run
-  - The end time is the GitHub timestamp of the first trusted end record for the current start ID. A marker line with an inline end time is no marker. Without a recorded end, the 6-hour fallback applies
+  - A marker with no end time is live until it gives its result or 2 hours and 10 minutes pass since its start time, and expired with no result after that. The 10 minutes past the agent's 2-hour limit cover stopping it and the watcher's retries of its end record, so a marker expires only after its agent has stopped, and only an end record that could not be written leaves a marker to expire
+  - The end time is the GitHub timestamp of the first trusted end record for the current start ID. A marker line with an inline end time is no marker. Without a recorded end, the expiry applies
   - oe end checks the working marker before appending its end record. If a successor starts during the write, the record still belongs to the earlier start ID. Worktree replacement and removal use a lock in the shared checkout, so cleanup can only remove the worktree marked for the ended start
   - Before the first session that writes start IDs, let agents finish, stop the older sessions, and upgrade every orchestration checkout for the repository. Older readiness readers ignore markers with a start ID and can schedule a second agent for the same Issue
   - An answer or a re-run request newer than a marker ends it, so it starts the next agent instead of holding the Issue again
+- Agent process
+  - oe start starts the agent in the non-interactive mode of the harness the session runs in, chosen from the variable that harness sets in its shell: `CLAUDECODE` for Claude Code, `OPENCODE_SESSION_ID` for OpenCode, and `DSH_SESSION_ID` for DeepSeek Harness. When none or more than one is set, it starts nothing and writes no marker
+  - The agent's only input is the prompt oe start builds, and it runs in its own worktree as a harness session of its own, so it inherits neither the session's conversation nor its model choice, and runs with every permission its harness can grant without a person, so no harness setting has to allow its tools
+  - oe start leaves a watcher in a process session of its own, which starts the agent in a process group of its own and waits for it, so stopping or losing the session stops neither
+  - The watcher stops the agent 2 hours after the start by the wall clock, read at least every 30 seconds, so a host that slept stops it on waking. It signals the agent's process group, and every process without a terminal whose working directory is in the worktree, to terminate, and kills those still running 30 seconds later, because a harness may run a tool command in a process session of its own. A termination or hangup signal to the watcher stops the agent the same way first
+  - Once the agent has exited, the watcher stops what it left in its group or in the worktree the same way, then runs oe end for its start, and runs it again for up to 5 minutes while it fails. oe end's check of the marker keeps a late end from ending a newer start
+  - While a watcher runs, the host keeps one run record per Issue, under the worktree root, with the start ID, the watcher's process, and the agent's process group. oe start starts nothing while either process of the record still runs, so a replacement never removes a worktree an agent still uses. The watcher removes the record after oe end
+  - Each start keeps a run log on the host, with the agent's output and the watcher's own lines: the start, the agent's exit status or its stop, and the result of oe end. It stays after the worktree is removed, and no oe command reads it, so it serves only a person tracing a run. The agent's own transcript stays in its harness's session store, found by the worktree path and the time between the run log's start and exit lines
 - Repair signals
   - No PR exists yet
   - The PR conflicts with the base branch
@@ -220,31 +230,32 @@ sequenceDiagram
   E-->>O: Start an Owner for A
   O->>E: start
   E->>G: Write the working marker on A
-  O->>+W: Start with A
-  W->>G: Push and open the PR
-  W-->>-O: End
-  O->>E: end
-  E->>G: Write the end time in the working marker on A
+  E->>+W: Start with A under a watcher
   O->>E: wait
+  W->>G: Push and open the PR
+  W-->>-E: Exit
+  E->>G: The watcher records the end of A's start
   E->>G: Poll
   E-->>O: Start a Verifier for A
   O->>E: start
   E->>G: Write the working marker on A
-  O->>+V: Start with only the Issue, the SHA, and the base branch
+  E->>+V: Start with only the Issue, the SHA, and the base branch, under a watcher
+  O->>E: wait
   V->>E: verdict success
   E->>G: Put a success status on the SHA and mark the PR ready for review
-  V-->>-O: End
-  O->>E: end
-  E->>G: Write the end time in the working marker on A
-  O->>E: wait
+  V-->>-E: Exit
+  E->>G: The watcher records the end of A's start
   H->>G: Review, approve, and merge
   E-->>O: A closed, start an Owner for B
 ```
 
 | Case | What happens |
 |---|---|
-| An Owner ends with no push and no question | The session runs oe end. 2 minutes later oe ready supplies a hold question with **A. Ask an Owner to try again** and **B. Start over**. A reply of **A** records the decision to try again and releases the hold |
-| The session dies with its agents | No end is recorded. A session started later waits on each live marker until 6 hours pass since its start, then holds the Issue |
+| An Owner ends with no push and no question | Its watcher runs oe end. 2 minutes later oe ready supplies a hold question with **A. Ask an Owner to try again** and **B. Start over**. A reply of **A** records the decision to try again and releases the hold |
+| An agent crashes, or its harness exits with an error | Its watcher records the end as for any other exit, and the Issue is held 2 minutes later unless the agent gave its result |
+| An agent still runs 2 hours after its start | Its watcher stops it and records the end. Its unpushed work is lost, and the Issue is held unless it gave its result |
+| The session stops | The agents keep running under their watchers, which record their ends. A session started later reads each marker's state from GitHub |
+| The host stops with its agents | No end is recorded. A session started later waits on each live marker until 2 hours and 10 minutes pass since its start, then holds the Issue |
 | Sibling merged | Nothing starts. When the engineer wants B's head to contain A, they update B's branch with GitHub's button, and CI and a Verifier run on the new head |
 
 ## Accepted Risks
@@ -258,9 +269,17 @@ sequenceDiagram
 - oe does not scan for secrets
 - A comment the AI forgot to mark is read as engineer input
 - Writing the working marker is not atomic, so two sessions on the same Epic can start two agents on one Issue. One host runs an Epic at a time
-- When a session dies with its agents, their markers stay live until 6 hours pass since their start: their Issues wait, and a session started in the meantime counts them as running agents
-- When a session that lost oe start's output cannot tell which start an ended agent's was, it records no end, so that Issue waits until 6 hours pass since the marker's start
-- An agent that runs longer than 6 hours has its Issue held while it still works, and an answer then starts a second agent beside it; the first one writes nothing once the second start replaces its marker. Measured Owner runs took at most 89 minutes, and one under an older oe took about 3 hours
+- When the host stops with its agents, or a watcher is killed in a way it cannot catch, their markers stay live until 2 hours and 10 minutes pass since their start: their Issues wait, and a session started in the meantime counts them as running agents
+- A watcher killed in a way it cannot catch leaves its agent running unbounded, and its marker expires while the agent still runs. The run record keeps oe start from starting another agent for the Issue on that host until the agent's process group is gone
+- The watcher spares every process with a terminal, so a person's shell in the worktree survives, and so does whatever an agent runs under tmux, screen, or script: it escapes the 2-hour stop and outlives the worktree's removal
+- An agent that needs more than 2 hours is stopped, and its unpushed work is lost. Of 370 measured runs that gave a result, 2 ran longer than 2 hours
+- Agents are harness sessions of their own: they do not appear under the session in the harness, do not inherit its model choice, and are billed apart from it
+- Agents run with every permission their harness can grant without a person, so nothing stops a command an agent runs, in its worktree or anywhere else the host's user can reach. The owner chose this over managing each harness's settings
+- An agent can use the person's GitHub token and the Bot's token, so "The AI never merges and never enables auto-merge", and leaving every other repository of the account alone, rest on the agents' prompts only. Requiring an approval on `main` would stop only the Bot's token and would turn the owner's own merges into bypasses, so it is not used
+- An agent runs in its worktree, so OpenCode and DeepSeek Harness load the branch's own project configuration, such as its hooks, plugins, and environment, without a trust prompt, and the code under work configures its own Owner and Verifier. Claude Code reads only the user's settings, so its Owner and Verifier also work without the repository's CLAUDE.md, CLAUDE.local.md, `.claude/rules`, and project skills, commands, and subagents, and no skill they follow reads the repository's CLAUDE.md or AGENTS.md in their place
+- The watcher leaves the process group of the shell tool's command but not the harness's OS sandbox. A session that runs oe start in its sandbox confines the watcher and the agent to it, and a sandbox that ends with the command, such as bwrap with `--die-with-parent`, kills both, so the marker waits for its expiry. The skill has the session run oe start outside the sandbox
+- A watcher that fails to launch leaves a live marker with no agent, and the Issue is held when the marker expires. oe start reports the failure only when the watcher exits within 10 seconds, before it takes over the run record
+- The run record belongs to one clone's worktree root, so a second clone of the repository on the same host can start an agent beside one that still runs
 - An agent reads the marker and then writes, so a start that replaces the marker between the two lets one late write count for the newer start
 - When the agents and the person write as one account, a person's push counts as an Owner's result, and a person's comment or review cannot be told from an agent's
 - oe ready reads only the newest PR with an Issue's branch name, so a newer PR from a fork with that name hides the Issue's own PR
@@ -277,12 +296,13 @@ sequenceDiagram
 |---|---|
 | Signals that start a repair Owner | Only the repair signals above. Plain PR comments and review bots start nothing |
 | The default branch's checks | oe ready does not read them. A check run by changed paths shows only what the head commit triggered, so a gate on it missed a broken base and held Issues for checks no child PR runs |
-| Waiting | The session waits in oe wait until oe ready's next actions change or an agent it started ends. When oe ready reads a state that every retry reads the same way, it shows the error and waits for the person's reply instead, with no oe wait running. It ends only when the Epic is done or a person stops it, never after an idle time, failed reads, or every remaining Issue waiting on the person |
+| Waiting | The session waits in oe wait until oe ready's next actions change, which an agent's end does once its watcher records it. When oe ready reads a state that every retry reads the same way, it shows the error and waits for the person's reply instead, with no oe wait running. It ends only when the Epic is done or a person stops it, never after an idle time, failed reads, or every remaining Issue waiting on the person |
 | Agents running at once | 3 Owners and Verifiers combined per session by default, set by the skill's `max-agents` argument |
-| Harnesses | The skill's Harnesses table maps the Executor contract of `development-pipeline.md` onto Claude Code, DeepSeek Harness, and OpenCode V2. Agents start with no view of any other session. The target is a harness that runs oe wait in the background, so idle waiting spends no tokens |
-| Agent mode | The agents declare `mode: subagent`, because OpenCode V2 refuses to start an agent without it as a subagent |
-| Worktrees | An agent's worktree is removed when the agent ends, and unpushed work is discarded |
-| An agent's end | The session records it on GitHub through oe end, because the person decided that an Owner that pushes nothing asks the person at once, and the next action must still come from GitHub. A fixed deadline alone held an Issue for hours after an early end, and held it while a long run still worked |
+| Harnesses | oe start runs each agent in the non-interactive mode of the session's harness, as Agent process says: `claude -p --dangerously-skip-permissions --setting-sources user` for Claude Code, which reads only the user's settings so the branch under work never configures its own agent, and so also skips the repository's instructions, rules, and project skills, as Accepted Risks says, `opencode run --standalone --auto` for OpenCode, whose shared background service no stop would reach without `--standalone`, and `dsh --profile headless --permission-mode danger-full-access --approval-policy never` for DeepSeek Harness. Each grants every permission the harness can grant without a person, because the owner wants no per-harness setting to manage. The harness is read from the variable it sets in its shell, with no new setting, so an agent runs where the person started the session. The skill's Harnesses table maps only how the session runs oe wait in the background, so idle waiting spends no tokens |
+| Agent mode | The agents declare `mode: subagent`, because OpenCode V2 refuses to start an agent without it as a subagent. A non-interactive run reads no agent definition: the prompt names the skill to follow, as it did for a harness without agent types |
+| Worktrees | An agent's worktree is removed by oe end once its watcher saw the agent stop, and unpushed work is discarded. oe start never replaces a worktree while the run record shows its agent or watcher running |
+| An agent's end | Its watcher records it on GitHub through oe end however the agent exits, because the person decided that an Owner that pushes nothing asks the person at once, and the next action must still come from GitHub. The session recorded it before, and an end it forgot or lost to a stop held the Issue for 6 hours. Harness hooks are not used: a hook runs inside the agent's process, so a crash or a kill skips it, while a parent waiting on its child is told however the child ends |
+| An agent's time limit | 2 hours by the wall clock, because neither a hook nor a parent detects a hung agent. Of 370 measured runs that gave a result, 2 ran longer |
 | Acceptance checks | No agent checks a box that needs a human, template boxes included |
 | Answers | The person answers in the session's conversation. The session records the answer through oe, so the next Owner reads it on the Issue |
 | Requests | Recorded on the Issue through oe from the session's conversation, because the Verifier reads only the Issue body, and a change asked on the PR or in a plain Issue comment never reaches it |
@@ -292,6 +312,6 @@ sequenceDiagram
 | Review request | When the agents' bot opens a PR, the step that creates it requests a review from the owner of each Issue the PR closes: its assignees other than the bot and the PR's author, else its author unless it is one of them. Without a bot nothing is requested, and a failed request is reported while the PR stays open. The owner decided on the Issue's owner, over a new git config key or the login of the token outside the bot, because PRs with success verdicts waited unnoticed while the bot's drafts requested nobody. The request is made where the PR is created, so the Owner keeps writing to GitHub only through its own commands |
 | A failure verdict | Repaired by an Owner once per answer, because the person wants the agents to fix it and to be asked only when stuck. Two failures are never compared by criterion, because comparing a model's wording is unreliable |
 | Starting agents | Through oe start, which oe ready prints for each line that starts an agent, because a session that lost the skill to a compaction rebuilt the steps from memory and passed the Epic number as the Issue |
-| Polling | Every 2 minutes, oe wait checks for changes with light reads. A warm cache uses one batched read of the open child Issues' branch heads. A child Issue is read again when it, its branch, its PR, or its checks change, or at a deadline such as a head with no checks for 10 minutes, 2 minutes after a marker's end, or a marker's 6 hours |
+| Polling | Every 2 minutes, oe wait checks for changes with light reads. A warm cache uses one batched read of the open child Issues' branch heads. A child Issue is read again when it, its branch, its PR, or its checks change, or at a deadline such as a head with no checks for 10 minutes, 2 minutes after a marker's end, or a marker's expiry |
 | Open PRs | oe ready reads only the PRs of the child Issues' branches |
 | Rate limit | oe wait waits until the reset time. Any other failed read is tried again at the next poll, and the wait goes on, except a read whose state every retry reads the same way, such as more than 100 review threads, which ends the wait at once so the session shows it to the person |

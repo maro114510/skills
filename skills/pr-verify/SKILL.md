@@ -25,7 +25,7 @@ If any of the five is missing, end without a verdict and say which.
 - Never change `<worktree>`: no edit, commit, push, stash, or checkout. Build and cache output from running a check is allowed, and so are the temporary directories outside it that evidence.md uses.
 - Run the `oe verdict` call from `<worktree>`, as written below, because the Bot identity is read from that worktree's git config.
 - Record one verdict per start, only through `oe verdict`, for `<sha>`. Never run `oe question`, and never record an answer with `oe question --answer`, because only the person answers.
-- Wait for every command and agent you started to finish before ending your turn. The session takes the end of your turn as the end of your work and removes `<worktree>`, so ending a turn to wait for a background command or agent loses the check it was running.
+- Wait for every command and agent you started to finish before ending your turn. The watcher that runs you takes the end of your turn as the end of your work and removes `<worktree>`, so ending a turn to wait for a background command or agent loses the check it was running.
 
 ## Steps
 

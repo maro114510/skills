@@ -67,7 +67,7 @@ structure Marker where
   endedBy : Option Nat
   /-- DD: "stays live for 2 minutes after the end" has passed. -/
   graceOver : Bool
-  /-- DD: "6 hours pass since its start time" has passed. -/
+  /-- DD: "2 hours and 10 minutes pass since its start time" has passed. -/
   expired : Bool
   deriving BEq, Hashable, Repr
 
@@ -243,7 +243,7 @@ def markerState (cfg : Config) (s : St) (m : Marker) : MarkerState :=
     -- DD: "A marker with an end time and no result stays live for 2 minutes after the end, ... and ended
     -- with no result after that"
     | some _ => if m.graceOver then .endedNoResult else .live
-    -- DD: "A marker with no end time is live until it gives its result or 6 hours pass since its start
+    -- DD: "A marker with no end time is live until it gives its result or 2 hours and 10 minutes pass since its start
     -- time, and expired with no result after that"
     | none => if m.expired then .endedNoResult else .live
 
@@ -379,11 +379,11 @@ def Event.label : Event → String
   | .verdict a ok nothing =>
     s!"Verifier start {a} writes a {if ok then "success" else "failure"} verdict{if nothing then " that verified nothing" else ""}"
   | .personDrafts => "the person converts the PR to a draft"
-  | .agentEnd a => s!"start {a} ends, and oe end runs"
+  | .agentEnd a => s!"start {a} ends, and its watcher runs oe end"
   | .agentDies a => s!"start {a} dies without writing"
   | .ci sha ok => s!"CI on commit {sha} {if ok then "succeeds" else "fails"}"
   | .grace => "2 minutes pass after the marker's end"
-  | .expire => "6 hours pass since the marker's start"
+  | .expire => "2 hours and 10 minutes pass since the marker's start"
   | .answer k => match k with
     | .change => "the person answers that the code must change"
     | .noCode => "the person answers that no code changes"
@@ -496,6 +496,9 @@ def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
         { m with endAt := some t, endedBy := some a.id }
       else m
     [(.agentEnd a.id, setAgent { s' with marker } { a with ended := true })]
+  -- DD: "When the host stops with its agents, or a watcher is killed in a way it cannot catch", no end is
+  -- recorded. The marker may also expire while such an agent still runs, which `expire` allows at any time.
+  -- The run record that keeps a second start off the same host is not modeled: it only delays a start.
   let dies : List (Event × St) :=
     if a.emitted then [] else [(.agentDies a.id, { s with agents := s.agents.filter (·.id != a.id) })]
   writes ++ ending ++ dies

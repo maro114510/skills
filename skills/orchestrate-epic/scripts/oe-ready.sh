@@ -65,7 +65,7 @@
 #    its review threads, and the state of its head's checks.
 #    One batched read gives the current branch heads of open Issues, including those with no open pull request.
 #    An open Issue is read again when its update time, its dependencies, its branch, the head of its pull request, that head's verdict or its time, or the light read changed,
-#    or at the time next_deadline in oe-ready.jq gives: a head moved during the read, a working marker's end plus 2 minutes or its 6 hours, or a head's 10 minutes with no checks.
+#    or at the time next_deadline in oe-ready.jq gives: a head moved during the read, a working marker's end plus 2 minutes or its expiry, or a head's 10 minutes with no checks.
 #    Until then its line is the one from the run that read it, so the seconds in its reason are from that run.
 #
 # Read 5 holds the last 20 commits of an open pull request and 100 checks of each commit, and one more read per page gives the rest.

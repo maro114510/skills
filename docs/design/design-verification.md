@@ -11,6 +11,7 @@ A design change to orchestrate-epic is checked by a model before any code implem
 | A counterexample a reviewer can read | An Issue's acceptance criteria, which CI and pr-verify observe by running |
 | | Turning GitHub's response into facts, several Issues at once, two sessions, and concurrent edits of one Issue body |
 | | A write to the draft state that fails, anything between oe verdict's head read, its status, and its mark ready, and a clone that opts out of the draft state |
+| | The watcher, its time limit, and the run record that refuses a second start on the host |
 
 When finding a defect conflicts with keeping the model small, finding the defect wins only for a defect of the kinds listed under Scope.
 
