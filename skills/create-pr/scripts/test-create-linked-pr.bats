@@ -314,6 +314,18 @@ refute_called() { ! called "$1"; }
   has_line "https://github.com/o/r/pull/7"
 }
 
+@test "--link rerun of a link that never appears exits 3 and names the issue again" {
+  # result.md shows the last run's LINK_MISSING lines, so the rerun must name each issue still unlinked.
+  stub_state $'Closes #12'
+  touch "${STUB_DIR}/link_noop"
+  create
+  [ "${rc}" -eq 3 ]
+  cp "${STUB_DIR}/created_body" "${STUB_DIR}/body"
+  invoke --link https://github.com/o/r/pull/7
+  [ "${rc}" -eq 3 ]
+  has_line "LINK_MISSING #12"
+}
+
 @test "unreadable PR after creation exits 3" {
   stub_state $'Closes #12'
   touch "${STUB_DIR}/pr_view_fail"

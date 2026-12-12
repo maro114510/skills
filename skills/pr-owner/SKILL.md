@@ -124,14 +124,14 @@ If any of the first four is missing, end without changing anything and say which
    EOF
    ```
 
-   Exit 3 means a link is missing: run it once more with `--repo <repo> --link <url>`. Any other non-zero exit ends the run.
+   Exit 3 means a link is missing: run it once more with `--repo <repo> --link <url>`. A second exit 3 is not rerun: continue to the Output, whose `RESULT: pr` line carries each Issue still unlinked. Any other non-zero exit ends the run.
    The script itself requests the review a PR opened as the agents' bot needs. A `WARN:` line, such as a failed review request, does not end the run.
 
 ## Output
 
 End with one line and write nothing after it, because a person tracing the run reads the result as the last line you wrote to its run log, before the watcher's own lines:
 
-- `RESULT: pr <url>` after opening a PR, followed by each line that the Lines to Show section of `<skills-root>/create-pr/references/result.md` names, taken verbatim from every run of the script in step 9
+- `RESULT: pr <url>` after opening a PR, followed by each line that the Lines to Show section of `<skills-root>/create-pr/references/result.md` names, taken verbatim from the runs of the script in step 9 as that section reads them
 - `RESULT: pushed <sha>` after a repair push, or after a push whose PR could not be opened, followed by the error
 - `RESULT: question <url>` after writing a question
 - `RESULT: none <reason>` when nothing was pushed or written
