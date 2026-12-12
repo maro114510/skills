@@ -54,7 +54,7 @@ start_id="$4"
 
 bot_env_start "${repo}" || fail "cannot act as the Bot on ${repo}"
 bot="$(bot_def)" || exit 1
-rules="${bot}"$'\n'"def now_s: now; def marker_ttl: ${marker_ttl}; def marker_grace: ${marker_grace};"
+rules="${bot}"$'\n'"$(marker_jq_prelude)"
 rules+="$(printf '\n%s\n%s\n' "$(<"${dir}/oe-records.jq")" "$(<"${dir}/oe-marker.jq")")"
 err="$(mktemp)" || fail "mktemp failed"
 trap 'rm -f "${err}"' EXIT

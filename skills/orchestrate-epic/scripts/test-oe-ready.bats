@@ -68,6 +68,13 @@ field_of() {
 
 # Source of truth
 
+@test "oe ready rejects a nonnumeric OE_NOW" {
+  OE_NOW='1 + 1' run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 2 ]
+  [ "${stderr_lines[0]}" = 'OE_NOW must be epoch seconds' ]
+}
+
 @test "oe ready reads no file under the state directory" {
   mkdir -p "${OE_STATE_DIR}/records"
   echo 'not json' >"${OE_STATE_DIR}/records/garbage.jsonl"
@@ -185,6 +192,51 @@ JSON
     [ "${status}" -eq 1 ]
     [ -z "${output}" ]
   done
+}
+
+@test "an Epic with more child Issues than one read holds exits 3, which no retry changes, and prints nothing" {
+  github <<'JSON'
+{"older_children": 1, "issues": [{"number": 5}]}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  case "${stderr}" in
+  *"more than 1 child Issues"*) ;;
+  *) return 1 ;;
+  esac
+}
+
+@test "a child Issue in another repository exits 3, which no retry changes, and prints nothing" {
+  github <<'JSON'
+{"issues": [{"number": 5}, {"number": 6, "repository": "o/elsewhere"}]}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  case "${stderr}" in
+  *"child Issue #6 is in o/elsewhere"*) ;;
+  *) return 1 ;;
+  esac
+}
+
+@test "an Issue with more dependencies than one read holds exits 3, which no retry changes, and prints nothing" {
+  github <<'JSON'
+{"issues": [{"number": 5, "blocked_by": [{"number": 7, "state": "completed"}], "older_blocked_by": 100}]}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  case "${stderr}" in
+  *"Issue #5 has more dependencies than one read holds"*) ;;
+  *) return 1 ;;
+  esac
 }
 
 @test "a GitHub read that never returns fails oe ready within the read limit, as any failed read does" {
@@ -460,15 +512,19 @@ JSON
   [ "$(action_of 5)" = wait-answer ]
 }
 
-@test "more comments than one read holds fail the read when the read comments hold no hold, question, or answer" {
+@test "more comments than one read holds exit 3, which no retry changes, when the read comments hold no hold, question, or answer" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "comments": [{"by": "NONE", "at": "07:10", "body": "Any news?"}], "older_comments": 150}]}
 JSON
 
   run --separate-stderr bash "${oe}" ready o/r 1
 
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
   [ -z "${output}" ]
+  case "${stderr}" in
+  *"Issue #5 has over 1 comments"*) ;;
+  *) return 1 ;;
+  esac
 }
 
 @test "more comments than one read holds do not fail the read when the read comments hold a question" {
@@ -2010,15 +2066,57 @@ JSON
   [ "$(action_of 6)" = start-owner ]
 }
 
-@test "more review threads than one read holds fail the read instead of missing engineer input" {
+@test "more review threads than one read holds exit 3, which no retry changes, instead of missing engineer input" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}, "verdicts": ["success"], "older_threads": 100}]}]}
 JSON
 
   run --separate-stderr bash "${oe}" ready o/r 1
 
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  case "${stderr}" in
+  *"PR #50 has more review threads than one read holds"*) ;;
+  *) return 1 ;;
+  esac
+}
+
+@test "an open PR whose head the read shows as missing exits 1, which a retry can clear, and prints nothing" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}, "no_head_ref": true}]}]}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
   [ "${status}" -eq 1 ]
   [ -z "${output}" ]
+  case "${stderr}" in
+  *"PR #50 head unreadable"*) ;;
+  *) return 1 ;;
+  esac
+}
+
+@test "a check of a type oe does not know on the PR head exits 3, which no retry changes" {
+  github <<'JSON'
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "pull_requests": [{"number": 50, "opened": "07:10", "check_runs": [
+      {"name": "gate", "result": "success", "suite": 2, "started": "07:16", "type": "FutureCheck"}
+    ]}]
+  }]
+}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  case "${stderr}" in
+  *"unknown check type FutureCheck"*) ;;
+  *) return 1 ;;
+  esac
 }
 
 @test "older PRs left out of the read do not fail it, and the newest one decides the action" {

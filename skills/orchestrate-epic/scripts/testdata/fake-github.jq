@@ -40,6 +40,7 @@
 # | default_branch.checks | Check name to result | No checks |
 # | default_branch.statuses | Status context to state | No statuses |
 # | issues | The child Issues of the Epic | No Issues |
+# | older_children | How many more child Issues GitHub leaves out of the Epic read | 0 |
 # | written_statuses | Commit statuses oe wrote, newest first, each with sha, context, state, description, and target_url | None |
 # | branch_updates | Numbers of the pull requests whose branch a branch update moved, written by the fake, never read | None |
 #
@@ -47,11 +48,13 @@
 # |---|---|---|
 # | number | The Issue number | Required |
 # | title | The Issue title, as the Epic read shows it | Issue N |
+# | repository | The repository the Issue lives in, as the Epic read shows it | o/r |
 # | closed | Whether the Issue is closed as completed | false |
 # | updated | When the Issue last changed, as the Epic read shows it | The latest comment, or 07:00 |
 # | writes | How many writes oe made to the Issue, each of which moves its update time on by a second | 0 |
 # | body | The Issue body, where oe start writes its working marker | Empty |
 # | blocked_by | Dependencies, each with a number and a state of open, completed, or not_planned | None |
+# | older_blocked_by | How many more dependencies GitHub leaves out of the read | 0 |
 # | branch | Whether the branch feat/issue-N exists | false |
 # | branch_sha | The head of the branch feat/issue-N | The head of the newest pull request, or else the default branch head |
 # | assignees | Logins oe assigned to the Issue | None |
@@ -79,7 +82,7 @@
 # | committed | The commit time of its head | Same as opened |
 # | commits | Earlier commits of the pull request, oldest first, each with sha, committed, and optionally checks and verdicts | None |
 # | checks | Check name to result on its head | No checks |
-# | check_runs | Further check runs on its head, each with name, result, suite, started, and optionally the workflow that ran it, so one name can run in several check suites | None |
+# | check_runs | Further check runs on its head, each with name, result, suite, started, and optionally the workflow that ran it, so one name can run in several check suites, and a type that replaces CheckRun | None |
 # | updated | When it last changed, as the head read shows it | The latest of its times and comments |
 # | verdicts | oe/verify states on its head, newest first, each a state written at 07:20, or {state, at} | None |
 # | reviews | Changes requested reviews, each with by, at, body, and the sha it reviewed, which defaults to the head the read sees | None |
@@ -87,6 +90,7 @@
 # | thread_comments | Review-thread comments, each with by, at, and body | None |
 # | threads | Whole review threads, each with resolved, outdated, and comments | One thread of thread_comments |
 # | older_threads | How many older review threads GitHub leaves out of the read | 0 |
+# | no_head_ref | Whether the Issue read shows no head branch on it, as when the branch is deleted and made again between reads | false |
 #
 # - A check result is success, failure, cancelled, or in_progress.
 # - The by field is an author association such as OWNER, MEMBER, or NONE.
@@ -114,7 +118,8 @@ def rollup_nodes:
   if .checks == null and .check_runs == null and .statuses == null and .verdicts == null then null
   else [(.checks // {} | to_entries[] | check_run(.key; .value)),
       (.check_runs[]? | check_run(.name; .result) + {startedAt: (.started | time),
-        checkSuite: {databaseId: .suite, workflowRun: (if .workflow then {workflow: {databaseId: .workflow}} else null end)}}),
+        checkSuite: {databaseId: .suite, workflowRun: (if .workflow then {workflow: {databaseId: .workflow}} else null end)}}
+        + (if .type then {__typename: .type} else {} end)),
       (.statuses // {} | to_entries[] | status_context(.key; .value)),
       ((.verdicts // [])[0:1][] | verdict_status | status_context("oe/verify"; .state) + {createdAt: (.at | time)})]
   end;
@@ -134,7 +139,7 @@ def issue_updated: .updated // ([.comments[]?.at] + ["07:00"] | max);
 def issue_updated_at: "2027-01-15T\(issue_updated):\(.writes // 0 | tostring | if length < 2 then "0" + . else . end)Z";
 
 def blocked_by($i):
-  {totalCount: ($i.blocked_by // [] | length), nodes: [$i.blocked_by[]? | {number,
+  {totalCount: (($i.blocked_by // [] | length) + ($i.older_blocked_by // 0)), nodes: [$i.blocked_by[]? | {number,
     state: (if .state == "open" then "OPEN" else "CLOSED" end),
     stateReason: (if .state == "open" then null else (.state | ascii_upcase) end)}]};
 
@@ -142,10 +147,10 @@ def epic_response:
   {data: {repository: {
       nameWithOwner: "o/r",
       defaultBranchRef: {name: "main"},
-      issue: {subIssues: {totalCount: (.issues | length),
+      issue: {subIssues: {totalCount: ((.issues | length) + (.older_children // 0)),
         nodes: [.issues[] | . as $i | {number, title: (.title // "Issue \(.number)"), state: (if .closed then "CLOSED" else "OPEN" end),
           updatedAt: issue_updated_at, blockedBy: blocked_by($i),
-          repository: {nameWithOwner: "o/r"}}]}}}}};
+          repository: {nameWithOwner: (.repository // "o/r")}}]}}}}};
 
 # The head the Issue read sees, which differs from the listed head after a push during the read.
 def read_sha: if .pushed_during_read then "c" * 40 else pr_sha end;
@@ -198,7 +203,7 @@ def pull_request:
     approvals: {nodes: [.approvals[]? | {authorAssociation: (.by // "NONE"), commit: {oid: (.sha // $sha)}}]},
     reviewThreads: {totalCount: ((review_threads | length) + (.older_threads // 0)), nodes: review_threads},
     commits: (pr_commit_nodes | commits_page(20; null)),
-    headRef: {target: {oid: $sha, committedDate: (.committed // .opened | time), statusCheckRollup: rollup}}};
+    headRef: (if .no_head_ref then null else {target: {oid: $sha, committedDate: (.committed // .opened | time), statusCheckRollup: rollup}} end)};
 
 def issue_ref:
   if .branch then

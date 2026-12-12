@@ -36,6 +36,7 @@
 # | 0 | Every Issue was classified | One line per Issue |
 # | 1 | A GitHub read failed or did not return within OE_READ_TIMEOUT | Nothing |
 # | 2 | The arguments, or git config skills.bot, are invalid | Nothing |
+# | 3 | The read holds a state that every retry reads the same way, such as more than 100 child Issues or review threads, until a person changes it on GitHub | Nothing |
 #
 # Files
 #
@@ -83,8 +84,12 @@ usage() {
   exit 2
 }
 
+# The prefix oe-ready.jq puts on the error of a state that every retry reads the same way.
+permanent="[permanent] "
+
 fail() {
   echo "oe ready: $1" >&2
+  [[ "$1" != *"${permanent}"* ]] || exit 3
   exit 1
 }
 
@@ -96,8 +101,7 @@ epic="$2"
 shift 2
 [[ $# -eq 0 ]] || usage "Unknown argument: $1"
 
-now="${OE_NOW:-$(date -u +%s)}"
-[[ "${now}" =~ ^[0-9]+$ ]] || usage "OE_NOW must be epoch seconds"
+now="$(oe_now)" || usage "OE_NOW must be epoch seconds"
 [[ -z "${OE_READ_TIMEOUT:-}" || "${OE_READ_TIMEOUT}" =~ ^[1-9][0-9]*$ ]] || usage "OE_READ_TIMEOUT must be whole seconds above 0"
 
 epic_query="$(<"${dir}/oe-ready-epic.graphql")" || fail "cannot read oe-ready-epic.graphql"
@@ -125,10 +129,10 @@ rules_key="$({ cat "${dir}"/oe-ready* "${dir}/oe-config.sh" "${dir}/oe-bot.sh" "
 
 # Prints the jq program that runs the entry point $1 of oe-ready.jq, with pr_heads set to $2.
 program() {
-  printf 'def now_s: %s; def no_checks_grace: %s; def marker_ttl: %s; def marker_grace: %s; def repair_cap: %s;\n' \
-    "${now}" "${no_checks_grace}" "${marker_ttl}" "${marker_grace}" "${repair_cap}"
-  printf 'def verify_context: "%s"; def branch_prefix: "%s"; def pr_heads: {%s};\n%s\n%s\n' \
-    "${verify_context}" "${branch_prefix}" "${2:-}" "${bot}"$'\n'"${rules}" "$1"
+  marker_jq_prelude "${now}"
+  printf 'def no_checks_grace: %s; def repair_cap: %s;\n' "${no_checks_grace}" "${repair_cap}"
+  printf 'def verify_context: "%s"; def branch_prefix: "%s"; def permanent: "%s"; def pr_heads: {%s};\n%s\n%s\n' \
+    "${verify_context}" "${branch_prefix}" "${permanent}" "${2:-}" "${bot}"$'\n'"${rules}" "$1"
 }
 
 err="$(mktemp)" || fail "mktemp failed"

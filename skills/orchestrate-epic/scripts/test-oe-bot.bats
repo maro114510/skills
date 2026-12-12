@@ -252,7 +252,7 @@ EOF
   [[ "${output}" == *"skills.bot.helper"* ]]
 }
 
-@test "bot_require_ready passes without opt-in, mints when the helper works, and refuses when it fails" {
+@test "bot_require_ready passes without opt-in, mints when the helper works, and refuses with 1, which a retry can clear, when it fails" {
   run require_in "${clone}" maro/x
   [ "${status}" -eq 0 ]
 
@@ -439,13 +439,13 @@ EOF
   [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
 }
 
-@test "a start refuses a clone with submodules before it creates a worktree" {
+@test "a start refuses a clone with submodules with exit 3, which no retry changes, before it creates a worktree" {
   opt_in
   git config --global skills.bot.helper bot-helper
   : >"${clone}/.gitmodules"
 
   run bash "${start}" owner maro/x 5
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
   [[ "${output}" == *"submodules"* ]]
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
@@ -471,14 +471,83 @@ EOF
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 
-@test "oe start refuses to start an agent when the clone opts in but the helper is unset" {
+@test "oe start and oe worktree add exit 3 when the clone opts in but the helper is unset" {
   opt_in
   git config --global --unset skills.bot.helper || true
 
   run bash "${start}" owner maro/x 5
-  [ "${status}" -eq 1 ]
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"skills.bot.helper"* ]]
+
+  run bash "${BATS_TEST_DIRNAME}/oe" worktree add 5
+  [ "${status}" -eq 3 ]
   [[ "${output}" == *"skills.bot.helper"* ]]
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
+}
+
+@test "oe start exits 1, which a retry can clear, when one run of the Bot helper fails to mint a token, and starts nothing" {
+  opt_in
+  cat >"${tmp}/bin/offline-helper" <<'HELPER'
+#!/usr/bin/env bash
+echo "curl: (6) Could not resolve host: api.github.com" >&2
+exit 1
+HELPER
+  chmod +x "${tmp}/bin/offline-helper"
+  git config --global skills.bot.helper offline-helper
+
+  run bash "${start}" owner maro/x 5
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"Could not resolve host"* ]]
+  [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
+}
+
+@test "oe start exits 3, which no retry changes, when a path-scoped http header the Bot helper cannot replace is configured, and starts nothing" {
+  opt_in
+  git config --global skills.bot.helper bot-helper
+  git config --global "http.https://github.com/maro/x.git.extraheader" "Authorization: Basic OWNER"
+
+  run bash "${start}" owner maro/x 5
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"authorization header"* ]]
+  [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
+}
+
+# Puts feat/issue-6 with a .gitmodules on origin, and lets the opted-in clone fetch it through file://
+# while its configured fetch and push URLs stay the HTTPS ones the settings check reads.
+issue_6_branch_with_submodules() {
+  git -C "${tmp}/seed" switch -q -c feat/issue-6
+  : >"${tmp}/seed/.gitmodules"
+  git -C "${tmp}/seed" add .gitmodules
+  git -C "${tmp}/seed" commit -q -m submodules
+  git -C "${tmp}/seed" push -q origin feat/issue-6
+  git config "url.file://${tmp}/origin.git.insteadOf" "https://github.com/maro/x.git"
+  git config remote.origin.pushurl "https://github.com/maro/push.git"
+}
+
+@test "an Issue branch that brings submodules the shared checkout lacks makes oe worktree add exit 3, which no retry changes, and leaves no worktree" {
+  opt_in
+  git config --global skills.bot.helper bot-helper
+  issue_6_branch_with_submodules
+
+  run bash "${BATS_TEST_DIRNAME}/oe" worktree add 6
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"has submodules"* ]]
+  [ ! -e "${tmp}/clone-oe/issue-6" ]
+
+  run bash "${BATS_TEST_DIRNAME}/oe" worktree add 6 --detach
+  [ "${status}" -eq 3 ]
+  [ ! -e "${tmp}/clone-oe/issue-6" ]
+}
+
+@test "an Issue branch that brings submodules the shared checkout lacks makes oe start exit 3 and start nothing" {
+  opt_in
+  git config --global skills.bot.helper bot-helper
+  issue_6_branch_with_submodules
+
+  run bash "${start}" owner maro/x 6
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"has submodules"* ]]
+  [ ! -e "${tmp}/clone-oe/issue-6" ]
 }
 
 # A value no GitHub login can be: it has a space and a semicolon.

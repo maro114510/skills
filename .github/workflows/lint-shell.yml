@@ -57,23 +57,6 @@ jobs:
       - name: Run every skills/**/*.bats and tests/*.bats suite
         run: tests/run-bats.sh
 
-  shell-script-tests:
-    name: Shell script tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Run every skills/*/scripts/test-*.sh suite
-        run: |
-          rc=0
-          for t in skills/*/scripts/test-*.sh; do
-            echo "::group::${t}"
-            bash "${t}" || rc=1
-            echo "::endgroup::"
-          done
-          exit "${rc}"
-
   shellcheck:
     name: ShellCheck
     runs-on: ubuntu-latest

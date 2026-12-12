@@ -11,7 +11,7 @@
 # | bot_export_token <owner/repo> | Requires a fresh Bot token and puts it in GH_TOKEN |
 # | bot_env <owner/repo> | Puts a fresh Bot token in GH_TOKEN when this worktree carries the identity |
 # | bot_env_start <owner/repo> | Puts a fresh Bot token in GH_TOKEN for the steps a start runs, in an opted-in clone |
-# | bot_require_ready <owner/repo> | Refuses with a reason when the clone opts in but a start could not act as the Bot |
+# | bot_require_ready <owner/repo> | Refuses with a reason when the clone opts in but a start could not act as the Bot, returning 3 when only a person can fix it |
 #
 # The helper command is read from the global git config skills.bot.helper only, never from a
 # clone's own config, so a repository cannot name the command that mints its credentials.
@@ -148,7 +148,7 @@ bot_env_start() {
 # that worktree and can hold a different .gitmodules or remote URL.
 # It runs before a fetch or a start, so a refused one changes nothing on GitHub.
 bot_config_ready() {
-  local login top at="${1:-.}" fetch_url effective_fetch push_urls url
+  local login top at="${1:-.}" fetch_url effective_fetch push_urls url header
   login="$(bot_login)" || return 1
   [[ -n "${login}" ]] || return 0
   bot_helper >/dev/null || {
@@ -189,6 +189,15 @@ bot_config_ready() {
     echo "${top} has submodules, which keep their own credentials, so it cannot act as the Bot" >&2
     return 1
   fi
+  # A key with a longer path outranks the github.com reset that bot_git and a Bot worktree make, so
+  # its Authorization header would answer instead of the helper on every fetch or push.
+  while IFS= read -r url; do
+    header="$(git -C "${at}" -c http.https://github.com/.extraheader= config --get-urlmatch http.extraheader "${url}" 2>/dev/null)" || header=""
+    if [[ -n "${header}" ]]; then
+      echo "a http authorization header is configured for ${url}, which no credential helper can replace" >&2
+      return 1
+    fi
+  done <<<"${effective_fetch}"$'\n'"${push_urls}"
 }
 
 # Prints the numeric id GitHub assigns the Bot, which makes its noreply commit address.
@@ -206,10 +215,11 @@ bot_user_id() {
 # ready, the helper can mint a token, and GitHub gives the Bot an id. The id is passed to the
 # worktree step, which runs in a child process.
 # It runs before any step, so a refused start spends no attempt and creates no branch.
+# It returns 3 when the settings refuse, which only a person fixes, and 1 when a run of the helper or the id read fails.
 bot_require_ready() {
   local id login
-  bot_config_ready || return 1
-  login="$(bot_login)" || return 1
+  bot_config_ready || return 3
+  login="$(bot_login)" || return 3
   [[ -n "${login}" ]] || return 0
   bot_token "$1" >/dev/null || return 1
   id="$(bot_user_id "${login}")" || return 1

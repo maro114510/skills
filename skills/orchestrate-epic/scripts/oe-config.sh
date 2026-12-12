@@ -26,6 +26,25 @@ wait_interval=120
 marker_grace="${wait_interval}"
 read_timeout=60
 
+# Prints the current epoch seconds, from OE_NOW when set to a nonempty value.
+oe_now() {
+  local now
+  now="${OE_NOW:-$(date -u +%s)}"
+  [[ "${now}" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' "${now}"
+}
+
+# Prints the definitions required by oe-marker.jq. Pass $1 to reuse a validated clock across reads.
+# Otherwise jq resolves the clock only if now_s is used, so oe end can parse markers without reading the clock.
+marker_jq_prelude() {
+  local deferred_clock='env.OE_NOW // ""
+    | if . == "" then now | floor
+      elif test("\\A[0-9]+\\z") then tonumber
+      else error("OE_NOW must be epoch seconds") end'
+  printf 'def now_s: %s; def marker_ttl: %s; def marker_grace: %s;\n' \
+    "${1:-${deferred_clock}}" "${marker_ttl}" "${marker_grace}"
+}
+
 # Runs gh with the arguments given, and fails as a failed read does when gh has not returned within OE_READ_TIMEOUT seconds, read_timeout by default.
 # gh sets no time limit on a read, so a connection GitHub never answers would otherwise hold the caller for hours.
 # The watcher exits 0 only when it killed gh, so a read that returns just as the limit passes keeps its own exit code.

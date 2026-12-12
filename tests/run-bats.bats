@@ -93,3 +93,22 @@ suite() {
   [[ "${output}" == *"warning"* ]] || false
   [[ "${output}" == *"FAIL tests/top.bats"* ]] || false
 }
+
+@test "run-bats exits 1 and names each stray test-*.sh file under skills and tests" {
+  suite skills/a/scripts/test-a.bats true
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${repo}/skills/b/scripts/test-b.sh"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${repo}/tests/test-top.sh"
+  run bash "${runner}"
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL skills/b/scripts/test-b.sh"* ]] || false
+  [[ "${output}" == *"FAIL tests/test-top.sh"* ]] || false
+  [[ "${output}" != *"FAIL skills/a/scripts/test-a.bats"* ]] || false
+}
+
+@test "run-bats ignores a test-*.sh file outside skills and tests" {
+  suite skills/a/scripts/test-a.bats true
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${repo}/test-root.sh"
+  run bash "${runner}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"ok skills/a/scripts/test-a.bats"* ]] || false
+}
