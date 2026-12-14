@@ -169,6 +169,7 @@ def thread_waits($pushed):
 #   - With an end time, it stays live until marker_grace passes since its end, and ends with no result after that.
 #   - With no end time, it stays live until marker_ttl passes since its start, and expires with no result after that.
 # - Repair signals count only engineer input and answers since the PR's head was pushed.
+#   A re-run request newer than the latest answer replaces it, so the answer no longer starts an Owner.
 # - A request record counts as an answer for the repair signals, the repair cap, and the failure verdict's once, and for nothing else:
 #   it neither ends a wait nor a working marker, so a request given while an Owner asks or works waits there until the Owner ends.
 #   A re-run request newer than the request replaces it, so the request no longer starts an Owner.
@@ -249,7 +250,8 @@ def issue_state:
         else [
           if $pr.mergeable == "CONFLICTING" then "PR #\($pr.number) conflicts with its base" else empty end,
           if $head.ci == "failed" then "checks failed on \($head.sha): \($head.ci_detail)" else empty end,
-          if $answered_at != null and $answered_at > $head.pushed then "an answer since the head's push" else empty end,
+          if $answered_at != null and $answered_at > $head.pushed and ($rerun == null or $answer > $rerun)
+          then "an answer since the head's push" else empty end,
           if $requested_at != null and $requested_at > $head.pushed and ($rerun == null or $request > $rerun)
           then "a request since the head's push" else empty end,
           if any($pr.reviews.nodes[]?; .commit.oid == $head.oid and engineer_input and ((.submittedAt | epoch) > $head.pushed))

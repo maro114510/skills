@@ -2039,6 +2039,54 @@ JSON
   [ "$(action_of 5)" = wait-answer ]
 }
 
+@test "a re-run request after an answer whose Owner pushed nothing replaces the answer, so the head gets a Verifier" {
+  github <<JSON
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "body": $(marker_body owner 07:32 "" id),
+    "comments": [
+      {"by": "OWNER", "at": "07:25", "body": "<!-- oe:hold -->\nWhich option?"},
+      {"by": "OWNER", "at": "07:30", "body": "<!-- oe:answer -->\nA. Keep it"},
+      $(end_record 07:40),
+      {"by": "OWNER", "at": "07:45", "body": "<!-- oe:hold -->\npr-owner started at 2027-01-15T07:32:00Z, ended at 2027-01-15T07:40:00Z, and gave no result"},
+      {"by": "OWNER", "at": "07:50", "body": "<!-- oe:rerun -->\nJudge it again"}
+    ],
+    "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
+  }]
+}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+}
+
+@test "an answer newer than the re-run request since the head's push gets an Owner" {
+  github <<'JSON'
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "comments": [
+      {"by": "OWNER", "at": "07:25", "body": "<!-- oe:hold -->\nWhich option?"},
+      {"by": "OWNER", "at": "07:30", "body": "<!-- oe:rerun -->\nJudge it again"},
+      {"by": "OWNER", "at": "07:35", "body": "<!-- oe:answer -->\nA. Keep it"}
+    ],
+    "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
+  }]
+}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+  [ "$(field_of 5 3)" = "an answer since the head's push" ]
+}
+
 @test "a success verdict on the head waits for the merge" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}, "verdicts": ["success", "pending"]}]}]}
