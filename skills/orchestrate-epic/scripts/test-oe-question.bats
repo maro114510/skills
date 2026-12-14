@@ -196,13 +196,15 @@ issue_body() {
   [ "$(last_comment | sed -n 2p)" = "### Question from the orchestrate-epic agent working on this Issue" ]
 }
 
-@test "an Owner's question whose Issue body cannot be read exits 1 and writes nothing" {
+@test "an Owner's question whose Issue body cannot be read is still written, with no hidden line" {
+  issue_body $'Work.\n\n<!-- oe:working role=owner at=2027-01-15T07:00:00Z session=s1 start=0123456789abcdef0123456789abcdef -->'
   export GH_FAIL='repos/o/r/issues/5 --jq'
 
-  run bash "${oe}" question o/r 5 < <(english_question)
+  run --separate-stderr bash "${oe}" question o/r 5 < <(english_question)
 
-  [ "${status}" -eq 1 ]
-  [ "$(comment_count)" -eq 0 ]
+  [ "${status}" -eq 0 ]
+  [ "$(comment_count)" -eq 1 ]
+  [ "$(last_comment | sed -n 2p)" = "### Question from the orchestrate-epic agent working on this Issue" ]
 }
 
 @test "a failed GitHub write exits 1" {
