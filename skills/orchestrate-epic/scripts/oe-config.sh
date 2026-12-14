@@ -135,6 +135,18 @@ log_root() {
   printf '%s/.oe-logs' "${root}"
 }
 
+# Prints the file name of the run log of start $2 on Issue $1, in the directory log_root prints.
+run_log_name() {
+  printf 'issue-%s-%s.log' "$1" "$2"
+}
+
+# Succeeds when $1 is a session ID in the form the working marker and the end record hold it.
+# A space, a control character, or a dash pair could end or break the marker line, and a slash could name a path,
+# which a public repository would publish.
+valid_session_id() {
+  [[ "$1" =~ ^[A-Za-z0-9._:-]+$ && "$1" != *--* ]]
+}
+
 # Succeeds when a process of the run record in directory $1 still runs: the oe start that made it, its watcher, or the agent's process group.
 run_record_live() {
   local f pid

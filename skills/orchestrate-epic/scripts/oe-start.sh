@@ -170,12 +170,12 @@ exec 8>&-
 
 # Prints the session ID the harness set, or nothing when it set none.
 # The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, DSH_SESSION_ID, and OPENCODE_SESSION_ID wins.
-# A value holding a space, a control character, or a dash pair reads as empty, so no value can end or break the marker line.
+# A value valid_session_id in oe-config.sh refuses reads as empty.
 harness_session_id() {
   local name
   for name in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
     if [[ -n "${!name:-}" ]]; then
-      [[ "${!name}" =~ ^[A-Za-z0-9._:/-]+$ && "${!name}" != *--* ]] && printf '%s\n' "${!name}"
+      valid_session_id "${!name}" && printf '%s\n' "${!name}"
       return 0
     fi
   done
@@ -207,7 +207,7 @@ prepare_run() {
     "${skill}" "${brief}" >"${record}/prompt" || fail "cannot write the prompt into ${record}"
   logs="$(log_root)" || fail "cannot find the main checkout"
   mkdir -p "${logs}" || fail "cannot create ${logs}"
-  log="${logs}/issue-${n}-${start_id}.log"
+  log="${logs}/$(run_log_name "${n}" "${start_id}")"
   : >>"${log}" || fail "cannot write the run log ${log}"
   echo "${start_id}" >"${record}/start" || fail "cannot write the run record ${record}"
 }

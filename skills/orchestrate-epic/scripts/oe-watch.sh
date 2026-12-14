@@ -27,6 +27,8 @@
 #   directory needs lsof, which oe start requires on PATH.
 # - A termination or hangup signal is handled before the record names the watcher, and one that comes before the
 #   agent starts keeps it from starting.
+# - It tells oe end how the agent ended, with the time it stopped: its exit status, or instead the stop at the time
+#   limit or on a signal that caused it, or that no agent started.
 # - oe end runs again every end_retry_interval seconds while it fails, for end_retry_window seconds. Each run is
 #   stopped with everything it started once that window has passed, so a GitHub write or a Bot helper that never
 #   answers cannot hold the watcher. Exit 4, a marker that belongs to another start or a worktree that no longer
@@ -181,6 +183,8 @@ if [[ -n "${apid}" ]]; then
       sleep "${interval}"
     done
     say "stopping the agent at the time limit of ${limit} seconds"
+    # The timer runs apart from the watcher, so this file is what tells the watcher the stop was the limit's.
+    : >"${record}/limit"
     stop_agent
   ) &
   timer=$!
@@ -191,9 +195,20 @@ if [[ -n "${apid}" ]]; then
     status=$?
     kill -0 "${apid}" 2>/dev/null || break
   done
+  stopped_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   kill "${timer}" 2>/dev/null
   say "the agent exited with status ${status}"
+  if [[ -e "${record}/limit" ]]; then
+    ended=limit
+  elif [[ -n "${stopped}" ]]; then
+    ended=signal
+  else
+    ended="exit:${status}"
+  fi
   stop_agent
+else
+  ended=none
+  stopped_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 fi
 
 # Runs oe end once in a process group of its own, and stops the group once the retry window has passed, because
@@ -201,7 +216,7 @@ fi
 end_once() {
   local pid
   perl -e 'setpgrp(0, 0) or die "setpgrp: $!\n"; exec @ARGV or die "exec: $!\n"' \
-    bash "${dir}/oe" end "${repo}" "${n}" "${at}" "${start_id}" &
+    bash "${dir}/oe" end "${repo}" "${n}" "${at}" "${start_id}" "${ended}" "${stopped_at}" "${harness}" &
   pid=$!
   while kill -0 "${pid}" 2>/dev/null; do
     if (($(now) >= retry_deadline)); then
