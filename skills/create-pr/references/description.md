@@ -10,8 +10,8 @@ When Step 1 printed a template, follow its contents without reading the file. Do
 - Fill in every section.
 - Follow any inline comments or section-specific instructions, then leave the comments out of the body.
 - A template in another language keeps its structure, but fill it in natural `LANG` unless it explicitly requires otherwise.
-- Write each template section by the Content of the section below serving the same purpose, such as Summary for "What", Background for "Why", and Test Plan for "How to test". Where the template's own instructions for a section explicitly require something else, they win; a prompt that only names the section's topic requires nothing else.
-- Order the body as the template's sections, then any section from the table below that holds useful information no template section holds, such as implementation details or risks.
+- Give each template section the Content of exactly one row below, the row whose purpose its heading names: Summary for a heading that asks what the change is, such as "What"; Background for one that asks why, such as "Why"; Test Plan for one that asks how it was tested, such as "How to test". Never add another row's Content to it, even when the heading's word also fits that row, as "What" fits Changes and "Why" fits Implementation Details. Where the template's own instructions for a section explicitly require something else, they win; a prompt that only names the section's topic requires nothing else.
+- Order the body as the template's sections, then, under headings of their own, the rows no template section takes that hold useful information, such as Changes, Implementation Details, or Concerns.
 
 ## Sections
 
