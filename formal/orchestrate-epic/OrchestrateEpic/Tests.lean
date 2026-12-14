@@ -38,16 +38,16 @@ open OE OE.Tests
   let toFourthPush := [
     "oe ready row 8: start an Owner", "Owner start 1 pushes", "CI on commit 1 succeeds",
     "oe ready row 11: start a Verifier", "Verifier start 2 writes a failure verdict",
-    "start 2 ends, and oe end runs", "oe ready row 8: start an Owner", "Owner start 3 writes a question",
+    "start 2 ends, and its watcher runs oe end", "oe ready row 8: start an Owner", "Owner start 3 writes a question",
     "the person answers that the code must change", "oe ready row 8: start an Owner",
     "Owner start 4 pushes"]
-  match walk cfg (toFourthPush ++ ["start 1 ends, and oe end runs"]),
-      walk cfg (toFourthPush ++ ["start 2 ends, and oe end runs"]) with
+  match walk cfg (toFourthPush ++ ["start 1 ends, and its watcher runs oe end"]),
+      walk cfg (toFourthPush ++ ["start 2 ends, and its watcher runs oe end"]) with
   | .ok (g1, _), .ok (g, path) =>
     expect "the ends of start 1 and start 3 reach the same state" (g1.states.back! == g.states.back!)
     let shown := labels cfg g path
     expect "labels names the end the path took when another end reaches the same state"
-      (shown.getLast? == some "start 3 ends, and oe end runs") (showPath shown)
+      (shown.getLast? == some "start 3 ends, and its watcher runs oe end") (showPath shown)
   | .error e, _ | _, .error e => throw (IO.userError e)
 
 namespace OE.Tests
@@ -61,7 +61,7 @@ def passesKnown (known : List Known) (view : View) (sw : Switches) : IO Bool := 
 /-- The six events after which an expired Owner's late write counts for the next Owner. -/
 def lateOwnerWrite (write : String) : List String := [
   "oe ready row 8: start an Owner, start 1",
-  "6 hours pass since the marker's start",
+  "2 hours and 10 minutes pass since the marker's start",
   "oe ready row 7: hold the Issue",
   "the person answers that the code must change",
   "oe ready row 8: start an Owner, start 2",
@@ -98,7 +98,7 @@ end OE.Tests
     "oe ready row 8: start an Owner", "Owner start 1 writes a question",
     "the person answers that the code must change", "oe ready row 8: start an Owner",
     "Owner start 2 pushes", "CI on commit 1 succeeds", "oe ready row 11: start a Verifier",
-    "6 hours pass since the marker's start", "the person requests a change"]
+    "2 hours and 10 minutes pass since the marker's start", "the person requests a change"]
   expect "a request does not turn an expired Verifier's success into a failure"
     (next.contains "Verifier start 2 writes a success verdict" &&
       !next.contains "Verifier start 2 writes a failure verdict") (toString next)
@@ -106,11 +106,11 @@ end OE.Tests
 #eval show IO Unit from do
   let next ← nextLabels { view := .noFault } [
     "oe ready row 8: start an Owner", "Owner start 1 pushes", "CI on commit 1 succeeds",
-    "oe ready row 11: start a Verifier", "6 hours pass since the marker's start",
+    "oe ready row 11: start a Verifier", "2 hours and 10 minutes pass since the marker's start",
     "oe ready row 7: hold the Issue", "the person asks for a re-run", "the person requests a change",
-    "oe ready row 8: start an Owner", "6 hours pass since the marker's start",
+    "oe ready row 8: start an Owner", "2 hours and 10 minutes pass since the marker's start",
     "the person requests a change", "Owner start 3 pushes", "CI on commit 1 succeeds",
-    "oe ready row 11: start a Verifier", "6 hours pass since the marker's start",
+    "oe ready row 11: start a Verifier", "2 hours and 10 minutes pass since the marker's start",
     "oe ready row 7: hold the Issue", "the person asks for a re-run", "oe ready row 11: start a Verifier"]
   expect "cancelling a request leaves the old Verifier's failure and lets the next Verifier succeed"
     (next.contains "Verifier start 2 writes a failure verdict" &&
@@ -149,7 +149,7 @@ end OE.Tests
 #eval show IO Unit from do
   let sw : Switches := { ownerResultFromAnyStart := true, rerunRerunsCi := true }
   let known := [{ view := .noFault, skew := false, property := .resultBelongsToStart,
-                  path := (lateOwnerWrite "Owner start 1 pushes").dropLast ++ ["start 1 ends, and oe end runs"],
+                  path := (lateOwnerWrite "Owner start 1 pushes").dropLast ++ ["start 1 ends, and its watcher runs oe end"],
                   fix := ownerFixUndone : Known }]
   expect "checkKnown fails on a known path that does not break its property"
     !(← passesKnown known .noFault sw)

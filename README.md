@@ -81,8 +81,8 @@ APM deploys `agents/` to multiple harnesses.
 
 | Agent | Started by | Job |
 |---|---|---|
-| `pr-owner` | `orchestrate-epic` | Implement or repair one Issue's PR, or ask a question on the Issue |
-| `pr-verify` | `orchestrate-epic` | Check one PR head SHA against its Issue's acceptance criteria and record the verdict |
+| `pr-owner` | Nothing: `oe start` of `orchestrate-epic` runs the `pr-owner` skill in a non-interactive harness session instead | Implement or repair one Issue's PR, or ask a question on the Issue |
+| `pr-verify` | Nothing: `oe start` of `orchestrate-epic` runs the `pr-verify` skill in a non-interactive harness session instead | Check one PR head SHA against its Issue's acceptance criteria and record the verdict |
 
 | Rule | Detail |
 |---|---|

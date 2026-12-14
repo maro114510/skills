@@ -6,6 +6,8 @@
 # - A bare origin holds main and feat/issue-5, and the shared checkout is a clone of it, so worktrees are real.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
+load testdata/watch-helpers
+
 setup() {
   bats_require_minimum_version 1.5.0
   # oe ready keeps its cache here, so the cache never outlives a test.
@@ -28,6 +30,13 @@ setup() {
   unset OE_WORKTREE_ROOT
   # A test sets only the session ID variables it needs, so the caller's environment never reaches a record.
   unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID
+  fake_harness
+  agent="${FAKE_AGENT_DIR}"
+  # Agents run under Claude Code unless a test names another harness, and each waits for its release.
+  export CLAUDECODE=1 FAKE_AGENT_MODE=release
+  # The watcher reads the real clock and counts its limit from OE_NOW, the marker's start, so the limit ends 2 hours
+  # from now whatever OE_NOW says, and no agent is stopped while a test still checks it.
+  export OE_AGENT_LIMIT=$(($(date -u +%s) - OE_NOW + 7200))
 
   git init -q --bare "${tmp}/origin.git"
   git clone -q "${tmp}/origin.git" "${tmp}/seed" 2>/dev/null
@@ -46,6 +55,18 @@ setup() {
   cd "${tmp}/shared" || return 1
   wt="${tmp}/shared-oe/issue-5"
   skills="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd -P)"
+}
+
+teardown() {
+  stop_watchers
+}
+
+# Lets the fake agent exit and waits until the watcher for Issue $1, 5 by default, recorded its end, so the next start may run.
+finish_agent() {
+  eventually 10 test -f "${agent}/pid"
+  touch "${agent}/release"
+  eventually 10 watcher_done "${1:-5}"
+  rm -rf "${agent}"
 }
 
 # Saves the GitHub state from stdin.
@@ -74,7 +95,7 @@ marker_start_id() {
   marker_lines | sed -n 's/.* start=\([0-9a-f]\{32\}\) -->$/\1/p'
 }
 
-@test "starting an Owner checks out the Issue branch, writes the working marker at the end of the body, and prints the whole prompt" {
+@test "starting an Owner checks out the Issue branch, writes the working marker at the end of the body, and gives the agent the whole prompt" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "body": "## Requirements\n\n- Do it."}]}
 JSON
@@ -82,13 +103,13 @@ JSON
   run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
   [ "${status}" -eq 0 ]
-  [ "${lines[0]}" = "${skills}/pr-owner/SKILL.md" ]
-  [ "${lines[1]}" = 'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' ]
-  [ "${lines[2]}" = "repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
   start_id="$(marker_start_id)"
   [ -n "${start_id}" ]
-  [ "${lines[3]}" = "bash '${BATS_TEST_DIRNAME}/oe' end o/r 5 2027-01-15T08:00:00Z ${start_id}" ]
-  [ "${#lines[@]}" -eq 4 ]
+  [ "${#lines[@]}" -eq 1 ]
+  eventually 10 test -f "${agent}/pid"
+  [ "$(cat "${agent}/prompt")" = "Read the SKILL.md at the path below and follow it with the brief below as its arguments.
+${skills}/pr-owner/SKILL.md
+repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
   [ "$(git -C "${wt}" branch --show-current)" = feat/issue-5 ]
   [ "$(jq -r '.issues[0].body' "${OE_GITHUB}")" = "## Requirements
 
@@ -103,53 +124,12 @@ JSON
   run --separate-stderr bash "${oe}" start verifier o/r 5
 
   [ "${status}" -eq 0 ]
-  [ "${lines[0]}" = "${skills}/pr-verify/SKILL.md" ]
-  [ "${lines[1]}" = 'Read the SKILL.md at the path above and follow it with the brief below as its arguments.' ]
-  [ "${lines[2]}" = "repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   start_id="$(marker_start_id)"
   [ -n "${start_id}" ]
-  [ "${lines[3]}" = "bash '${BATS_TEST_DIRNAME}/oe' end o/r 5 2027-01-15T08:00:00Z ${start_id}" ]
-  [ "${#lines[@]}" -eq 4 ]
+  eventually 10 test -f "${agent}/pid"
+  [ "$(sed -n 2p "${agent}/prompt")" = "${skills}/pr-verify/SKILL.md" ]
   [ "$(git -C "${wt}" rev-parse HEAD)" = "${head}" ]
   [ "$(marker_lines)" = "<!-- oe:working role=verifier at=2027-01-15T08:00:00Z sha=${head} start=${start_id} -->" ]
-}
-
-@test "the oe end command that a start printed ends that start's marker and removes its worktree" {
-  github <<'JSON'
-{"issues": [{"number": 5, "branch": true}]}
-JSON
-  run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-  [ "${status}" -eq 0 ]
-
-  start_id="$(marker_start_id)"
-  run --separate-stderr bash -c "${lines[${#lines[@]}-1]}"
-
-  [ "${status}" -eq 0 ]
-  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}")" = "<!-- oe:end -->
-<!-- start=${start_id} -->" ]
-  [ ! -e "${wt}" ]
-}
-
-@test "two starts in the same second have distinct end commands and only the newer one can end" {
-  github <<'JSON'
-{"issues": [{"number": 5, "branch": true}]}
-JSON
-  run bash "${oe}" start owner o/r 5
-  [ "${status}" -eq 0 ]
-  first="${lines[3]}"
-
-  run bash "${oe}" start owner o/r 5
-  [ "${status}" -eq 0 ]
-  second="${lines[3]}"
-  [ "${first}" != "${second}" ]
-
-  run bash -c "${first}"
-  [ "${status}" -eq 4 ]
-  [ -d "${wt}" ]
-  [ "$(jq '.issues[0].comments | length' "${OE_GITHUB}")" -eq 0 ]
-  run bash -c "${second}"
-  [ "${status}" -eq 0 ]
-  [ ! -e "${wt}" ]
 }
 
 @test "a new start replaces the earlier marker and keeps the rest of the body" {
@@ -170,12 +150,18 @@ JSON
 {"issues": [{"number": 5, "branch": true}]}
 JSON
 
-  for var in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID; do
-    env "${var}=from-${var}" bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null
+  # DSH_SESSION_ID and OPENCODE_SESSION_ID also name a harness, so Claude Code's variable is left out beside them.
+  for var in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
+    if [ "${var}" = DSH_SESSION_ID ] || [ "${var}" = OPENCODE_SESSION_ID ]; then
+      env -u CLAUDECODE "${var}=from-${var}" bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null
+    else
+      env "${var}=from-${var}" bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null
+    fi
     [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z session=from-${var} start=$(marker_start_id) -->" ]
+    finish_agent
   done
 
-  env OE_SESSION_ID=first DSH_SESSION_ID=fourth bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null
+  env -u CLAUDECODE OE_SESSION_ID=first DSH_SESSION_ID=fourth bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null
   [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z session=first start=$(marker_start_id) -->" ]
 }
 
@@ -188,6 +174,7 @@ JSON
     OE_SESSION_ID="${id}" run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
     [ "${status}" -eq 0 ]
     [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
+    finish_agent
   done
 }
 
@@ -231,7 +218,7 @@ JSON
   [ -z "$(ls -A "${OE_STATE_DIR}")" ]
 }
 
-@test "a start whose marker write fails exits 1, prints no prompt, and removes the worktree" {
+@test "a start whose marker write fails exits 1, starts no agent, and removes the worktree and the run record" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true}]}
 JSON
@@ -241,6 +228,9 @@ JSON
   [ "${status}" -eq 1 ]
   [ -z "${output}" ]
   [ ! -e "${wt}" ]
+  watcher_done
+  sleep 1
+  [ ! -e "${agent}/pid" ]
 }
 
 @test "a Verifier whose brief is refused exits with the brief's code, writes no marker, and removes the worktree it created" {
@@ -254,6 +244,7 @@ JSON
   [ -z "${output}" ]
   [ ! -e "${wt}" ]
   [ -z "$(marker_lines)" ]
+  watcher_done
 }
 
 @test "a start whose worktree path holds a directory oe did not create exits 3, which no retry changes, and writes no marker" {

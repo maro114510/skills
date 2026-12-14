@@ -3,10 +3,15 @@
 # The behavior lives in the reusable workflow this job calls, so every repository
 # shares one implementation. This file holds only the trigger, the permissions,
 # and the merge method.
+#
+# The trigger is pull_request because the default Actions event policy blocks
+# pull_request_target in public repositories. A Dependabot-triggered
+# pull_request run gets a read-only token unless the permissions block below
+# raises it, so the merge depends on contents: write and pull-requests: write.
 name: dependabot-auto-merge
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:

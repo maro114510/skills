@@ -546,16 +546,16 @@ JSON
   [ "$(issue_reads_of 5)" -eq 2 ]
 }
 
-@test "a working marker that reaches its 6 hours between two polls makes the next poll read the Issue again, with nothing else changed" {
+@test "a working marker that expires between two polls makes the next poll read the Issue again, with nothing else changed" {
   github <<'JSON'
 {"issues": [{"number": 5}]}
 JSON
   agent_runs 5
   clock_starts_at_eight
-  five_hours=18000
+  one_hour=3600
 
-  # The marker started at 07:30, so the poll at 13:00 is before its 6 hours and the poll at 18:00 is after them.
-  OE_CLOCK_STEP="${five_hours}" run bash "${oe}" wait o/r 1 --timeout 72000
+  # The marker started at 07:30 and expires 2 hours and 10 minutes later, at 09:40, so the poll at 09:00 is before it and the poll at 10:00 after it.
+  OE_CLOCK_STEP="${one_hour}" run bash "${oe}" wait o/r 1 --timeout 72000
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = hold ]
