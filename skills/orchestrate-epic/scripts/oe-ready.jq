@@ -132,12 +132,12 @@ def epic_facts:
       value: {state, updatedAt, blocked_by: [.blockedBy.totalCount, (.blockedBy.nodes[]? | [.number, .state, .stateReason])]}})
   | from_entries;
 
-# The question a question record's body asks, without the marker, the heading, and the closing part after the last `---` line, that oe question wraps it in.
+# The question a question record's body asks, without the marker, the hidden line of IDs after it, the heading, and the closing part after the last `---` line, that oe question wraps it in.
 def question_text:
   gsub("\r"; "") | split("\n")
   | (indexes(. == "---") | last) as $end
   | (if $end == null then . else .[:$end] end)
-  | (indexes(test("^(<!-- oe:|### |\\s*$)") | not) | first) as $start
+  | (indexes(test("^(<!-- (oe:|[a-z]+=)|### |\\s*$)") | not) | first) as $start
   | (indexes(test("^\\s*$") | not) | last) as $last
   | if $start == null then "" else .[$start:$last + 1] | join("\n") end;
 
