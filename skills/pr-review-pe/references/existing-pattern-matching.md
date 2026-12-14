@@ -25,8 +25,7 @@ Confidence-Low として保持し、リスク高い領域 (risk-exception passth
    - **計算可能なスケーラビリティ後退**: 呼び出し元 × データ量 × 外部 I/O で `O(n²)` 以上に増幅する数値根拠が示せるもの。
 
 3. **判定の記録**
-   - 候補ごとに「既存パターン一致: YES/NO」「risk-exception 該当: あり/なし (該当カテゴリ)」を内部メモに残し、Filter フェーズの False-Negative log に集計する。
-   - risk-exception 該当で復活させた候補は別カウントで記録する。
+   - 候補ごとに「既存パターン一致: YES/NO」「risk-exception 該当: あり/なし (該当カテゴリ)」を内部メモに残す。
 
 ## Anti-patterns
 
