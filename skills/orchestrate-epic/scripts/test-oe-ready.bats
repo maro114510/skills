@@ -194,6 +194,26 @@ JSON
   done
 }
 
+@test "with a cache, a failed read of the branch heads exits non-zero and prints nothing, and the next run gives the same lines" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]}, {"number": 6}]}
+JSON
+  # The first run makes the cache, so the runs below read the branch heads in one batched read.
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  without="${output}"
+
+  GH_FAIL="IssueBranches" run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${without}" ]
+}
+
 @test "an Epic with more child Issues than one read holds exits 3, which no retry changes, and prints nothing" {
   github <<'JSON'
 {"older_children": 1, "issues": [{"number": 5}]}
