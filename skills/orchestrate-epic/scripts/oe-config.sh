@@ -107,6 +107,19 @@ session_harness() {
   esac
 }
 
+# Prints the session ID the harness set, or nothing when it set none.
+# The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, DSH_SESSION_ID, and OPENCODE_SESSION_ID wins.
+# A value holding a space, a control character, or a dash pair reads as empty, so no value can end or break the marker line.
+harness_session_id() {
+  local name
+  for name in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
+    if [[ -n "${!name:-}" ]]; then
+      [[ "${!name}" =~ ^[A-Za-z0-9._:/-]+$ && "${!name}" != *--* ]] && printf '%s\n' "${!name}"
+      return 0
+    fi
+  done
+}
+
 # Sets agent_argv to the non-interactive command of harness $1, to which the prompt is appended as the last argument.
 # Each grants every permission the harness can grant without a person, so no harness setting has to allow the agents' tools.
 # Claude Code reads only the user's settings, because the agent runs in the worktree, and the branch under work would
