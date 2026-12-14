@@ -6,13 +6,14 @@
 #
 # Usage
 #
-#   oe end <owner/repo> <issue-number> <start-time> <start-id> [<ended> <stopped-at> <harness>]
+#   oe end <owner/repo> <issue-number> <start-time> <start-id> [<ended> <stopped-at> <harness> <launched-at>]
 #
 # - The watcher oe start leaves runs it with the starting marker's time and unique ID once its agent has stopped,
-#   with how the agent ended, the UTC time it stopped by the host's clock, and the session's harness.
+#   with how the agent ended, the UTC time it stopped, the session's harness, and the UTC time it launched.
+#   <launched-at> is empty when no agent started. It is used only for the visible duration.
 # - <ended> is exit:<status> when the agent exited, limit when the watcher stopped it at the time limit, signal when
 #   the watcher stopped it on a signal, and none when no agent started. A stop is named instead of the exit status it caused.
-# - Without those three, as an older watcher runs it, the record holds only the start ID, the earlier form.
+# - Without those four, as an older watcher runs it, the record holds only the start ID, the earlier form.
 # - Run it from the shared checkout. Cleanup requires a worktree marked with the same start ID.
 # - The end is a comment keyed by the start ID. GitHub supplies its timestamp. A concurrent
 #   Issue edit or marker replacement is safe because this command only appends a comment.
@@ -66,7 +67,7 @@ source "${dir}/oe-bot.sh"
 
 usage() {
   echo "$1" >&2
-  echo "Usage: oe end <owner/repo> <issue-number> <start-time> <start-id> [<ended> <stopped-at> <harness>]" >&2
+  echo "Usage: oe end <owner/repo> <issue-number> <start-time> <start-id> [<ended> <stopped-at> <harness> <launched-at>]" >&2
   exit 2
 }
 
@@ -75,8 +76,8 @@ fail() {
   exit 1
 }
 
-[[ $# -eq 4 || $# -eq 7 ]] ||
-  usage "Expected <owner/repo>, <issue-number>, <start-time>, and <start-id>, then optionally <ended>, <stopped-at>, and <harness>"
+[[ $# -eq 4 || $# -eq 8 ]] ||
+  usage "Expected <owner/repo>, <issue-number>, <start-time>, and <start-id>, then optionally <ended>, <stopped-at>, <harness>, and <launched-at>"
 repo="$1"
 n="$2"
 at="$3"
@@ -84,20 +85,22 @@ start_id="$4"
 ended="${5:-}"
 stopped_at="${6:-}"
 harness="${7:-}"
+launched_at="${8:-}"
 utc_time='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 [[ "${repo}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage "Invalid repository: ${repo}"
 [[ "${n}" =~ ^[1-9][0-9]*$ ]] || usage "Invalid Issue number: ${n}"
 [[ "${at}" =~ ${utc_time} ]] || usage "Invalid start time: ${at}"
 [[ "${start_id}" =~ ^[0-9a-f]{32}$ ]] || usage "Invalid start ID: ${start_id}"
-if (($# == 7)); then
+if (($# == 8)); then
   [[ "${ended}" =~ ^(exit:[0-9]{1,3}|limit|signal|none)$ ]] || usage "Invalid way the agent ended: ${ended}"
   [[ "${stopped_at}" =~ ${utc_time} ]] || usage "Invalid stop time: ${stopped_at}"
+  [[ ( "${ended}" == none && -z "${launched_at}" ) || "${launched_at}" =~ ${utc_time} ]] || usage "Invalid launch time: ${launched_at}"
 fi
 
 # Prints what follows the start ID in the end record: the heading and the line in the reader's language, and the
 # folded fields, from the working marker $1 as working_marker in oe-marker.jq reads it.
 end_details() {
-  local lang role sha session known="" entry secs h m ran label heading line summary
+  local lang role sha session known="" entry secs=0 h m ran label heading line summary
   # Failing here would leave no end record, and the Issue would wait for the marker to expire, so English stands in.
   if lang="$(bash "${dir}/../../create-pr/scripts/lang.sh")"; then
     lang="${lang%% *}"
@@ -112,8 +115,10 @@ end_details() {
   for entry in "${harness_variables[@]}"; do
     [[ "${entry##*:}" == "${harness}" ]] && known="${harness}"
   done
-  secs="$(jq -nr --arg a "${at}" --arg b "${stopped_at}" '[($b | fromdateiso8601) - ($a | fromdateiso8601), 0] | max')" ||
-    fail "cannot compute how long the agent ran"
+  if [[ -n "${launched_at}" ]]; then
+    secs="$(jq -nr --arg start "${launched_at}" --arg stop "${stopped_at}" '[($stop | fromdateiso8601) - ($start | fromdateiso8601), 0] | max')" ||
+      fail "cannot compute how long the agent ran"
+  fi
   h=$((secs / 3600)) m=$((secs % 3600 / 60))
   label=Owner
   [[ "${role}" == owner ]] || label=Verifier

@@ -278,7 +278,7 @@ fields_folded() {
   issue_body "<!-- oe:working role=owner at=${at} session=s1 start=${start_id} -->"
   fence='```'
 
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z claude
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:47:10Z claude 2027-01-15T07:05:00Z
 
   [ "${status}" -eq 0 ]
   [ "$(end_body)" = "<!-- oe:end -->
@@ -297,7 +297,7 @@ at=2027-01-15T07:00:00Z
 session=s1
 harness=claude
 ended=exit:0
-stopped=2027-01-15T07:42:10Z
+stopped=2027-01-15T07:47:10Z
 log=issue-5-${start_id}.log
 ${fence}
 
@@ -309,7 +309,7 @@ ${fence}
   sha=abcdef0123456789abcdef0123456789abcdef01
   issue_body "<!-- oe:working role=verifier at=${at} sha=${sha} start=${start_id} -->"
 
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" limit 2027-01-15T09:00:05Z claude
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" limit 2027-01-15T09:00:05Z claude "${at}"
 
   [ "${status}" -eq 0 ]
   [ "$(end_body | sed -n 3p)" = "### abcdef0のVerifierが終了しました" ]
@@ -324,7 +324,7 @@ ${fence}
   git config --global skills.lang en
   issue_body "<!-- oe:working role=owner at=${at} start=${start_id} -->"
 
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" signal 2027-01-15T08:05:00Z dsh
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" signal 2027-01-15T08:05:00Z dsh "${at}"
 
   [ "${status}" -eq 0 ]
   [ "$(end_body | sed -n 3p)" = "### Owner ended" ]
@@ -338,7 +338,7 @@ ${fence}
   git config --global skills.lang en
   issue_body "<!-- oe:working role=owner at=${at} start=${start_id} -->"
 
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" none 2027-01-15T07:00:01Z opencode
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" none 2027-01-15T07:00:01Z opencode ''
 
   [ "${status}" -eq 0 ]
   [ "$(end_body | sed -n 3p)" = "### Owner ended" ]
@@ -352,7 +352,7 @@ ${fence}
   git config --global skills.lang ja
   issue_body "<!-- oe:working role=owner at=${at} start=${start_id} -->"
 
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:3 2027-01-15T07:00:42Z claude
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:3 2027-01-15T07:00:42Z claude "${at}"
 
   [ "${status}" -eq 0 ]
   [ "$(end_body | sed -n 3p)" = "### Ownerが終了しました" ]
@@ -363,7 +363,7 @@ ${fence}
   git config --global skills.lang en
   issue_body "<!-- oe:working role=owner at=${at} session=home/me start=${start_id} -->"
 
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z unknown
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z unknown "${at}"
 
   [ "${status}" -eq 0 ]
   [ "$(end_records)" -eq 1 ]
@@ -371,13 +371,15 @@ ${fence}
   [[ "$(end_body)" != *home/me* ]]
 }
 
-@test "an invalid way of ending or stop time ends nothing" {
+@test "an invalid way of ending or launch or stop time ends nothing" {
   owner_worktree
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" crashed 2027-01-15T07:42:10Z claude
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" crashed 2027-01-15T07:42:10Z claude "${at}"
   [ "${status}" -eq 2 ]
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 'tomorrow' claude
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 'tomorrow' claude "${at}"
   [ "${status}" -eq 2 ]
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z claude 'yesterday'
+  [ "${status}" -eq 2 ]
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z claude
   [ "${status}" -eq 2 ]
   [ "$(end_records)" -eq 0 ]
   [ -d "${wt}" ]
@@ -403,7 +405,7 @@ ${fence}
   git config --global skills.lang fr
   owner_worktree
 
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z claude
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z claude "${at}"
 
   [ "${status}" -eq 0 ]
   [[ "${stderr}" == *"reader's language"* ]]
