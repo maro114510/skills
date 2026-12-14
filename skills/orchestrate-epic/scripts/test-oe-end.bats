@@ -261,3 +261,130 @@ SH
   [ "$(end_records)" -eq 0 ]
   [ -d "${wt}" ]
 }
+
+# Prints the body of the first end record on Issue 5.
+end_body() {
+  jq -r '[.issues[0].comments[]? | select(.body | startswith("<!-- oe:end -->"))][0].body' "${OE_GITHUB}"
+}
+
+@test "an Owner that exited gets an end record with a heading, one line, and its fields folded below the start ID" {
+  git config --global skills.lang en
+  issue_body "<!-- oe:working role=owner at=${at} session=s1 start=${start_id} -->"
+  fence='```'
+
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z claude
+
+  [ "${status}" -eq 0 ]
+  [ "$(end_body)" = "<!-- oe:end -->
+<!-- start=${start_id} -->
+### Owner ended
+
+Exited with status 0 after 42m.
+
+<details>
+<summary>Fields</summary>
+
+${fence}text
+role=owner
+start=${start_id}
+at=2027-01-15T07:00:00Z
+session=s1
+harness=claude
+ended=exit:0
+stopped=2027-01-15T07:42:10Z
+log=issue-5-${start_id}.log
+${fence}
+
+</details>" ]
+}
+
+@test "a Verifier stopped at the time limit gets an end record naming its short SHA, in the reader's language" {
+  git config --global skills.lang ja
+  sha=abcdef0123456789abcdef0123456789abcdef01
+  issue_body "<!-- oe:working role=verifier at=${at} sha=${sha} start=${start_id} -->"
+
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" limit 2027-01-15T09:00:05Z claude
+
+  [ "${status}" -eq 0 ]
+  [ "$(end_body | sed -n 3p)" = "### abcdef0のVerifierが終了しました" ]
+  [ "$(end_body | sed -n 5p)" = "制限時間に達したため、ウォッチャーが停止しました。実行時間は2時間0分です。" ]
+  end_body | grep -qx "sha=${sha}"
+  end_body | grep -qx 'ended=limit'
+  end_body | grep -qx 'stopped=2027-01-15T09:00:05Z'
+}
+
+@test "an agent the watcher stopped on a signal gets an end record that names the stop instead of the exit status" {
+  git config --global skills.lang en
+  issue_body "<!-- oe:working role=owner at=${at} start=${start_id} -->"
+
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" signal 2027-01-15T08:05:00Z dsh
+
+  [ "${status}" -eq 0 ]
+  [ "$(end_body | sed -n 3p)" = "### Owner ended" ]
+  [ "$(end_body | sed -n 5p)" = "Stopped by the watcher on a signal after 1h 5m." ]
+  end_body | grep -qx 'ended=signal'
+  end_body | grep -qx 'harness=dsh'
+}
+
+@test "a start where no agent started gets an end record that says so, with no time run" {
+  git config --global skills.lang en
+  issue_body "<!-- oe:working role=owner at=${at} start=${start_id} -->"
+
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" none 2027-01-15T07:00:01Z opencode
+
+  [ "${status}" -eq 0 ]
+  [ "$(end_body | sed -n 5p)" = "No agent started." ]
+  end_body | grep -qx 'ended=none'
+  end_body | grep -qx 'stopped=2027-01-15T07:00:01Z'
+}
+
+@test "an agent that ran under a minute shows its seconds" {
+  git config --global skills.lang ja
+  issue_body "<!-- oe:working role=owner at=${at} start=${start_id} -->"
+
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:3 2027-01-15T07:00:42Z claude
+
+  [ "${status}" -eq 0 ]
+  [ "$(end_body | sed -n 3p)" = "### Ownerが終了しました" ]
+  [ "$(end_body | sed -n 5p)" = "終了ステータス3で終了しました。実行時間は42秒です。" ]
+}
+
+@test "a session ID holding a slash and an unknown harness are left out of the end record" {
+  git config --global skills.lang en
+  issue_body "<!-- oe:working role=owner at=${at} session=home/me start=${start_id} -->"
+
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z unknown
+
+  [ "${status}" -eq 0 ]
+  [ "$(end_records)" -eq 1 ]
+  [ -z "$(end_body | grep -E '^(session|harness)=')" ]
+  [[ "$(end_body)" != *home/me* ]]
+}
+
+@test "an invalid way of ending or stop time ends nothing" {
+  owner_worktree
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" crashed 2027-01-15T07:42:10Z claude
+  [ "${status}" -eq 2 ]
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 'tomorrow' claude
+  [ "${status}" -eq 2 ]
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z
+  [ "${status}" -eq 2 ]
+  [ "$(end_records)" -eq 0 ]
+  [ -d "${wt}" ]
+}
+
+@test "readiness takes the end time from an end record in the new form" {
+  issue_body "<!-- oe:working role=owner at=${at} start=${start_id} -->"
+  jq --arg id "${start_id}" '
+    "<!-- oe:end -->\n<!-- start=\($id) -->\n### Owner ended\n\nExited with status 0 after 58m.\n\n<details>\n<summary>Fields</summary>\n\n```text\nended=exit:0\n```\n\n</details>" as $end
+    | .issues[0].comments = [{by: "OWNER", at: "07:58", body: $end}]' \
+    "${OE_GITHUB}" >"${tmp}/issue.json"
+  mv "${tmp}/issue.json" "${OE_GITHUB}"
+
+  OE_NOW=1799999940 run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *$'5\twait-agent\t'* ]]
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *$'5\thold\t'*"ended at 2027-01-15T07:58:00Z"* ]]
+}
