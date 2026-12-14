@@ -38,11 +38,11 @@ oe starts each agent only through oe start, edits no code, never merges a PR, an
 | oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title | A local cache of each open Issue's line, per repository and Epic, which only saves reads |
 | oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and starts the agent as Agent process under Source of Truth says. It starts nothing while an earlier start for the Issue still runs on the host. It writes one stamp line to its error output naming the run version, as Run version under Decisions says | The working marker in the Issue body, the PR's draft state as Draft state under Source of Truth says, and the start's run log on the host |
 | oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | oe ready's local cache |
-| oe hold | Records the hold question supplied by oe ready | An Issue comment |
+| oe hold | Records the hold question supplied by oe ready, with the session's ID and harness as Tracing says | An Issue comment |
 | oe brief | Builds the brief handed to an Owner or a Verifier | Nothing for an Owner. For a Verifier, a pending verify status on its SHA, which oe ready never counts |
-| oe end | Run by an agent's watcher once the agent has stopped. Records that the agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record contains the ID and takes its time from GitHub. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
+| oe end | Run by an agent's watcher once the agent has stopped. Records that the agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record is keyed by the ID, takes its time from GitHub, and states the run's facts as End record under Tracing says. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
 | oe worktree | Creates an agent's worktree outside the shared checkout, on the Issue branch for an Owner and detached at its head for a Verifier, and removes it after the agent ends. When origin has no Issue branch, it creates the branch locally from the base branch, and the Owner's first push creates it on origin | A local worktree and branch |
-| oe question | Writes an Owner's question in a fixed format, and records the person's answer, request, or re-run request from the session's conversation | An Issue comment for each record, and the decision each record but a question carries, in the Issue body's decisions section |
+| oe question | Writes an Owner's question in a fixed format, and records the person's answer, request, or re-run request from the session's conversation. A question carries the Owner's start ID, and each other record the session's ID and harness, as Tracing says | An Issue comment for each record, and the decision each record but a question carries, in the Issue body's decisions section |
 | oe verdict | Writes a Verifier's verdict, and its findings as Findings under Source of Truth says | A commit status on the SHA, the findings block in the PR body, and the PR's draft state as Draft state under Source of Truth says |
 
 ### Engineer
@@ -210,6 +210,43 @@ The posted question asks the person to reply in the session. How a person answer
 
 A hold written before this format has no question. `oe ready` shows its reason as before, and the person replies in their own words.
 
+## Tracing
+
+Every write oe makes to GitHub is a record on its Issue or PR, so an agent reading GitHub through the API can reconstruct a run, and the records lead to the detail kept on the host that ran each start. A write that fails or that oe skips leaves no record, and its reason is only in the run log or the coordinating session's log. oe deletes no comment or status it wrote. In a body it replaces the working marker, appends to the decisions section, and replaces or removes the findings block, and each earlier version stays in that body's edit history. When git config `skills.bot` is set, the agents' bot writes every record and pushes every commit, so a person's own actions on GitHub stay apart from oe's. Without it they do not, as Accepted Risks says.
+
+| Activity | Written by | Record | Read with |
+|---|---|---|---|
+| A start | oe start | The working marker at the end of the Issue body, which the next start replaces | The Issue body, and GraphQL `userContentEdits` on the Issue for earlier markers |
+| Converting the PR to a draft at an Owner start | oe start | The PR's timeline, naming its actor, and the conversion time in the marker | GraphQL `timelineItems` on the PR |
+| A Verifier start | oe brief | A pending `oe/verify` status on the SHA, written before the marker, so a start that failed after it leaves one too | The SHA's commit statuses |
+| An agent's end | Its watcher, through oe end | An Issue comment keyed by the start ID, with the fields End record lists | The Issue's comments |
+| A push and the PR | pr-owner, by git push and create-pr | Commits on the Issue branch, the draft PR, its closing reference to the Issue, its assignee, and, when the agents' bot opened it, its review request | The PR's commits and timeline, the Issue's closing references, and the repository's activity for when the head was pushed |
+| An Owner's question | pr-owner, through oe question | An Issue comment with the question marker and the start ID of the marker it was written under | The Issue's comments |
+| A hold | The session, through oe hold | An Issue comment with the hold marker, its question, and the session's ID and harness | The Issue's comments |
+| An answer, a request, or a re-run request | The session, through oe question | An Issue comment with its marker and the session's ID and harness, and the decision it carries in the Issue body's decisions section | The Issue's comments, the Issue body, and GraphQL `userContentEdits` on the Issue for earlier sections |
+| A verdict | pr-verify, through oe verdict | An `oe/verify` status on the SHA with its state, the findings block in the PR body, and marking the PR ready for review | The SHA's commit statuses, the PR body, GraphQL `userContentEdits` on the PR for earlier blocks, and the PR's timeline |
+
+- Issue and PR
+  - From an Issue, its PRs are those whose head branch is the Issue's branch, closed ones included, because a start over leaves earlier PRs on the same branch name
+  - From a PR, its Issue is the number in its head branch, and its closing reference
+- End record
+  - After the start ID, it shows a person a heading and one line in the reader's language: which role ended, how it ended, how long it ran, and for a Verifier the short SHA it judged. A record holding only hidden lines shows on GitHub as an empty comment, and an Issue gathers one end record per start, so each one reads as a line of the Issue's run history
+  - Below that line, a folded block holds the fields: the role, the start ID, the start time, the SHA for a Verifier, the coordinating session's ID and harness, how the agent ended, the time the agent stopped by the host's clock, and the run log's file name. They keep one fixed form whatever the reader's language, with UTC times, so an agent reads them the same in every repository
+  - It never holds the agent's own words or its result. The agent's output can carry a path, a secret, a mention, or a closing keyword, and oe scans none of them. Its result is a push, a question, or a verdict, which oe end cannot tell for certain and which shows as its own record beside it
+  - How the agent ended is one of: it exited with its status, the watcher stopped it at the 2-hour limit, the watcher stopped it on a signal, or no agent started. A stop is named instead of the exit status it caused
+  - The stop time is kept apart from the record's GitHub timestamp, because the watcher retries oe end for up to 5 minutes
+  - oe reads only the start ID and the record's GitHub timestamp from it, so these fields never change a next action, and an end record that holds only the start ID, as earlier ones do, still ends its start
+  - Before the first oe end that writes these fields, upgrade every checkout that runs the Epic, because an older reader takes such a record for no end and holds the Issue when the marker expires
+- Session-written records
+  - The session's ID and harness, and an Owner's start ID, sit on a hidden line after the record's marker, so neither the question the session shows nor the answer an Owner reads includes them
+  - The session ID is the one of the session that ran the command, read from its environment as oe start reads it for the marker
+- From a record to the host
+  - Each start's details stay on the host that ran it. The records name no host, so when an Epic moved between hosts, the host holding the start's run log is the one that ran it
+  - The session's ID and harness lead to that session's log in its harness. It is the only place that holds the person's messages and every operation the session took outside oe, such as a command it ran at the person's word
+  - The start ID leads to the run log, `issue-<n>-<start ID>.log` in the run log directory under the worktree root
+  - The worktree path and the run log's start and exit lines lead to the agent's own transcript in its harness's session store. Only one start per Issue runs on a host at a time, so the window holds only that start's sessions, and the agent's own is the one whose first message is the prompt oe start built
+  - No record oe composes holds a host name or a path, because a public repository would publish them. oe writes each field only in the form oe start writes it, and leaves out one that does not match, such as a session ID holding `/`
+
 ## Worked Examples
 
 The normal path. Issue B depends on Issue A.
@@ -282,6 +319,10 @@ sequenceDiagram
 - The run record belongs to one clone's worktree root, so a second clone of the repository on the same host can start an agent beside one that still runs
 - An agent reads the marker and then writes, so a start that replaces the marker between the two lets one late write count for the newer start
 - When the agents and the person write as one account, a person's push counts as an Owner's result, and a person's comment or review cannot be told from an agent's
+- Earlier working markers, decisions sections, and findings blocks survive only in edit history: GitHub keeps the first and the latest 99 revisions of a body, anyone with write access can delete a revision on the web page, only GraphQL reads it, and that its `diff` holds the whole body is observed, not documented
+- A start whose end was never recorded is traced only through that edit history: the host stopped, the watcher was killed in a way it cannot catch, oe end found another start's marker, or its retries ran out
+- Anyone with write access can delete a record comment, and nothing notices
+- The details behind each record stay on the host that ran each start, so they are lost with that host's logs, and a review from another host has GitHub alone
 - oe ready reads only the newest PR with an Issue's branch name, so a newer PR from a fork with that name hides the Issue's own PR
 - oe ready reads an Issue again only when its head's checks change, so a check that ends late on an earlier commit of the PR is noticed only at the next change, and row 8's cap can let one more repair start
 - When GitHub deletes a merged PR's branch while its Issue stays open, the Issue has no PR, and an Owner starts it over on a new branch
