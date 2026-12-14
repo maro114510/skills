@@ -308,7 +308,7 @@ if [[ -n "${cache}" && -d "${cache}" ]]; then
     branch_query="$(printf "query IssueBranches(\$owner: String!, \$repo: String!) { repository(owner: \$owner, name: \$repo) {\n%s\n} }" \
       "${branch_fields}")"
     branch_refs="$(gh_read api graphql -f query="${branch_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
-      --jq '.data.repository // {}' 2>"${err}")" || branch_refs='{}'
+      --jq '.data.repository // {}' 2>"${err}")" || fail "branch head read failed: $(head -n1 "${err}")"
   fi
 fi
 

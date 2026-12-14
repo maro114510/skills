@@ -20,8 +20,9 @@
 # Its polls use the cache that oe ready keeps across calls, so an open Issue is read again only when oe ready's header says it changed.
 #
 # A failed oe ready run ends nothing: the next run comes one poll interval later.
-# The exception is a failure with the GraphQL rate limit exhausted, which another job on the same account can cause at any time:
-# oe wait then shows the reset time on stderr and polls again at that time, or at the deadline when that comes first.
+# The exception is a failure with the GraphQL or REST rate limit exhausted, which another job on the same account can cause at any time:
+# oe wait then shows the reset time on stderr and polls again at that time, the later one when both are exhausted,
+# or at the deadline when that comes first.
 # It decides this from GitHub's rate_limit read, which costs no rate-limit points, and not from the failed read's message.
 # A run that exits 3 ends the wait at once with that code, because every later run reads the same state until a person changes it.
 # The first oe ready run that succeeds is the baseline, and every later run is compared with it.
@@ -96,15 +97,26 @@ utc_time() {
 
 rate_reset=0
 
-# Sets rate_reset to the epoch second at which the exhausted GraphQL bucket refills, and shows it, or to 0 when the bucket is not exhausted.
+# Sets rate_reset to the epoch second at which the exhausted GraphQL or REST bucket refills, the later one when both are exhausted,
+# and shows it, or to 0 when neither bucket is exhausted.
+# oe ready reads through both buckets, so a read fails again until every exhausted one has refilled.
 # A failed rate_limit read leaves it 0, so the failure is treated like any other.
 check_rate_limit() {
-  local reset
+  local limits reset names
   rate_reset=0
-  reset="$(gh_read api rate_limit --jq '.resources.graphql | select(.remaining == 0) | .reset' 2>/dev/null)" || return 0
+  limits="$(gh_read api rate_limit --jq '[
+      (.resources.graphql | select(.remaining == 0) | {name: "GraphQL", reset}),
+      (.resources.core | select(.remaining == 0) | {name: "REST", reset})
+    ] | select(length > 0) | "\(map(.reset) | max)\t\(map(.name) | join(" and "))"' 2>/dev/null)" || return 0
+  reset="${limits%%$'\t'*}"
+  names="${limits#*$'\t'}"
   [[ "${reset}" =~ ^[0-9]+$ ]] || return 0
   rate_reset="${reset}"
-  echo "oe wait: the GitHub GraphQL rate limit is exhausted; waiting until it resets at $(utc_time "${reset}")" >&2
+  if [[ "${names}" == *" and "* ]]; then
+    echo "oe wait: the GitHub ${names} rate limits are exhausted; waiting until both reset at $(utc_time "${reset}")" >&2
+  else
+    echo "oe wait: the GitHub ${names} rate limit is exhausted; waiting until it resets at $(utc_time "${reset}")" >&2
+  fi
 }
 
 # Sleeps one poll interval, or until the rate limit resets when that is later than now, and never past the deadline.
