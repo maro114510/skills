@@ -119,7 +119,8 @@ owner_answers_filter() {
   trusted="$(awk '/pasted verbatim:/ {found = 1; next} found && /```text/ {inside = 1; next} inside && /```/ {exit} inside' "${skill}" | sed 's/^ *//')"
   filter="$(sed -n "s/^ *- Answers: .*--jq '\([^']*\)'.*/\1/p" "${skill}")"
   [ -n "${trusted}" ] && [ -n "${filter}" ] || return 1
-  printf '%s' "${filter//<trusted>/${trusted}}"
+  # Split around the one placeholder, because a pattern replacement takes the backslashes out of the condition.
+  printf '%s%s%s' "${filter%%<trusted>*}" "${trusted}" "${filter#*<trusted>}"
 }
 
 @test "the question and the answer an Owner reads through pr-owner's Answers read hold no hidden line" {
