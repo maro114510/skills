@@ -31,7 +31,7 @@
 #   Answer in the orchestrate-epic session's conversation, or with a comment on this Issue, ...
 #
 # - The start ID is the one of the working marker in the Issue body, so a person traces the question to that start's run log.
-#   A question written under no marker, or under one without a start ID, has no such line.
+#   A question written under no marker, under one without a start ID, or when the Issue body cannot be read, has no such line.
 #
 # Session records
 #
@@ -431,12 +431,13 @@ else
   closing="Answer in the orchestrate-epic session's conversation, or with a comment on this Issue, by an option's letter or in your own words. The next agent reads it and resumes the work."
 fi
 # The start ID names the start this question came from, so a person traces it to that start's run log.
-marker_rules="$(marker_jq_prelude)"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")" ||
-  fail "cannot read oe-marker.jq"
-body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" ||
-  fail "reading the body of Issue #${n} failed: $(head -n1 "${err}")"
-start="$(jq -nr --arg body "${body}" "${marker_rules}"$'\n''$body | working_marker | .id // empty' 2>"${err}")" ||
-  fail "the working marker of Issue #${n} is unreadable: $(head -n1 "${err}")"
+# It only traces the question, so a body or marker that cannot be read leaves it out instead of losing the question.
+if ! marker_rules="$(marker_jq_prelude)"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")" ||
+  ! body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" ||
+  ! start="$(jq -nr --arg body "${body}" "${marker_rules}"$'\n''$body | working_marker | .id // empty' 2>"${err}")"; then
+  start=""
+  echo "oe question: cannot read the working marker of Issue #${n}, so the question carries no start ID: $(head -n1 "${err}")" >&2
+fi
 trace=""
 [[ -z "${start}" ]] || trace=$'\n'"<!-- start=${start} -->"
 post "$(record_marker question)${trace}
