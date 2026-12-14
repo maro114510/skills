@@ -398,3 +398,16 @@ ${fence}
   [ "${status}" -eq 0 ]
   [[ "${output}" == *$'5\thold\t'*"ended at 2027-01-15T07:58:00Z"* ]]
 }
+
+@test "a reader's language that cannot be resolved still records the end, in English, and says why" {
+  git config --global skills.lang fr
+  owner_worktree
+
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" exit:0 2027-01-15T07:42:10Z claude
+
+  [ "${status}" -eq 0 ]
+  [[ "${stderr}" == *"reader's language"* ]]
+  [ "$(end_body | sed -n 3p)" = "### Owner ended" ]
+  end_body | grep -qx 'ended=exit:0'
+  [ ! -e "${wt}" ]
+}
