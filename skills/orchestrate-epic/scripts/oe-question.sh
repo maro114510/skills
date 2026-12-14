@@ -22,12 +22,24 @@
 #   The heading says an agent asks, because the comment is posted under the user's account.
 #
 #   <!-- oe:question -->
+#   <!-- start=<start ID> -->
 #   ### Question from the orchestrate-epic agent working on this Issue
 #
 #   <question>
 #
 #   ---
 #   Answer in the orchestrate-epic session's conversation, or with a comment on this Issue, ...
+#
+# - The start ID is the one of the working marker in the Issue body, so a person traces the question to that start's run log.
+#   A question written under no marker, or under one without a start ID, has no such line.
+#
+# Session records
+#
+# - An answer, a re-run request, and a request carry, on a hidden line after their marker, the ID of the session that ran this command and its harness,
+#   read as oe start reads them for the working marker, so a person traces the record to that session's log.
+#   A field that is unknown is left out, and so is the line when both are.
+#
+#   <!-- session=<ID> harness=<harness> -->
 #
 # Answering
 #
