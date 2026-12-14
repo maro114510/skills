@@ -188,6 +188,10 @@ all_checks() {
     page="$(gh_read api graphql -f query="${checks_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
       -f oid="${oid}" -f after="${cursor}" --jq '.data.repository.object.statusCheckRollup.contexts' 2>"${err}")" ||
       fail "checks read on ${oid} failed: $(head -n1 "${err}")"
+    # A page that is not a list of checks, is empty although the read advertised later checks, or does not move on from the cursor, would end or repeat the read on part of the checks.
+    jq -e --arg cursor "${cursor}" '(.nodes | type) == "array" and (.nodes | length) > 0 and (.pageInfo.hasNextPage | type) == "boolean"
+      and (.pageInfo.hasNextPage == false or ((.pageInfo.endCursor | type) == "string" and .pageInfo.endCursor != $cursor))' \
+      <<<"${page}" >/dev/null 2>&1 || fail "checks page on ${oid} unreadable"
     response="$(jq -c --argjson at "${at}" --argjson page "${page:-null}" '
       setpath($at + ["statusCheckRollup", "contexts"];
         getpath($at).statusCheckRollup.contexts
@@ -348,6 +352,9 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
   response="$(gh_read api graphql -f query="${issue_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" -F num="${n}" \
     -f branch="${branch_prefix}${n}" -f ref="refs/heads/${branch_prefix}${n}" 2>"${err}")" ||
     fail "Issue #${n} read failed: $(head -n1 "${err}")"
+  # An answer with no Issue in it would classify nothing, so the Issue's line would go missing instead of failing the read.
+  jq -e '(.data.repository.issue | type) == "object"' <<<"${response}" >/dev/null 2>&1 ||
+    fail "Issue #${n} read returned no data"
   # Every comment decides the Issue, so comments older than the last 100 are read too.
   # A read that holds fewer comments than the Issue read counted is cut short, so no action is decided from part of them.
   total="$(jq -r '.data.repository.issue.comments | select(.totalCount > (.nodes | length)) | .totalCount' <<<"${response}")" ||
