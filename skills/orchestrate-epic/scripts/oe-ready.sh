@@ -60,7 +60,7 @@
 # 4. Repository activity gives the push time of each head.
 # 5. One read per open Issue gives everything else, the working marker in its body included.
 #    A closed Issue is done on read 1 alone and gets no read of its own.
-#    If the Issue has a start ID and more than 100 comments, read all comments to find its first end record.
+#    If the Issue has more than 100 comments, read all of them, since a hold, a question, an answer, or an end record past the last 100 decides it too.
 # 6. With the cache, one light read of each open pull request gives its update time, whether it conflicts,
 #    its review threads, and the state of its head's checks.
 #    One batched read gives the current branch heads of open Issues, including those with no open pull request.
@@ -355,12 +355,15 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
   # An answer with no Issue in it would classify nothing, so the Issue's line would go missing instead of failing the read.
   jq -e '(.data.repository.issue | type) == "object"' <<<"${response}" >/dev/null 2>&1 ||
     fail "Issue #${n} read returned no data"
-  # An active marker's end record can predate the last 100 comments.
-  if jq -e "$(program '.data.repository.issue
-    | (.comments.totalCount > (.comments.nodes | length)) and ((.body // "" | working_marker | .id) != null)')" \
-    <<<"${response}" >/dev/null; then
+  # Every comment decides the Issue, so comments older than the last 100 are read too.
+  # A read that holds fewer comments than the Issue read counted is cut short, so no action is decided from part of them.
+  total="$(jq -r '.data.repository.issue.comments | select(.totalCount > (.nodes | length)) | .totalCount' <<<"${response}")" ||
+    fail "the comments of Issue #${n} are unreadable"
+  if [[ -n "${total}" ]]; then
     comments="$(read_issue_comments "${repo}" "${n}" 2>"${err}")" ||
       fail "reading the comments of Issue #${n} failed: $(head -n1 "${err}")"
+    [[ "$(jq length <<<"${comments}")" -ge "${total}" ]] ||
+      fail "the read of every comment of Issue #${n} holds fewer than its ${total} comments"
     response="$(jq -c --slurpfile comments <(printf '%s' "${comments}") \
       '.data.repository.issue.comments.nodes = $comments[0]' <<<"${response}")" ||
       fail "the comments of Issue #${n} are unreadable"

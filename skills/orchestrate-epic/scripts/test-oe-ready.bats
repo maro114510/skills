@@ -547,40 +547,53 @@ JSON
   [ "$(action_of 5)" = wait-answer ]
 }
 
-@test "more comments than one read holds exit 3, which no retry changes, when the read comments hold no hold, question, or answer" {
-  github <<'JSON'
-{"issues": [{"number": 5, "branch": true, "comments": [{"by": "NONE", "at": "07:10", "body": "Any news?"}], "older_comments": 150}]}
-JSON
-
-  run --separate-stderr bash "${oe}" ready o/r 1
-
-  [ "${status}" -eq 3 ]
-  [ -z "${output}" ]
-  case "${stderr}" in
-  *"Issue #5 has over 1 comments"*) ;;
-  *) return 1 ;;
-  esac
+# Writes GitHub with Issue 5, whose hold is followed by 120 comments, so the hold is older than the last 100, and with the fields of the JSON object $1.
+old_hold() {
+  jq -n --argjson fields "${1:-null}" '{issues: [{number: 5,
+    comments: ([{by: "OWNER", at: "07:00", body: "<!-- oe:hold -->\nWhich option should it take?"}]
+      + [range(120) | {by: "NONE", at: "07:10", body: "Any news?"}])} + ($fields // {})]}' | github
 }
 
-@test "more comments than one read holds do not fail the read when the read comments hold a question" {
-  github <<'JSON'
-{
-  "issues": [{
-    "number": 5,
-    "branch": true,
-    "comments": [
-      {"by": "MEMBER", "at": "07:00", "body": "Looks fine"},
-      {"by": "OWNER", "at": "07:20", "body": "<!-- oe:question -->\nWhich option?"}
-    ],
-    "older_comments": 150
-  }]
-}
-JSON
+@test "a hold older than the last 100 comments on an Issue with no branch waits on the person" {
+  old_hold
 
   run --separate-stderr bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = wait-answer ]
+}
+
+@test "a hold older than the last 100 comments on an Issue with a PR waits on the person" {
+  old_hold '{"branch": true, "pull_requests": [{"number": 50, "opened": "07:05"}]}'
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-answer ]
+}
+
+@test "a failed read of every comment exits 1 and prints nothing" {
+  old_hold
+
+  GH_FAIL="issues/5/comments" run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+}
+
+@test "a read of every comment that holds fewer comments than the Issue read exits 1 and prints nothing" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "comments": [{"by": "OWNER", "at": "07:20", "body": "<!-- oe:question -->\nWhich option?"}], "older_comments": 150}]}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  case "${stderr}" in
+  *"holds fewer than its 151 comments"*) ;;
+  *) return 1 ;;
+  esac
 }
 
 # Row 3: the PR was closed without merging, or merged with the Issue open

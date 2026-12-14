@@ -52,7 +52,7 @@ From the context, extract the Epic, if any (title, purpose, scope), and child ta
 
 ## Step 3: Show Summary and Get Approval
 
-Use the "Step 3: Summary Format" in `references/templates.<LANG>.md`. Per task, or once for tasks that differ only in one value as the template allows, show its `Tn` id, title, wave/dependency, one-line background, requirement bullets, spec bullets, one-line target state, the full verification list, and any point-option pointer; for the Epic, if any, its background, scope, target state, and verification; each person Issue with its title, the Issues it waits for, and its What to do items; and, with an Epic, a dependency preview keyed by `Tn`; with no Epic, say so and why, and show no preview — Mermaid for 12 or fewer tasks, the wave table for more, the same form Step 4 renders. Step 4.5 is skipped by default, so approving this summary must be equivalent to approving the final bodies.
+Use the "Step 3: Summary Format" in `references/templates.<LANG>.md`. Per task, or once for tasks that differ only in one value as the template allows, show its `Tn` id, title, wave/dependency, one-line background, requirement bullets, spec bullets, one-line target state, the full verification list, and any point-option pointer; for the Epic, if any, its background, any out-of-scope items, target state, and verification; each person Issue with its title, the Issues it waits for, and its What to do items; and, with an Epic, a dependency preview keyed by `Tn`; with no Epic, say so and why, and show no preview — Mermaid for 12 or fewer tasks, the wave table for more, the same form Step 4 renders. Step 4.5 is skipped by default, so approving this summary must be equivalent to approving the final bodies.
 
 **End your response here and wait for the user's reply. Do not proceed to Step 4 until approval is received.**
 On requested changes, update the summary, including the graph and waves, and show it again.
@@ -81,4 +81,4 @@ Follow `references/commands.md`, including its failure rules. Every command star
 
 ## Step 6: Report Completion
 
-Use the "Step 6: Completion Report" template in `references/templates.<LANG>.md`, including every person Issue, failed creates, dropped edges, and the numbering order.
+Use the "Step 6: Completion Report" template in `references/templates.<LANG>.md`, including every person Issue, failed creates, and dropped edges.
