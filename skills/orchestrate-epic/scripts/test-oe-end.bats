@@ -267,6 +267,12 @@ end_body() {
   jq -r '[.issues[0].comments[]? | select(.body | startswith("<!-- oe:end -->"))][0].body' "${OE_GITHUB}"
 }
 
+# Succeeds when the end record folds its fields, after the heading and the line, under the summary $1.
+fields_folded() {
+  [ "$(end_body | sed -n '6,10p')" = $'\n<details>\n<summary>'"$1"$'</summary>\n\n```text' ] &&
+    [ "$(end_body | tail -n 3)" = $'```\n\n</details>' ]
+}
+
 @test "an Owner that exited gets an end record with a heading, one line, and its fields folded below the start ID" {
   git config --global skills.lang en
   issue_body "<!-- oe:working role=owner at=${at} session=s1 start=${start_id} -->"
@@ -308,6 +314,7 @@ ${fence}
   [ "${status}" -eq 0 ]
   [ "$(end_body | sed -n 3p)" = "### abcdef0のVerifierが終了しました" ]
   [ "$(end_body | sed -n 5p)" = "制限時間に達したため、ウォッチャーが停止しました。実行時間は2時間0分です。" ]
+  fields_folded 詳細
   end_body | grep -qx "sha=${sha}"
   end_body | grep -qx 'ended=limit'
   end_body | grep -qx 'stopped=2027-01-15T09:00:05Z'
@@ -322,6 +329,7 @@ ${fence}
   [ "${status}" -eq 0 ]
   [ "$(end_body | sed -n 3p)" = "### Owner ended" ]
   [ "$(end_body | sed -n 5p)" = "Stopped by the watcher on a signal after 1h 5m." ]
+  fields_folded Fields
   end_body | grep -qx 'ended=signal'
   end_body | grep -qx 'harness=dsh'
 }
@@ -333,7 +341,9 @@ ${fence}
   run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" none 2027-01-15T07:00:01Z opencode
 
   [ "${status}" -eq 0 ]
+  [ "$(end_body | sed -n 3p)" = "### Owner ended" ]
   [ "$(end_body | sed -n 5p)" = "No agent started." ]
+  fields_folded Fields
   end_body | grep -qx 'ended=none'
   end_body | grep -qx 'stopped=2027-01-15T07:00:01Z'
 }
