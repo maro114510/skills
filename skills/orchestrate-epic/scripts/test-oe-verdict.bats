@@ -523,6 +523,51 @@ criterion 2 -> [behavior] ran it; observed ok"
   [ "$(description_on "${head_of_pr_15}")" = "Verifier success on PR #15" ]
 }
 
+@test "a success verdict with two unconfirmed lines says in its description that 2 criteria are unconfirmed" {
+  pr_15_passed_checks
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"criterion 1 -> [behavior] ran it; observed ok
+criterion 2 -> unconfirmed: tried curl localhost:5432; blocked by connection refused; settles it: a run against the service
+criterion 3 -> unconfirmed: tried nothing; blocked by needing macOS; settles it: a run on macOS"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${head_of_pr_15}")" = success ]
+  [ "$(description_on "${head_of_pr_15}")" = "Verifier success on PR #15, but 2 criteria are unconfirmed" ]
+}
+
+@test "a success verdict with one unconfirmed line says 1 criterion is unconfirmed" {
+  pr_15_passed_checks
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"criterion 1 -> [static] README.md:18
+criterion 2 -> unconfirmed: tried nothing; blocked by needing a person; settles it: a person looking at the screen"
+
+  [ "${status}" -eq 0 ]
+  [ "$(description_on "${head_of_pr_15}")" = "Verifier success on PR #15, but 1 criterion is unconfirmed" ]
+}
+
+@test "a success verdict with only unconfirmed lines says nothing was verified and how many are unconfirmed" {
+  pr_15_passed_checks
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"criterion 1 -> unconfirmed: tried nothing; blocked by needing a deploy; settles it: the deployed page
+criterion 2 -> unconfirmed: tried nothing; blocked by needing a device; settles it: a run on the device"
+
+  [ "${status}" -eq 0 ]
+  [ "$(description_on "${head_of_pr_15}")" = "Verifier success on PR #15, but nothing was verified and 2 criteria are unconfirmed" ]
+}
+
+@test "a success verdict counts unconfirmed lines the size cap cut from the block" {
+  pr_15_passed_checks
+  padding="$(printf '%0300d' 0)"
+  long="$(for i in $(seq 1 200); do echo "criterion ${i} -> unconfirmed: tried nothing; blocked by ${padding}"; done)"
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"criterion 0 -> [behavior] ran it; observed ok
+${long}"
+
+  [ "${status}" -eq 0 ]
+  grep -Eq '[1-9][0-9]* more lines were cut' <<<"$(findings_block 15)"
+  [ "$(description_on "${head_of_pr_15}")" = "Verifier success on PR #15, but 200 criteria are unconfirmed" ]
+}
+
 @test "a failure verdict keeps the plain description whatever lines its findings hold" {
   pr_15_passed_checks
 
