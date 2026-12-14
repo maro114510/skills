@@ -12,6 +12,7 @@
 # | verify_context | The commit status context that holds the verdict |
 # | branch_prefix | The prefix of an Issue branch, followed by the Issue number |
 # | pr_heads | The verdicts, newest first, and the push time of each open pull request head |
+# | marker_heads | The verdicts, newest first, of the Issue's Verifier marker SHA when it is no open pull request head |
 # | permanent | The prefix of an error on a state that no retry reads differently, which oe-ready.sh turns into exit 3 |
 
 # The positions in an array whose element matches f.
@@ -97,10 +98,11 @@ def commit_failure_verdict:
   any((.statusCheckRollup.contexts.nodes // [])[];
     .__typename == "StatusContext" and .context == verify_context and (.state == "FAILURE" or .state == "ERROR"));
 
-# The verdict of the open pull request head $sha: its latest verify status other than pending that is newer than $rerun_at,
+# The verdict of the commit $sha, an open pull request head or a Verifier marker's SHA: its latest verify status other than pending that is newer than $rerun_at,
 # the epoch seconds of the latest re-run request or null, so a re-run request makes an older verdict count as none.
 def verdict_of($sha; $rerun_at):
-  [(pr_heads[$sha].verdicts // [])[] | select($rerun_at == null or ((.at | epoch) > $rerun_at)) | .state] | first // "none";
+  [((pr_heads[$sha] // marker_heads[$sha]).verdicts // [])[] | select($rerun_at == null or ((.at | epoch) > $rerun_at)) | .state]
+  | first // "none";
 
 # Reading the Epic
 #
