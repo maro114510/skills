@@ -19,7 +19,7 @@
 # - The first trusted end record determines the end time. A retry can finish cleanup without
 #   moving that time. If the GitHub write fails, the worktree stays for a retry.
 # - After the start ID, the record shows a person a heading and one line, in the language create-pr's lang.sh
-#   resolves, and folds the fields below them, in one form whatever that language:
+#   resolves, or in English when it resolves none, and folds the fields below them, in one form whatever that language:
 #
 #   <!-- oe:end -->
 #   <!-- start=<start ID> -->
@@ -53,7 +53,7 @@
 # | Code | Meaning |
 # |---|---|
 # | 0 | The end is recorded and any matching worktree was removed with its local branch |
-# | 1 | A GitHub read or write, removing the worktree, or resolving the reader's language failed |
+# | 1 | A GitHub read or write, or removing the worktree, failed |
 # | 2 | The arguments are invalid |
 # | 4 | The working marker is missing or belongs to another start, or local cleanup no longer belongs to this start |
 set -uo pipefail
@@ -98,8 +98,13 @@ fi
 # folded fields, from the working marker $1 as working_marker in oe-marker.jq reads it.
 end_details() {
   local lang role sha session known="" entry secs h m ran label heading line summary
-  lang="$(bash "${dir}/../../create-pr/scripts/lang.sh")" || fail "cannot resolve the reader's language"
-  lang="${lang%% *}"
+  # Failing here would leave no end record, and the Issue would wait for the marker to expire, so English stands in.
+  if lang="$(bash "${dir}/../../create-pr/scripts/lang.sh")"; then
+    lang="${lang%% *}"
+  else
+    echo "oe end: cannot resolve the reader's language, so the end record is in English" >&2
+    lang=en
+  fi
   role="$(jq -r '.role' <<<"$1")" || fail "cannot read the working marker's role"
   sha="$(jq -r '.sha // ""' <<<"$1")" || fail "cannot read the working marker's SHA"
   session="$(jq -r '.session // ""' <<<"$1")" || fail "cannot read the working marker's session ID"
