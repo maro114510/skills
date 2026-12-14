@@ -164,6 +164,17 @@ record_marker() {
   printf '<!-- oe:%s -->' "$1"
 }
 
+# Prints, with a leading newline, the hidden line that names the session running this command and its harness,
+# for the line after the marker of a record the session writes, or nothing when neither is known.
+# Each is left out when unknown, so a session whose harness oe cannot run agents in still writes its record.
+session_line() {
+  local fields=() id harness
+  id="$(harness_session_id)"
+  [[ -z "${id}" ]] || fields+=("session=${id}")
+  harness="$(session_harness 2>/dev/null)" && fields+=("harness=${harness}")
+  ((${#fields[@]} == 0)) || printf '\n<!-- %s -->' "${fields[*]}"
+}
+
 # Prints all Issue comments in the shape oe-records.jq reads, including the REST spelling of a Bot login.
 read_issue_comments() {
   local repo="$1" n="$2" comments

@@ -249,7 +249,7 @@ if [[ "${3-}" == --rerun ]]; then
     heading="### Re-run request, recorded by the orchestrate-epic session"
     closing="The person asked for this in the session's conversation. The next Verifier judges the same head again."
   fi
-  record="$(record_marker rerun)
+  record="$(record_marker rerun)$(session_line)
 ${heading}
 
 ${url}
@@ -340,7 +340,7 @@ if [[ "${3-}" == --request ]]; then
   # The request goes into the body before the record, so the Verifier sees it whenever the next Owner starts.
   # A rerun after the record write failed finds its entry already there and appends nothing.
   jq -nc --arg request "${change}" '{request: $request}' | add_to_decisions || exit 1
-  post "$(record_marker request)
+  post "$(record_marker request)$(session_line)
 ${heading}
 
 ${change}
@@ -385,7 +385,7 @@ if [[ $# -eq 4 ]]; then
   # The decision goes into the body before the answer record, so the Verifier sees it whenever the next Owner starts.
   # A rerun after the answer write failed finds its decision already there and appends nothing.
   jq -c --arg answer "${decided}" '{decision, answer: $answer, url}' <<<"${question}" | add_to_decisions || exit 1
-  post "$(record_marker answer)
+  post "$(record_marker answer)$(session_line)
 ${heading}
 
 ${url}
@@ -418,7 +418,16 @@ else
   heading="### Question from the orchestrate-epic agent working on this Issue"
   closing="Answer in the orchestrate-epic session's conversation, or with a comment on this Issue, by an option's letter or in your own words. The next agent reads it and resumes the work."
 fi
-post "$(record_marker question)
+# The start ID names the start this question came from, so a person traces it to that start's run log.
+marker_rules="$(marker_jq_prelude)"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")" ||
+  fail "cannot read oe-marker.jq"
+body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" ||
+  fail "reading the body of Issue #${n} failed: $(head -n1 "${err}")"
+start="$(jq -nr --arg body "${body}" "${marker_rules}"$'\n''$body | working_marker | .id // empty' 2>"${err}")" ||
+  fail "the working marker of Issue #${n} is unreadable: $(head -n1 "${err}")"
+trace=""
+[[ -z "${start}" ]] || trace=$'\n'"<!-- start=${start} -->"
+post "$(record_marker question)${trace}
 ${heading}
 
 ${question}
