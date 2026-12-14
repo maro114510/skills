@@ -20,6 +20,8 @@ setup() {
   export OE_GITHUB="${BATS_TEST_TMPDIR}/github.json"
   printf '%s\n' '{"issues": [{"number": 5, "branch": true}]}' >"${OE_GITHUB}"
   reader en
+  # The harness running the tests sets its own session variables, which each test that needs one sets itself.
+  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID CLAUDECODE
 }
 
 # Sets the reader's language to $1 through git config skills.lang.
@@ -166,6 +168,43 @@ EOF
   [ "$(comment_count)" -eq 0 ]
 }
 
+# Sets the body of Issue 5 in the saved GitHub state to $1.
+issue_body() {
+  jq --arg body "$1" '.issues[0].body = $body' "${OE_GITHUB}" >"${OE_GITHUB}.new" && mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+}
+
+@test "an Owner's question carries the start ID of the working marker it was written under on a hidden line after its marker, and no session's ID" {
+  issue_body $'Work.\n\n<!-- oe:working role=owner at=2027-01-15T07:00:00Z session=s1 start=0123456789abcdef0123456789abcdef -->'
+
+  CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=agent-1 run bash "${oe}" question o/r 5 < <(english_question)
+
+  [ "${status}" -eq 0 ]
+  [ "$(last_comment | sed -n 1,3p)" = "<!-- oe:question -->
+<!-- start=0123456789abcdef0123456789abcdef -->
+### Question from the orchestrate-epic agent working on this Issue" ]
+}
+
+@test "an Owner's question under a working marker with no start ID, or under none, carries no hidden line" {
+  issue_body '<!-- oe:working role=owner at=2027-01-15T07:00:00Z session=s1 -->'
+  run bash "${oe}" question o/r 5 < <(english_question)
+  [ "${status}" -eq 0 ]
+  [ "$(last_comment | sed -n 2p)" = "### Question from the orchestrate-epic agent working on this Issue" ]
+
+  issue_body 'Work.'
+  run bash "${oe}" question o/r 5 < <(english_question)
+  [ "${status}" -eq 0 ]
+  [ "$(last_comment | sed -n 2p)" = "### Question from the orchestrate-epic agent working on this Issue" ]
+}
+
+@test "an Owner's question whose Issue body cannot be read exits 1 and writes nothing" {
+  export GH_FAIL='repos/o/r/issues/5 --jq'
+
+  run bash "${oe}" question o/r 5 < <(english_question)
+
+  [ "${status}" -eq 1 ]
+  [ "$(comment_count)" -eq 0 ]
+}
+
 @test "a failed GitHub write exits 1" {
   export GH_FAIL=issues/5/comments
 
@@ -200,6 +239,17 @@ body_of_5() {
   body="$(last_comment)"
   [ "${body%%$'\n'*}" = "<!-- oe:rerun -->" ]
   [ "${body}" != "${body#*https://github.com/o/r/issues/5#issuecomment-1}" ]
+}
+
+@test "a re-run request carries the ID and the harness of the session that wrote it on a hidden line after its marker" {
+  issue_with_pr "" "${hold_on_failure}" '["failure"]'
+
+  DSH_SESSION_ID=ses-1 run bash "${oe}" question o/r 5 --rerun
+
+  [ "${status}" -eq 0 ]
+  [ "$(last_comment | sed -n 1,3p)" = "<!-- oe:rerun -->
+<!-- session=ses-1 harness=dsh -->
+### Re-run request, recorded by the orchestrate-epic session" ]
 }
 
 @test "a re-run request is refused and writes nothing when the hold is already answered" {

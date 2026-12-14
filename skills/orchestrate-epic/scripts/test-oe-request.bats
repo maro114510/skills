@@ -24,6 +24,8 @@ setup() {
   export GIT_CONFIG_NOSYSTEM=1
   cd "${BATS_TEST_TMPDIR}" || return 1
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.lang GIT_CONFIG_VALUE_0=en
+  # The harness running the tests sets its own session variables, which each test that needs one sets itself.
+  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID CLAUDECODE
   # The head SHA fake-github.jq gives PR 50.
   pr50="$(printf 'b%.0s' {1..38})50"
   # The start ID of every marker that ended.
@@ -113,6 +115,17 @@ hold_comment='{"by": "OWNER", "at": "07:30", "body": "<!-- oe:hold -->\nfailure 
 ${note}
 
 - Request: Rename the flag to --force" ]
+}
+
+@test "a request carries the ID and the harness of the session that wrote it on a hidden line after its marker" {
+  issue "${criteria_body}" '[]'
+
+  OPENCODE_SESSION_ID=ses-1 run bash "${oe}" question o/r 5 --request "Rename the flag to --force"
+
+  [ "${status}" -eq 0 ]
+  [ "$(last_comment | sed -n 1,3p)" = "<!-- oe:request -->
+<!-- session=ses-1 harness=opencode -->
+### Request, recorded by the orchestrate-epic session" ]
 }
 
 @test "a request is appended to an existing decisions section after the decisions in it" {
