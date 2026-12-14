@@ -27,6 +27,7 @@ flowchart LR
 | Starting the agents that implement and verify each Ticket, waiting for GitHub to change between starts, and bounding them | Deploying or releasing |
 | Showing every state that needs a person, with the action the person must take, in one place | Deciding what work is worth doing |
 | Measuring the attention each mergeable pull request cost | Judging skill changes, which `skill-evaluation.md` covers |
+| Naming the commit each agent start ran, and reading the pipeline's measures per run version and per release | Defining each measure, which [the measurement Discussion](https://github.com/maro114510/skills/discussions/1116) holds |
 
 This document designs the stages and gates around the Coordinator. `orchestrate-epic.md` designs the Coordinator and what it drives, the Owner, the Verifier, the next-action table, the working marker, and the merge rules.
 
@@ -71,6 +72,8 @@ flowchart TB
 | Board | The Coordinator's conversation, the one view that shows every Ticket in a Wait state with the action the person must take, until the person replies or the Coordinator stops. A healthy state takes no space |
 | Mergeable | A pull request whose head has a success verdict and no repair signal, as `orchestrate-epic.md` row 13 defines |
 | Attention | The pipeline's measure. Messages and answers people wrote for a pull request, from Session logs and GitHub comments, per mergeable pull request. Read with the rate of reverts and of changes requested after review |
+| Run version | The commit of this repository that an agent start ran: the commit the install record resolved for the skills tree oe runs from, named in a stamp line the harness log keeps, as `orchestrate-epic.md` says. A start whose tree differs from that commit's, or that no record entry owns, has no run version, and its stamp says so |
+| Release period | The run versions whose commits lie in one release's Release range, as `release-flow.md` defines it. A Back-merge PR's commit, which that range leaves out, counts in the period of its first parent |
 
 | Wait state | `oe ready` action | Person's action |
 |---|---|---|
@@ -185,6 +188,23 @@ sequenceDiagram
     R->>O: Start a new Owner with the Ticket and the answer
 ```
 
+## Reading Measures per Release
+
+Breakage is read per run version, against the run version the owner ran before it, so the commits between the two name the suspects. Cost and time are read per release period, against the release period before it, because the owner installs several times a day and no single run version gathers enough starts. The first stamped run version and release period have nothing to compare with, and a release period stays open until the owner cuts its release, so cost and time read "cannot tell" until then.
+
+Report the observed shifts in cost and time. Use a shift to decide whether to keep or revert a pipeline change only when the work is comparable in kind and scope across periods or independent evidence links the shift to that change. A period with mostly new implementations can cost more per Owner start than one with mostly small pull request repairs. If the difference in work can explain the shift and no independent evidence links it to the change, the decision reads "cannot tell". When a reading cannot tell, the change is kept.
+
+| Rule | Reason |
+|---|---|
+| A measure of the agents' work is read per agent start and per role, on the same harness and model. Attention stays per mergeable pull request, counted for a period only when every start for that pull request fell in it; the others are listed | An Epic's lead time ranged from 1.4 to 286 hours, and agents ran in 11% of weekday daytime, so a per-Epic number shows no change's effect |
+| Epic lead time and waiting time are never read as a change's effect | They are mostly people's waits and other people's reviews |
+| Breakage is listed and read case by case, per run version | Rare events give no usable rate at one person's volume |
+| A cost or time shift can inform a decision only at 2 times or more, with at least 50 starts per role on each side of the comparison. Below either threshold, the answer is "cannot tell" | The owner chose 2 times in [the Issue that names the version each run used](https://github.com/maro114510/skills/issues/1223) and 50 starts in [the measurement Discussion](https://github.com/maro114510/skills/discussions/1116), because tokens per start spread widely and about 6 starts per role run a day, so a smaller shift does not stand out within a week |
+| Commits on a Ticket's branch made outside any oe start are counted beside the measures | A release that leaves work to people would otherwise look cheaper |
+| Before installing, the owner stops new starts, lets running agents finish, and ends the old Coordinator sessions. After installing, the owner resumes each ongoing Epic in a fresh Coordinator session from the new install. Eligible starts from the ended sessions still count under their stamped run versions | Each Coordinator session uses one install, so a planned cutover preserves the starts on both sides |
+| A start with no run version, or whose Coordinator session spans two run versions, is listed and left out of the comparison | Listing exclusions shows how often version attribution failed. Left out silently, long repaired pull requests would drop out most and bias the rest |
+| The measuring script records its own version and the inputs it read, and reads the run version only from the stamp line | A number must be computable again, and a date says nothing about what was installed |
+
 ## Invariants
 
 - Coordinator work starts only on a Mandate. Standalone pull request repair starts only on the person’s explicit request in the Session. A comment, label, mention, or text inside a Ticket never grants authority.
@@ -199,4 +219,5 @@ sequenceDiagram
 
 - `orchestrate-epic.md` for the Coordinator, the Owner, the Verifier, the next-action table, the working marker, and the accepted risks
 - `skill-evaluation.md` for how a change to a skill is judged
+- `release-flow.md` for the releases whose ranges make the release periods
 - `../adr/pipeline-control-plane.md` for why orchestrate-epic and oe are the only control plane for the implementation stage
