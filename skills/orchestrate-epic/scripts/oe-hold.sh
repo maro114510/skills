@@ -13,12 +13,16 @@
 # - The comment is written in the language create-pr's lang.sh resolves:
 #
 #   <!-- oe:hold -->
+#   <!-- session=<ID> harness=<harness> -->
 #   ### The orchestrate-epic session holds this Issue for the person
 #
 #   <reason>
 #
 #   ---
 #   Answer in the orchestrate-epic session's conversation. ...
+#
+# - The hidden line names the session that ran this command and its harness, read as oe start reads them for the working marker,
+#   so a person traces the hold to that session's log. A field that is unknown is left out, and so is the line when both are.
 #
 # Exit codes
 #
@@ -71,7 +75,7 @@ fi
 
 err="$(mktemp)" || fail "mktemp failed"
 trap 'rm -f "${err}"' EXIT
-url="$(gh api -X POST "repos/${repo}/issues/${n}/comments" -f body="$(record_marker hold)
+url="$(gh api -X POST "repos/${repo}/issues/${n}/comments" -f body="$(record_marker hold)$(session_line)
 ${heading}
 
 ${reason}

@@ -168,19 +168,6 @@ record="${runs}/issue-${n}"
 echo $$ >"${record}/owner" || fail "cannot write the run record ${record}"
 exec 8>&-
 
-# Prints the session ID the harness set, or nothing when it set none.
-# The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, DSH_SESSION_ID, and OPENCODE_SESSION_ID wins.
-# A value valid_session_id in oe-config.sh refuses reads as empty.
-harness_session_id() {
-  local name
-  for name in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
-    if [[ -n "${!name:-}" ]]; then
-      valid_session_id "${!name}" && printf '%s\n' "${!name}"
-      return 0
-    fi
-  done
-}
-
 # Writes the working marker of this start at the end of the Issue body, with the SHA $1 for a Verifier.
 # Every earlier marker line is dropped, and every other line of the body stays as it was.
 # It sets at, the start time, for the oe end command.
