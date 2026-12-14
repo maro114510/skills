@@ -194,7 +194,7 @@ prepare_run() {
     "${skill}" "${brief}" >"${record}/prompt" || fail "cannot write the prompt into ${record}"
   logs="$(log_root)" || fail "cannot find the main checkout"
   mkdir -p "${logs}" || fail "cannot create ${logs}"
-  log="${logs}/issue-${n}-${start_id}.log"
+  log="${logs}/$(run_log_name "${n}" "${start_id}")"
   : >>"${log}" || fail "cannot write the run log ${log}"
   echo "${start_id}" >"${record}/start" || fail "cannot write the run record ${record}"
 }

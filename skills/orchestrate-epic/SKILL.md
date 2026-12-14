@@ -26,6 +26,10 @@ An agent such a session started has no watcher, so nothing records its end: its 
 
 Pause new starts, let the running agents finish, and stop their older sessions. Upgrade every checkout that runs this skill for the repository before resuming. An older `oe ready` ignores markers with a start ID and can schedule a second agent for the same Issue.
 
+## Upgrading from a version whose end records hold only the start ID
+
+Upgrade every checkout that runs the Epic before any of them starts an agent with this version. Its watcher writes the end record with a heading, a line, and folded fields after the start ID, and an older `oe ready` takes such a record for no end and holds the Issue when its marker expires.
+
 ## Rules
 
 - Never merge, enable auto-merge, approve, or close anything. An engineer merges.

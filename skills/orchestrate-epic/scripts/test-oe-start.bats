@@ -165,12 +165,12 @@ JSON
   [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z session=first start=$(marker_start_id) -->" ]
 }
 
-@test "a session ID that could break the marker line is left off" {
+@test "a session ID that could break the marker line or holds a slash is left off" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true}]}
 JSON
 
-  for id in $'bad\nid' 'a b' 'x -->'; do
+  for id in $'bad\nid' 'a b' 'x -->' 'home/me'; do
     OE_SESSION_ID="${id}" run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
     [ "${status}" -eq 0 ]
     [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]

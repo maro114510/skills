@@ -124,6 +124,13 @@ end_record() {
   printf '<!-- oe:end -->|<!-- start=%s -->' "$1"
 }
 
+# Succeeds when Issue 5's only comment is the end record of start $1, and its fields say the agent ended as $2.
+ended_as() {
+  local bodies
+  bodies="$(comment_bodies)"
+  [[ "${bodies}" != *$'\n'* && "${bodies}" == "$(end_record "$1")|"*"|ended=$2|"* ]]
+}
+
 run_log() {
   cat "${tmp}/shared-oe/.oe-logs/issue-5-$1.log"
 }
@@ -248,10 +255,52 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   [ "${status}" -eq 0 ]
   start_id="$(marker_start_id)"
   eventually 10 watcher_done
-  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+  ended_as "${start_id}" exit:0
   [ ! -e "${wt}" ]
   run_log "${start_id}" | grep -q 'the agent exited with status 0'
   run_log "${start_id}" | grep -q 'recorded the end'
+}
+
+@test "a slow marker write does not count toward the runtime of an agent that exits immediately" {
+  export OE_WATCH_INTERVAL=1 OE_TEST_SCRIPTS="${BATS_TEST_DIRNAME}"
+  git config --global skills.lang en
+  cat >"${tmp}/bin/gh" <<'SH'
+#!/usr/bin/env bash
+if [[ "$*" == "api -X PATCH "* ]]; then sleep 4; fi
+exec bash "${OE_TEST_SCRIPTS}/testdata/fake-gh.sh" "$@"
+SH
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 watcher_done
+  ended_as "${start_id}" exit:0
+  body="$(comment_bodies)"
+  marker="$(jq -r '.issues[0].body' "${OE_GITHUB}")"
+  at="${marker#* at=}"
+  at="${at%% *}"
+  [[ "${body}" == *"|at=${at}|"* ]]
+  stopped_at="${body#*|stopped=}"
+  stopped_at="${stopped_at%%|*}"
+  since_marker="$(jq -nr --arg at "${at}" --arg stop "${stopped_at}" '($stop | fromdateiso8601) - ($at | fromdateiso8601)')"
+  [ "${since_marker}" -ge 4 ]
+  [[ "${body}" =~ Exited\ with\ status\ 0\ after\ ([0-9]+)s\. ]]
+  [ "${BASH_REMATCH[1]}" -lt "${since_marker}" ]
+}
+
+@test "a harness executable with a missing interpreter ends the start without an agent exit" {
+  export OE_WATCH_INTERVAL=1
+  printf '#!%s/missing-interpreter\n' "${tmp}" >"${tmp}/bin/claude"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 watcher_done
+  [ ! -e "${agent}/pid" ]
+  ended_as "${start_id}" none
+  run_log "${start_id}" | grep -q 'exec:'
 }
 
 @test "an agent that fails or crashes has its end recorded the same way" {
@@ -262,7 +311,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   [ "${status}" -eq 0 ]
   start_id="$(marker_start_id)"
   eventually 10 watcher_done
-  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+  ended_as "${start_id}" exit:3
   [ ! -e "${wt}" ]
   run_log "${start_id}" | grep -q 'the agent exited with status 3'
 }
@@ -276,7 +325,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   start_id="$(marker_start_id)"
   eventually 15 watcher_done
   gone "$(cat "${agent}/pid")"
-  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+  ended_as "${start_id}" limit
   run_log "${start_id}" | grep -q 'stopping the agent at the time limit'
 }
 
@@ -309,7 +358,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   start_id="$(marker_start_id)"
   eventually 20 watcher_done
   gone "$(cat "${agent}/pid")"
-  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+  ended_as "${start_id}" limit
 }
 
 @test "stopping an agent stops the processes it started" {
@@ -334,7 +383,30 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   kill -TERM "$(cat "${record}/watcher")"
   eventually 15 watcher_done
   gone "$(cat "${agent}/pid")"
-  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+  ended_as "${start_id}" signal
+}
+
+@test "the time limit cannot replace a signal that already began stopping the agent" {
+  real_date="$(command -v date)"
+  printf '#!/usr/bin/env bash\nif [[ "$*" == "-u +%%s" ]]; then cat "%s"; else exec "%s" "$@"; fi\n' \
+    "${tmp}/clock" "${real_date}" >"${tmp}/bin/date"
+  chmod +x "${tmp}/bin/date"
+  echo 1800000000 >"${tmp}/clock"
+  export FAKE_AGENT_MODE=stubborn OE_AGENT_LIMIT=10 OE_WATCH_INTERVAL=0.1 OE_KILL_GRACE=2
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 test -s "${agent}/pgid"
+  kill -TERM "$(cat "${record}/watcher")"
+  eventually 10 grep -q 'the watcher was asked to stop' "${tmp}/shared-oe/.oe-logs/issue-5-${start_id}.log"
+  echo 1800000010 >"${tmp}/next-clock"
+  mv "${tmp}/next-clock" "${tmp}/clock"
+
+  eventually 15 watcher_done
+  gone "$(cat "${agent}/pid")"
+  ended_as "${start_id}" signal
 }
 
 @test "the agent and its watcher outlive the process group that ran oe start" {
@@ -350,7 +422,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   start_id="$(marker_start_id)"
   touch "${agent}/release"
   eventually 10 watcher_done
-  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+  ended_as "${start_id}" exit:0
 }
 
 @test "an end record that fails to write is tried again until it is written" {
@@ -368,7 +440,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   [ -z "$(comment_bodies)" ]
   rm "${GH_FAIL_WHILE}"
   eventually 10 watcher_done
-  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+  ended_as "${start_id}" exit:0
   [ ! -e "${wt}" ]
 }
 
@@ -415,7 +487,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
 
   [ "${status}" -eq 0 ]
   eventually 10 watcher_done
-  [ "$(comment_bodies)" = "$(end_record "$(marker_start_id)")" ]
+  ended_as "$(marker_start_id)" exit:0
 }
 
 @test "a watcher killed in a way it cannot catch leaves its agent running, and oe start starts nothing while the agent does" {
@@ -485,7 +557,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   eventually 15 watcher_done
   gone "$(cat "${agent}/child")"
   [ ! -e "${wt}" ]
-  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+  ended_as "${start_id}" exit:0
 }
 
 @test "oe start starts nothing while an earlier start's watcher is still being launched" {
@@ -595,7 +667,8 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   eventually 15 watcher_done
   sleep 3
   [ ! -e "${agent}/pid" ]
-  [ "$(comment_bodies)" = "$(end_record "${start_id}")" ]
+  ended_as "${start_id}" none
+  run_log "${start_id}" | grep -q 'stopping the agent at the time limit'
 }
 
 @test "the sweep leaves alone a process with a terminal working in the worktree" {
@@ -604,7 +677,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   pid="$(sweep_beside "${wt}" tty)"
 
   alive "${pid}"
-  [ "$(comment_bodies)" = "$(end_record "$(marker_start_id)")" ]
+  ended_as "$(marker_start_id)" exit:0
 }
 
 @test "the sweep leaves alone a process in a sibling worktree whose path shares the worktree's as a prefix" {
@@ -614,7 +687,7 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   pid="$(sweep_beside "${wt}0")"
 
   alive "${pid}"
-  [ "$(comment_bodies)" = "$(end_record "$(marker_start_id)")" ]
+  ended_as "$(marker_start_id)" exit:0
 }
 
 @test "the sweep leaves alone a process working outside the worktree" {
@@ -623,5 +696,20 @@ repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   pid="$(sweep_beside "${tmp}")"
 
   alive "${pid}"
-  [ "$(comment_bodies)" = "$(end_record "$(marker_start_id)")" ]
+  ended_as "$(marker_start_id)" exit:0
+}
+
+@test "a watcher that starts no agent records that none started" {
+  start_id=0123456789abcdef0123456789abcdef
+  at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  jq -n --arg marker "<!-- oe:working role=owner at=${at} start=${start_id} -->" \
+    '{issues: [{number: 5, branch: true, body: $marker}]}' >"${OE_GITHUB}"
+  mkdir -p "${record}"
+  : >"${record}/prompt"
+
+  run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-watch.sh" o/r 5 "${at}" "${start_id}" "${wt}" unknown "${record}" "$(date -u +%s)"
+
+  [ "${status}" -eq 0 ]
+  [ ! -e "${agent}/pid" ]
+  ended_as "${start_id}" none
 }

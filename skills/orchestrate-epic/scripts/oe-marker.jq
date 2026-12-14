@@ -15,9 +15,12 @@ def working_marker:
   | if . == null or (.role == "verifier" and .sha == null) then null else . end;
 
 # GitHub timestamps the end record. Keep the first timestamp even if simultaneous retries both write a record.
+# Only the marker and the start ID line that open the record count, so what oe end writes below them for a person
+# and an agent never changes an end, and a record of those two lines alone, the earlier form, still ends its start.
 def end_time($id):
   if $id == null then null
-  else [.[] | select(record("end") and .body == (marker("end") + "\n<!-- start=\($id) -->")) | .createdAt] | min
+  else (marker("end") + "\n<!-- start=\($id) -->") as $head
+    | [.[] | select(record("end") and ((.body // "") | . == $head or startswith($head + "\n"))) | .createdAt] | min
   end;
 
 # The state of the working marker $marker, from working_marker or null, as an object, or null when it no longer holds the Issue.

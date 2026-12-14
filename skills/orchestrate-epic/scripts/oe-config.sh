@@ -109,12 +109,12 @@ session_harness() {
 
 # Prints the session ID the harness set, or nothing when it set none.
 # The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, DSH_SESSION_ID, and OPENCODE_SESSION_ID wins.
-# A value holding a space, a control character, or a dash pair reads as empty, so no value can end or break the marker line.
+# A value valid_session_id refuses reads as empty.
 harness_session_id() {
   local name
   for name in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
     if [[ -n "${!name:-}" ]]; then
-      [[ "${!name}" =~ ^[A-Za-z0-9._:/-]+$ && "${!name}" != *--* ]] && printf '%s\n' "${!name}"
+      valid_session_id "${!name}" && printf '%s\n' "${!name}"
       return 0
     fi
   done
@@ -146,6 +146,18 @@ log_root() {
   local root
   root="$(worktree_root)" || return 1
   printf '%s/.oe-logs' "${root}"
+}
+
+# Prints the file name of the run log of start $2 on Issue $1, in the directory log_root prints.
+run_log_name() {
+  printf 'issue-%s-%s.log' "$1" "$2"
+}
+
+# Succeeds when $1 is a session ID in the form the working marker and every record oe writes hold it.
+# A space, a control character, or a dash pair could end or break a hidden line, and a slash could name a path,
+# which a public repository would publish.
+valid_session_id() {
+  [[ "$1" =~ ^[A-Za-z0-9._:-]+$ && "$1" != *--* ]]
 }
 
 # Succeeds when a process of the run record in directory $1 still runs: the oe start that made it, its watcher, or the agent's process group.
