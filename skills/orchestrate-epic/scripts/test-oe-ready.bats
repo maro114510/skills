@@ -24,6 +24,8 @@ setup() {
   export OE_NOW=1800000000
   # The head SHA fake-github.jq gives PR 50.
   pr50="$(printf 'b%.0s' {1..38})50"
+  # The commit of PR 50 that a Verifier judged before the head moved past it, in moved_past_marker.
+  judged="$(printf '1%.0s' {1..40})"
   # The start ID of every marker that ended.
   start_id=0123456789abcdef0123456789abcdef
 }
@@ -1022,6 +1024,76 @@ JSON
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = wait-merge ]
+}
+
+# Prints, as JSON, an Issue whose Verifier marker started at 07:30 on the commit judged, which the head pushed at 07:40 moved past,
+# with the comments $1, the head's check result $2, and the oe/verify states $3 on the commit judged.
+moved_past_marker() {
+  cat <<JSON
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "body": $(marker_body verifier 07:30 "${judged}" id),
+    "comments": [$1],
+    "pull_requests": [{
+      "number": 50, "opened": "07:10", "committed": "07:40", "pushed": "07:40", "checks": {"test": "$2"},
+      "commits": [{"sha": "${judged}", "committed": "07:20", "checks": {"test": "success"}, "verdicts": $3}]
+    }]
+  }]
+}
+JSON
+}
+
+@test "a Verifier's marker whose SHA got a verdict before the head moved gives its result, so the new head gets CI and a Verifier" {
+  moved_past_marker "" in_progress '[{"state": "success", "at": "07:35"}]' | github
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+
+  moved_past_marker "" success '[{"state": "success", "at": "07:35"}]' | github
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+}
+
+@test "a Verifier's marker whose SHA got no verdict before the head moved waits for the agent, and is held once it ended" {
+  moved_past_marker "" success '[{"state": "pending", "at": "07:35"}]' | github
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
+
+  moved_past_marker "$(end_record 07:58)" success '[{"state": "pending", "at": "07:35"}]' | github
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+  [ "$(field_of 5 3)" = "pr-verify started at 2027-01-15T07:30:00Z, ended at 2027-01-15T07:58:00Z, and gave no result" ]
+}
+
+@test "a failed read of the statuses of a Verifier marker's SHA that is no longer the head exits non-zero and prints nothing" {
+  moved_past_marker "" success '[{"state": "success", "at": "07:35"}]' | github
+
+  GH_FAIL="commits/${judged}/statuses" run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+}
+
+@test "with a cache, a verdict that lands on a Verifier marker's SHA after the head moved is seen at the next run" {
+  export OE_READY_CACHE="${BATS_TEST_TMPDIR}/cache"
+  mkdir -p "${OE_READY_CACHE}"
+  moved_past_marker "" success '[]' | github
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
+
+  moved_past_marker "" success '[{"state": "success", "at": "07:50"}]' | github
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
 }
 
 @test "an Owner's marker that started over 2 hours and 10 minutes ago but ended 1 minute ago still waits for the agent" {
