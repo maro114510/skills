@@ -26,7 +26,9 @@
 #    oe ready reads it as the verdict.
 #
 # A success verdict whose findings hold no `-> [behavior]` or `-> [static]` line is still written as success,
-# and its status description ends with "but nothing was verified". Refusing it would park the Issue.
+# and its status description says "but nothing was verified". Refusing it would park the Issue.
+# A success verdict's status description also says how many `-> unconfirmed` lines its findings hold, the cut ones
+# included, so its check differs from a full success's. Every description stays under the 140 characters GitHub accepts.
 #
 # The findings go first, so a verdict never exists without its findings.
 # Findings whose status write failed leave the SHA without a verdict, which oe ready treats as unverified.
@@ -140,8 +142,21 @@ if [[ "${updated}" != "${body}" ]]; then
 fi
 
 description="Verifier ${state} on PR #${pr}"
-if [[ "${state}" == success ]] && ! grep -Eq -- '->[[:space:]]*\[(behavior|static)\]' <<<"${findings}"; then
-  description="${description}, but nothing was verified"
+if [[ "${state}" == success ]]; then
+  caveats=()
+  grep -Eq -- '->[[:space:]]*\[(behavior|static)\]' <<<"${findings}" || caveats+=("nothing was verified")
+  # The same lines the block quotes, counted before the cap cuts any.
+  unconfirmed="$(grep -Ec -- '->[[:space:]]*unconfirmed([^[:alnum:]_]|$)' <<<"${findings}")"
+  if [[ "${unconfirmed}" -eq 1 ]]; then
+    caveats+=("1 criterion is unconfirmed")
+  elif [[ "${unconfirmed}" -gt 1 ]]; then
+    caveats+=("${unconfirmed} criteria are unconfirmed")
+  fi
+  if [[ ${#caveats[@]} -eq 2 ]]; then
+    description="${description}, but ${caveats[0]} and ${caveats[1]}"
+  elif [[ ${#caveats[@]} -eq 1 ]]; then
+    description="${description}, but ${caveats[0]}"
+  fi
 fi
 
 gh api -X POST "repos/${repo}/statuses/${sha}" -f state="${state}" -f context="${verify_context}" \

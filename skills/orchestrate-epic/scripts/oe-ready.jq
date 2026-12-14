@@ -157,8 +157,7 @@ def thread_waits($pushed):
 #
 # - A wait is a hold or a question record, and an answer is an answer record, or engineer input after the first wait.
 # - A re-run request ends a wait and an older working marker as an answer does, and the head's verdict counts only when newer than it.
-# - A read cut short by GitHub fails when the Issue has a branch or a pull request and the comments it holds show no wait and no answer,
-#   because an older one could still decide the Issue.
+# - The comments are every comment of the Issue, since oe-ready.sh reads those past the last 100 before it classifies.
 # - The PR is the newest pull request opened from the Issue's branch that is open or whose head is the branch's current head.
 #   - A pull request from a fork never counts.
 #   - A PR left from a branch the engineer deleted is never the PR, so an Owner starts the Issue over.
@@ -171,6 +170,7 @@ def thread_waits($pushed):
 #   - With an end time, it stays live until marker_grace passes since its end, and ends with no result after that.
 #   - With no end time, it stays live until marker_ttl passes since its start, and expires with no result after that.
 # - Repair signals count only engineer input and answers since the PR's head was pushed.
+#   A re-run request newer than the latest answer replaces it, so the answer no longer starts an Owner.
 # - A request record counts as an answer for the repair signals, the repair cap, and the failure verdict's once, and for nothing else:
 #   it neither ends a wait nor a working marker, so a request given while an Owner asks or works waits there until the Owner ends.
 #   A re-run request newer than the request replaces it, so the request no longer starts an Owner.
@@ -189,10 +189,6 @@ def issue_state:
   | ($waits | first) as $first_wait
   | [range(0; $comments | length) | . as $i
       | select($comments[$i] | record("answer") or ($first_wait != null and $i > $first_wait and engineer_input))] as $answers
-  | if $issue.comments.totalCount > ($comments | length) and ($branch or ($prs | length) > 0)
-      and ($waits | length) == 0 and ($answers | length) == 0
-    then unreadable("Issue #\($issue.number) has over \($comments | length) comments, and the read holds no hold, question, or answer")
-    else . end
   | ($comments | indexes(record("rerun"))) as $reruns
   | ($comments | indexes(record("request"))) as $requests
   | ($waits | last) as $wait
@@ -251,7 +247,8 @@ def issue_state:
         else [
           if $pr.mergeable == "CONFLICTING" then "PR #\($pr.number) conflicts with its base" else empty end,
           if $head.ci == "failed" then "checks failed on \($head.sha): \($head.ci_detail)" else empty end,
-          if $answered_at != null and $answered_at > $head.pushed then "an answer since the head's push" else empty end,
+          if $answered_at != null and $answered_at > $head.pushed and ($rerun == null or $answer > $rerun)
+          then "an answer since the head's push" else empty end,
           if $requested_at != null and $requested_at > $head.pushed and ($rerun == null or $request > $rerun)
           then "a request since the head's push" else empty end,
           if any($pr.reviews.nodes[]?; .commit.oid == $head.oid and engineer_input and ((.submittedAt | epoch) > $head.pushed))

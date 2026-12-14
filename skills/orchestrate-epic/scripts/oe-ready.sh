@@ -60,7 +60,7 @@
 # 4. Repository activity gives the push time of each head.
 # 5. One read per open Issue gives everything else, the working marker in its body included.
 #    A closed Issue is done on read 1 alone and gets no read of its own.
-#    If the Issue has a start ID and more than 100 comments, read all comments to find its first end record.
+#    If the Issue has more than 100 comments, read all of them, since a hold, a question, an answer, or an end record past the last 100 decides it too.
 #    If its Verifier marker's SHA is no open pull request head, commit statuses give that SHA's verdicts, as read 3 does for a head.
 # 6. With the cache, one light read of each open pull request gives its update time, whether it conflicts,
 #    its review threads, and the state of its head's checks.
@@ -191,6 +191,10 @@ all_checks() {
     page="$(gh_read api graphql -f query="${checks_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
       -f oid="${oid}" -f after="${cursor}" --jq '.data.repository.object.statusCheckRollup.contexts' 2>"${err}")" ||
       fail "checks read on ${oid} failed: $(head -n1 "${err}")"
+    # A page that is not a list of checks, is empty although the read advertised later checks, or does not move on from the cursor, would end or repeat the read on part of the checks.
+    jq -e --arg cursor "${cursor}" '(.nodes | type) == "array" and (.nodes | length) > 0 and (.pageInfo.hasNextPage | type) == "boolean"
+      and (.pageInfo.hasNextPage == false or ((.pageInfo.endCursor | type) == "string" and .pageInfo.endCursor != $cursor))' \
+      <<<"${page}" >/dev/null 2>&1 || fail "checks page on ${oid} unreadable"
     response="$(jq -c --argjson at "${at}" --argjson page "${page:-null}" '
       setpath($at + ["statusCheckRollup", "contexts"];
         getpath($at).statusCheckRollup.contexts
@@ -314,7 +318,7 @@ if [[ -n "${cache}" && -d "${cache}" ]]; then
     branch_query="$(printf "query IssueBranches(\$owner: String!, \$repo: String!) { repository(owner: \$owner, name: \$repo) {\n%s\n} }" \
       "${branch_fields}")"
     branch_refs="$(gh_read api graphql -f query="${branch_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
-      --jq '.data.repository // {}' 2>"${err}")" || branch_refs='{}'
+      --jq '.data.repository // {}' 2>"${err}")" || fail "branch head read failed: $(head -n1 "${err}")"
   fi
 fi
 
@@ -378,12 +382,18 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
   response="$(gh_read api graphql -f query="${issue_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" -F num="${n}" \
     -f branch="${branch_prefix}${n}" -f ref="refs/heads/${branch_prefix}${n}" 2>"${err}")" ||
     fail "Issue #${n} read failed: $(head -n1 "${err}")"
-  # An active marker's end record can predate the last 100 comments.
-  if jq -e "$(program '.data.repository.issue
-    | (.comments.totalCount > (.comments.nodes | length)) and ((.body // "" | working_marker | .id) != null)')" \
-    <<<"${response}" >/dev/null; then
+  # An answer with no Issue in it would classify nothing, so the Issue's line would go missing instead of failing the read.
+  jq -e '(.data.repository.issue | type) == "object"' <<<"${response}" >/dev/null 2>&1 ||
+    fail "Issue #${n} read returned no data"
+  # Every comment decides the Issue, so comments older than the last 100 are read too.
+  # A read that holds fewer comments than the Issue read counted is cut short, so no action is decided from part of them.
+  total="$(jq -r '.data.repository.issue.comments | select(.totalCount > (.nodes | length)) | .totalCount' <<<"${response}")" ||
+    fail "the comments of Issue #${n} are unreadable"
+  if [[ -n "${total}" ]]; then
     comments="$(read_issue_comments "${repo}" "${n}" 2>"${err}")" ||
       fail "reading the comments of Issue #${n} failed: $(head -n1 "${err}")"
+    [[ "$(jq length <<<"${comments}")" -ge "${total}" ]] ||
+      fail "the read of every comment of Issue #${n} holds fewer than its ${total} comments"
     response="$(jq -c --slurpfile comments <(printf '%s' "${comments}") \
       '.data.repository.issue.comments.nodes = $comments[0]' <<<"${response}")" ||
       fail "the comments of Issue #${n} are unreadable"

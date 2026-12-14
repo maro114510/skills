@@ -15,6 +15,7 @@
 #   It also appends each Epic read's epoch second to $OE_GITHUB.epic-read-times, one line per read.
 # - GH_RATE_LIMIT_UNTIL=EPOCH makes every GraphQL call fail as GitHub does with an exhausted bucket until that real epoch second.
 #   api rate_limit then reports the GraphQL bucket empty until that second, and full after it.
+# - GH_REST_RATE_LIMIT_UNTIL=EPOCH does the same for every REST call and the REST bucket, which api rate_limit names core.
 # - Each Epic read appends a line to $OE_GITHUB.polls, and each read of one Issue appends its number to $OE_GITHUB.issue-reads,
 #   so a test counts the polls and the reads that they make.
 # - OE_CLOCK names a file of epoch seconds, which a test's date shim prints, and each Epic read adds OE_CLOCK_STEP seconds to it,
@@ -22,7 +23,7 @@
 #
 # | gh call | Answered as |
 # |---|---|
-# | api rate_limit | the buckets, as GH_RATE_LIMIT_UNTIL says |
+# | api rate_limit | the buckets, as GH_RATE_LIMIT_UNTIL and GH_REST_RATE_LIMIT_UNTIL say |
 # | api graphql with the Epic query | epic |
 # | api graphql with the IssueBranches query | issue_branches QUERY |
 # | api graphql with the checks page query, oid=SHA, and after=CURSOR | checks SHA:CURSOR |
@@ -87,15 +88,26 @@ rate_limited=""
 if [[ -n "${GH_RATE_LIMIT_UNTIL:-}" && $(date +%s) -lt "${GH_RATE_LIMIT_UNTIL}" ]]; then
   rate_limited=1
 fi
+rest_rate_limited=""
+if [[ -n "${GH_REST_RATE_LIMIT_UNTIL:-}" && $(date +%s) -lt "${GH_REST_RATE_LIMIT_UNTIL}" ]]; then
+  rest_rate_limited=1
+fi
 if [[ "${path}" == rate_limit ]]; then
-  remaining=5000
+  remaining=5000 core_remaining=5000
   [[ -z "${rate_limited}" ]] || remaining=0
+  [[ -z "${rest_rate_limited}" ]] || core_remaining=0
   jq -n --argjson remaining "${remaining}" --argjson reset "${GH_RATE_LIMIT_UNTIL:-0}" \
-    '{resources: {core: {remaining: 5000, reset: ($reset + 3600)}, graphql: {remaining: $remaining, reset: $reset}}}' | jq -r "${filter}"
+    --argjson core_remaining "${core_remaining}" --argjson core_reset "${GH_REST_RATE_LIMIT_UNTIL:-null}" \
+    '{resources: {core: {remaining: $core_remaining, reset: ($core_reset // ($reset + 3600))}, graphql: {remaining: $remaining, reset: $reset}}}' |
+    jq -r "${filter}"
   exit
 fi
 if [[ "${path}" == graphql && -n "${rate_limited}" ]]; then
   echo "gh: GraphQL: API rate limit already exceeded for user ID 1. (HTTP 403)" >&2
+  exit 1
+fi
+if [[ "${path}" != graphql && -n "${rest_rate_limited}" ]]; then
+  echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2
   exit 1
 fi
 

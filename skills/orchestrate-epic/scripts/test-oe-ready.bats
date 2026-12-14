@@ -196,6 +196,41 @@ JSON
   done
 }
 
+@test "an Issue read answered with nothing exits non-zero, prints nothing, and caches nothing" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]}]}
+JSON
+  # A gh in front of the fake one that answers the Issue read with nothing and succeeds, and passes the rest on.
+  printf '#!/usr/bin/env bash\ncase "$*" in *num=5*) exit 0 ;; esac\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' \
+    "${BATS_TEST_DIRNAME}" >"${BATS_TEST_TMPDIR}/bin/gh"
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  [ -z "$(find "${XDG_CACHE_HOME}" -type f 2>/dev/null)" ]
+}
+
+@test "with a cache, a failed read of the branch heads exits non-zero and prints nothing, and the next run gives the same lines" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]}, {"number": 6}]}
+JSON
+  # The first run makes the cache, so the runs below read the branch heads in one batched read.
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  without="${output}"
+
+  GH_FAIL="IssueBranches" run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${without}" ]
+}
+
 @test "an Epic with more child Issues than one read holds exits 3, which no retry changes, and prints nothing" {
   github <<'JSON'
 {"older_children": 1, "issues": [{"number": 5}]}
@@ -514,40 +549,53 @@ JSON
   [ "$(action_of 5)" = wait-answer ]
 }
 
-@test "more comments than one read holds exit 3, which no retry changes, when the read comments hold no hold, question, or answer" {
-  github <<'JSON'
-{"issues": [{"number": 5, "branch": true, "comments": [{"by": "NONE", "at": "07:10", "body": "Any news?"}], "older_comments": 150}]}
-JSON
-
-  run --separate-stderr bash "${oe}" ready o/r 1
-
-  [ "${status}" -eq 3 ]
-  [ -z "${output}" ]
-  case "${stderr}" in
-  *"Issue #5 has over 1 comments"*) ;;
-  *) return 1 ;;
-  esac
+# Writes GitHub with Issue 5, whose hold is followed by 120 comments, so the hold is older than the last 100, and with the fields of the JSON object $1.
+old_hold() {
+  jq -n --argjson fields "${1:-null}" '{issues: [{number: 5,
+    comments: ([{by: "OWNER", at: "07:00", body: "<!-- oe:hold -->\nWhich option should it take?"}]
+      + [range(120) | {by: "NONE", at: "07:10", body: "Any news?"}])} + ($fields // {})]}' | github
 }
 
-@test "more comments than one read holds do not fail the read when the read comments hold a question" {
-  github <<'JSON'
-{
-  "issues": [{
-    "number": 5,
-    "branch": true,
-    "comments": [
-      {"by": "MEMBER", "at": "07:00", "body": "Looks fine"},
-      {"by": "OWNER", "at": "07:20", "body": "<!-- oe:question -->\nWhich option?"}
-    ],
-    "older_comments": 150
-  }]
-}
-JSON
+@test "a hold older than the last 100 comments on an Issue with no branch waits on the person" {
+  old_hold
 
   run --separate-stderr bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = wait-answer ]
+}
+
+@test "a hold older than the last 100 comments on an Issue with a PR waits on the person" {
+  old_hold '{"branch": true, "pull_requests": [{"number": 50, "opened": "07:05"}]}'
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-answer ]
+}
+
+@test "a failed read of every comment exits 1 and prints nothing" {
+  old_hold
+
+  GH_FAIL="issues/5/comments" run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+}
+
+@test "a read of every comment that holds fewer comments than the Issue read exits 1 and prints nothing" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "comments": [{"by": "OWNER", "at": "07:20", "body": "<!-- oe:question -->\nWhich option?"}], "older_comments": 150}]}
+JSON
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  case "${stderr}" in
+  *"holds fewer than its 151 comments"*) ;;
+  *) return 1 ;;
+  esac
 }
 
 # Row 3: the PR was closed without merging, or merged with the Issue open
@@ -1582,6 +1630,42 @@ JSON
   [ -z "${output}" ]
 }
 
+# Puts a gh in front of the fake one that answers every checks page query with the output of $1, adding a line to checks-pages for each,
+# and passes the rest on.
+checks_page_answer() {
+  printf '#!/usr/bin/env bash\ncase "$*" in *after=*) echo >>"%s/checks-pages"; %s; exit 0 ;; esac\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' \
+    "${BATS_TEST_TMPDIR}" "$1" "${BATS_TEST_DIRNAME}" >"${BATS_TEST_TMPDIR}/bin/gh"
+}
+
+@test "a later page of an earlier commit's checks that comes back with no data exits non-zero and prints nothing" {
+  github <<JSON
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{
+  "number": 50, "opened": "00:30", "committed": "07:50", "conflicting": true, "checks": {"test": "success"},
+  "commits": [{"sha": "1111111111111111111111111111111111111111", "committed": "07:00", "checks": $(checks_150 failure)}]
+}]}]}
+JSON
+  checks_page_answer 'echo null'
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+}
+
+@test "a page of checks that returns its own cursor stops after one page read instead of repeating it" {
+  github <<JSON
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": $(checks_150 success)}]}]}
+JSON
+  # The first page of 150 checks ends at the cursor 100, which this page returns again.
+  checks_page_answer 'echo "{\"nodes\":[{\"__typename\":\"StatusContext\",\"context\":\"lint\",\"state\":\"SUCCESS\",\"createdAt\":\"2027-01-15T07:20:00Z\"}],\"pageInfo\":{\"hasNextPage\":true,\"endCursor\":\"100\"}}"'
+
+  run --separate-stderr perl -e 'alarm 20; exec @ARGV' bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  [ "$(grep -c '' "${BATS_TEST_TMPDIR}/checks-pages")" = 1 ]
+}
+
 @test "a failed check whose name holds a newline and tabs yields one line of five fields and no injected command" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"x\n9; touch pwned\tstart-owner\ty": "failure"}}]}]}
@@ -2089,6 +2173,54 @@ JSON
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = wait-answer ]
+}
+
+@test "a re-run request after an answer whose Owner pushed nothing replaces the answer, so the head gets a Verifier" {
+  github <<JSON
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "body": $(marker_body owner 07:32 "" id),
+    "comments": [
+      {"by": "OWNER", "at": "07:25", "body": "<!-- oe:hold -->\nWhich option?"},
+      {"by": "OWNER", "at": "07:30", "body": "<!-- oe:answer -->\nA. Keep it"},
+      $(end_record 07:40),
+      {"by": "OWNER", "at": "07:45", "body": "<!-- oe:hold -->\npr-owner started at 2027-01-15T07:32:00Z, ended at 2027-01-15T07:40:00Z, and gave no result"},
+      {"by": "OWNER", "at": "07:50", "body": "<!-- oe:rerun -->\nJudge it again"}
+    ],
+    "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
+  }]
+}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+}
+
+@test "an answer newer than the re-run request since the head's push gets an Owner" {
+  github <<'JSON'
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "comments": [
+      {"by": "OWNER", "at": "07:25", "body": "<!-- oe:hold -->\nWhich option?"},
+      {"by": "OWNER", "at": "07:30", "body": "<!-- oe:rerun -->\nJudge it again"},
+      {"by": "OWNER", "at": "07:35", "body": "<!-- oe:answer -->\nA. Keep it"}
+    ],
+    "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
+  }]
+}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+  [ "$(field_of 5 3)" = "an answer since the head's push" ]
 }
 
 @test "a success verdict on the head waits for the merge" {
