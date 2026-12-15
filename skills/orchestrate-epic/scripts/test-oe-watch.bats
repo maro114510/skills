@@ -10,6 +10,31 @@
 
 load testdata/watch-helpers
 
+# Prints the PATH $1 with every directory that holds a claude, opencode, or dsh replaced by a directory under $2
+# that links everything in it except those, so a launch that skips a harness it cannot execute never reaches a real one.
+without_harnesses() {
+  local dirs dir entry out="" count=0
+  IFS=: read -ra dirs <<<"$1"
+  for dir in "${dirs[@]}"; do
+    if [ -d "${dir}" ] && { [ -e "${dir}/claude" ] || [ -e "${dir}/opencode" ] || [ -e "${dir}/dsh" ] ||
+      [ -L "${dir}/claude" ] || [ -L "${dir}/opencode" ] || [ -L "${dir}/dsh" ]; }; then
+      count=$((count + 1))
+      mkdir -p "$2/${count}"
+      for entry in "${dir}"/*; do
+        case "${entry##*/}" in claude | opencode | dsh) ;; *) ln -s "${entry}" "$2/${count}/" ;; esac
+      done
+      dir="$2/${count}"
+    fi
+    out="${out:+${out}:}${dir}"
+  done
+  printf '%s' "${out}"
+}
+
+setup_file() {
+  export OE_TEST_PATH OE_CALLER_PATH="${PATH}"
+  OE_TEST_PATH="$(without_harnesses "${PATH}" "${BATS_FILE_TMPDIR}/path")"
+}
+
 setup() {
   bats_require_minimum_version 1.5.0
   export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
@@ -19,7 +44,7 @@ setup() {
   mkdir -p "${tmp}/bin"
   printf '#!/usr/bin/env bash\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' "${BATS_TEST_DIRNAME}" >"${tmp}/bin/gh"
   chmod +x "${tmp}/bin/"*
-  export PATH="${tmp}/bin:${PATH}"
+  export PATH="${tmp}/bin:${OE_TEST_PATH}"
   export OE_GITHUB="${tmp}/github.json"
   # The watcher counts its limit from the marker's start, so the marker takes the real clock unless a test sets it.
   unset OE_NOW
@@ -301,6 +326,23 @@ SH
   [ ! -e "${agent}/pid" ]
   ended_as "${start_id}" none
   run_log "${start_id}" | grep -q 'exec:'
+}
+
+@test "a harness on the caller's PATH is never started after one that cannot be executed" {
+  export OE_WATCH_INTERVAL=1
+  mkdir "${tmp}/caller"
+  printf '#!/usr/bin/env bash\ntouch "%s/sentinel"\n' "${tmp}" >"${tmp}/caller/claude"
+  chmod +x "${tmp}/caller/claude"
+  PATH="${tmp}/bin:$(without_harnesses "${tmp}/caller:${OE_CALLER_PATH}" "${tmp}/isolated")"
+  printf '#!%s/missing-interpreter\n' "${tmp}" >"${tmp}/bin/claude"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 watcher_done
+  [ ! -e "${tmp}/sentinel" ]
+  ended_as "${start_id}" none
 }
 
 @test "an agent that fails or crashes has its end recorded the same way" {
