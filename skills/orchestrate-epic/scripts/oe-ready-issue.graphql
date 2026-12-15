@@ -34,6 +34,8 @@ query($owner: String!, $repo: String!, $num: Int!, $branch: String!, $ref: Strin
         isCrossRepository
         headRefOid
         mergeable
+        # Rows 12 and 13 hold a success verdict on a draft, so a PR's draft state decides them.
+        isDraft
         # A Changes requested review starts a repair only while it covers the head, so its commit decides that.
         reviews(last: 100, states: [CHANGES_REQUESTED]) {
           nodes { authorAssociation body submittedAt commit { oid } }
