@@ -736,3 +736,15 @@ draft_and_marked() {
   [ "$(verdicts_on "${head_of_pr_15}")" = success ]
   [ "$(draft_and_marked)" = "draft=true marked=" ]
 }
+
+@test "a success verdict leaves the PR a draft when a push moved its head after the verdict's head check" {
+  verifier_worktree "${own_start}"
+  draft_pr_15 "${own_start}" "" '{"pushed_during_read": true}'
+
+  run --separate-stderr bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${head_of_pr_15}")" = success ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+  grep -Fq "not marking PR #15 ready for review" <<<"${stderr}"
+}

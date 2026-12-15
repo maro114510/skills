@@ -84,7 +84,7 @@
 # | conflicting | Whether it conflicts with its base | false |
 # | pushed | When its head was pushed | Same as opened |
 # | no_activity | Whether repository activity lists no push of its head, so a reader falls back to its commit time | false |
-# | pushed_during_read | Whether a new head arrived after the pull request list was read | false |
+# | pushed_during_read | Whether a new head arrived after the pull request list was read, which the Issue read and the REST read of the pull request see | false |
 # | committed | The commit time of its head | Same as opened |
 # | commits | Earlier commits of the pull request, oldest first, each with sha, committed, and optionally checks and verdicts | None |
 # | checks | Check name to result on its head | No checks |
@@ -301,7 +301,7 @@ def conversion_event($id):
 
 def pull_rest($n):
   [.issues[].pull_requests[]? | select(.number == $n)] | first // error("unknown pull request \($n)")
-  | {number, body: (.body // null), draft: (.draft // false), node_id: "PR_\(.number)", head: {sha: pr_sha}};
+  | {number, body: (.body // null), draft: (.draft // false), node_id: "PR_\(.number)", head: {sha: read_sha}};
 
 # The page of checks after the cursor $after on the pull request head $oid.
 def checks_response($oid; $after):
