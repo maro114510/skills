@@ -76,6 +76,7 @@ Write each reference from `== issues` in the description. Use each title for the
 | Issue only in the branch name or a commit subject | `Closes #NNN`, or `Related #NNN` when the rule below allows it |
 
 - `Related` only when a deferred requirement that still needs implementing is reported in the conversation, commits, or a caller's `SKIPPED`; the user says the implementation is partial; or the issue is only cited in passing. Post-merge verification, QA, E2E, and release work never count.
+- Before choosing `Related` for a deferred requirement, compare the branch against the issue's own requirements. Work a later issue will do, such as callers of the code this branch adds, is not a deferred requirement of this issue.
 - An umbrella issue still takes `Closes`: Step 6's script rewrites one with open sub-issues.
 - Write each reference alone on its own line, never inside a sentence, as a list item, or after another reference, because Step 6's script links only a reference that stands alone on its line.
 - For each `Related` issue, state what this PR resolves and what remains, next to its reference.
