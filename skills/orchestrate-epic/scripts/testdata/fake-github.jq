@@ -256,7 +256,7 @@ def open_pull_requests:
 
 def statuses($sha):
   [(.written_statuses[]? | select(.sha == $sha) | {context, state, target_url, created_at: ("08:00" | time)}),
-    (.issues[].pull_requests[]? | select(pr_sha == $sha) | .verdicts[]? | verdict_status
+    (.issues[].pull_requests[]? | (select(pr_sha == $sha), (.commits[]? | select(.sha == $sha))) | .verdicts[]? | verdict_status
       | {context: "oe/verify", state, created_at: (.at | time)})];
 
 def pushes($branch):

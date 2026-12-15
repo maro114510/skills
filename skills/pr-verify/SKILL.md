@@ -25,7 +25,7 @@ If any of the five is missing, end without a verdict and say which.
 - Never change `<worktree>`: no edit, commit, push, stash, or checkout. Build and cache output from running a check is allowed, and so are the temporary directories outside it that evidence.md uses.
 - Run the `oe verdict` call from `<worktree>`, as written below, because the Bot identity is read from that worktree's git config.
 - Record one verdict per start, only through `oe verdict`, for `<sha>`. Never run `oe question`, and never record an answer with `oe question --answer`, because only the person answers.
-- Wait for every command and agent you started to finish before ending your turn. The session takes the end of your turn as the end of your work and removes `<worktree>`, so ending a turn to wait for a background command or agent loses the check it was running.
+- Wait for every command and agent you started to finish before ending your turn. The watcher that runs you takes the end of your turn as the end of your work and removes `<worktree>`, so ending a turn to wait for a background command or agent loses the check it was running.
 
 ## Steps
 
@@ -50,10 +50,12 @@ If any of the five is missing, end without a verdict and say which.
    |---|---|
    | Evidenced as holding | Its evidence.md section 5 form |
    | Observed not to hold, by a run or a read that evidence.md accepts for its kind | `<check> -> failed: <command or file:line>; observed <result>` |
-   | Not observed either way, such as a UI no tool can drive or a check that needs a deploy or a person | `<check> -> unconfirmed: <the evidence that would settle it>` |
+   | Not observed either way, such as a UI no tool can drive or a check that needs a deploy or a person | `<check> -> unconfirmed: tried <what you ran or read, or nothing>; blocked by <what stopped it>; settles it: <the evidence that would settle it>` |
 
-   Put an input too long for its line after all check lines.
-5. Decide the verdict. It is `failure` only when at least one check has a `-> failed:` line. Otherwise it is `success`, including when the list is empty or some checks are unconfirmed. `oe verdict` writes each failed and unconfirmed check into a block in the PR body, so the person reads each one.
+   An unconfirmed line names what blocked the check, such as a missing account, an operating system, a device, or a port that refused or that another process held, so the person can tell an environment that blocked it from a check never tried.
+
+   Put an input too long for its line after all check lines. This never applies to what an unconfirmed line tried, what blocked it, and what would settle it: summarize each to keep all three on that line.
+5. Decide the verdict. It is `failure` only when at least one check has a `-> failed:` line. Otherwise it is `success`, including when the list is empty or some checks are unconfirmed. `oe verdict` writes each failed and unconfirmed check into a block in the PR body, so the person reads each one, and a success's status says how many checks are unconfirmed.
 6. Confirm `git -C <worktree> rev-parse HEAD` still prints `<sha>`. Create a unique temporary file outside `<worktree>` with `mktemp`, then use your file-writing tool to write the step 4 lines into it. Never put findings in shell command text, including a heredoc, `echo`, or `printf`: findings may name paths the harness denies in shell commands.
 
    Record the verdict by redirecting that file into stdin; `<findings-file>` is the temporary file's path:

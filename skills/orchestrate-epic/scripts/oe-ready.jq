@@ -12,6 +12,7 @@
 # | verify_context | The commit status context that holds the verdict |
 # | branch_prefix | The prefix of an Issue branch, followed by the Issue number |
 # | pr_heads | The verdicts, newest first, and the push time of each open pull request head |
+# | marker_heads | The verdicts, newest first, of the Issue's Verifier marker SHA when it is no open pull request head |
 # | permanent | The prefix of an error on a state that no retry reads differently, which oe-ready.sh turns into exit 3 |
 
 # The positions in an array whose element matches f.
@@ -97,10 +98,11 @@ def commit_failure_verdict:
   any((.statusCheckRollup.contexts.nodes // [])[];
     .__typename == "StatusContext" and .context == verify_context and (.state == "FAILURE" or .state == "ERROR"));
 
-# The verdict of the open pull request head $sha: its latest verify status other than pending that is newer than $rerun_at,
+# The verdict of the commit $sha, an open pull request head or a Verifier marker's SHA: its latest verify status other than pending that is newer than $rerun_at,
 # the epoch seconds of the latest re-run request or null, so a re-run request makes an older verdict count as none.
 def verdict_of($sha; $rerun_at):
-  [(pr_heads[$sha].verdicts // [])[] | select($rerun_at == null or ((.at | epoch) > $rerun_at)) | .state] | first // "none";
+  [((pr_heads[$sha] // marker_heads[$sha]).verdicts // [])[] | select($rerun_at == null or ((.at | epoch) > $rerun_at)) | .state]
+  | first // "none";
 
 # Reading the Epic
 #
@@ -130,12 +132,12 @@ def epic_facts:
       value: {state, updatedAt, blocked_by: [.blockedBy.totalCount, (.blockedBy.nodes[]? | [.number, .state, .stateReason])]}})
   | from_entries;
 
-# The question a question record's body asks, without the marker, the heading, and the closing part after the last `---` line, that oe question wraps it in.
+# The question a question record's body asks, without the marker, the hidden line of IDs after it, the heading, and the closing part after the last `---` line, that oe question wraps it in.
 def question_text:
   gsub("\r"; "") | split("\n")
   | (indexes(. == "---") | last) as $end
   | (if $end == null then . else .[:$end] end)
-  | (indexes(test("^(<!-- oe:|### |\\s*$)") | not) | first) as $start
+  | (indexes(test("^(<!-- (oe:|[a-z]+=)|### |\\s*$)") | not) | first) as $start
   | (indexes(test("^\\s*$") | not) | last) as $last
   | if $start == null then "" else .[$start:$last + 1] | join("\n") end;
 
@@ -155,8 +157,7 @@ def thread_waits($pushed):
 #
 # - A wait is a hold or a question record, and an answer is an answer record, or engineer input after the first wait.
 # - A re-run request ends a wait and an older working marker as an answer does, and the head's verdict counts only when newer than it.
-# - A read cut short by GitHub fails when the Issue has a branch or a pull request and the comments it holds show no wait and no answer,
-#   because an older one could still decide the Issue.
+# - The comments are every comment of the Issue, since oe-ready.sh reads those past the last 100 before it classifies.
 # - The PR is the newest pull request opened from the Issue's branch that is open or whose head is the branch's current head.
 #   - A pull request from a fork never counts.
 #   - A PR left from a branch the engineer deleted is never the PR, so an Owner starts the Issue over.
@@ -169,6 +170,7 @@ def thread_waits($pushed):
 #   - With an end time, it stays live until marker_grace passes since its end, and ends with no result after that.
 #   - With no end time, it stays live until marker_ttl passes since its start, and expires with no result after that.
 # - Repair signals count only engineer input and answers since the PR's head was pushed.
+#   A re-run request newer than the latest answer replaces it, so the answer no longer starts an Owner.
 # - A request record counts as an answer for the repair signals, the repair cap, and the failure verdict's once, and for nothing else:
 #   it neither ends a wait nor a working marker, so a request given while an Owner asks or works waits there until the Owner ends.
 #   A re-run request newer than the request replaces it, so the request no longer starts an Owner.
@@ -187,10 +189,6 @@ def issue_state:
   | ($waits | first) as $first_wait
   | [range(0; $comments | length) | . as $i
       | select($comments[$i] | record("answer") or ($first_wait != null and $i > $first_wait and engineer_input))] as $answers
-  | if $issue.comments.totalCount > ($comments | length) and ($branch or ($prs | length) > 0)
-      and ($waits | length) == 0 and ($answers | length) == 0
-    then unreadable("Issue #\($issue.number) has over \($comments | length) comments, and the read holds no hold, question, or answer")
-    else . end
   | ($comments | indexes(record("rerun"))) as $reruns
   | ($comments | indexes(record("request"))) as $requests
   | ($waits | last) as $wait
@@ -249,7 +247,8 @@ def issue_state:
         else [
           if $pr.mergeable == "CONFLICTING" then "PR #\($pr.number) conflicts with its base" else empty end,
           if $head.ci == "failed" then "checks failed on \($head.sha): \($head.ci_detail)" else empty end,
-          if $answered_at != null and $answered_at > $head.pushed then "an answer since the head's push" else empty end,
+          if $answered_at != null and $answered_at > $head.pushed and ($rerun == null or $answer > $rerun)
+          then "an answer since the head's push" else empty end,
           if $requested_at != null and $requested_at > $head.pushed and ($rerun == null or $request > $rerun)
           then "a request since the head's push" else empty end,
           if any($pr.reviews.nodes[]?; .commit.oid == $head.oid and engineer_input and ((.submittedAt | epoch) > $head.pushed))
@@ -304,7 +303,7 @@ def next_action:
   elif .working.state == "ended" then
     act("hold"; "\(agent(.working.role)) started at \(.working.at), ended at \(.working.ended), and gave no result")
   elif .working.state == "expired" then
-    act("hold"; "\(agent(.working.role)) started at \(.working.at) and gave no result within \(marker_ttl / 3600) hours")
+    act("hold"; "\(agent(.working.role)) started at \(.working.at) and gave no result within \(marker_ttl / 3600 | floor) hours and \(marker_ttl % 3600 / 60) minutes")
   elif (.repairs | length) > 0 then
     (.repairs | join("; ")) as $why
     | if .failed_commits >= repair_cap

@@ -27,6 +27,7 @@ flowchart LR
 | Starting the agents that implement and verify each Ticket, waiting for GitHub to change between starts, and bounding them | Deploying or releasing |
 | Showing every state that needs a person, with the action the person must take, in one place | Deciding what work is worth doing |
 | Measuring the attention each mergeable pull request cost | Judging skill changes, which `skill-evaluation.md` covers |
+| Naming the commit each agent start ran, and reading the pipeline's measures per run version and per release | Defining each measure, which [the measurement Discussion](https://github.com/maro114510/skills/discussions/1116) holds |
 
 This document designs the stages and gates around the Coordinator. `orchestrate-epic.md` designs the Coordinator and what it drives, the Owner, the Verifier, the next-action table, the working marker, and the merge rules.
 
@@ -42,8 +43,8 @@ flowchart TB
   Operator -->|starts on an Epic, the only consent| Coordinator
   Marker[Working marker] --> Coordinator
   Mandate --> Coordinator
-  Coordinator -->|through its harness| Owner
-  Coordinator -->|through its harness| Verifier
+  Coordinator -->|through oe start| Owner
+  Coordinator -->|through oe start| Verifier
   Owner -->|writes| Question
   Question --> WaitState[Wait state]
   Verifier --> Mergeable
@@ -62,7 +63,7 @@ flowchart TB
 | Operator | The person who starts a Coordinator on an Epic. Starting it is the only consent to unattended work, and ending it stops new starts |
 | Working marker | One hidden line at the end of a Ticket's body that marks an Owner or a Verifier at work, as `orchestrate-epic.md` defines. No agent starts on the Ticket while it is live |
 | Coordinator | A Session running the orchestrate-epic skill on one Epic. Reads the next action of every Ticket from `oe ready`, starts an Owner or Verifier for each action that needs one, up to its limit of agents at once, waits with `oe wait` while nothing it can act on changes, and ends as `orchestrate-epic.md` defines |
-| Executor | A harness session the Coordinator starts for one agent step, with no person present |
+| Executor | A harness session in its non-interactive mode that oe start runs for one agent step, with no person present, under a watcher that bounds it and records its end |
 | Owner | The agent that implements or repairs one Ticket in its own worktree and pushes a branch, as `orchestrate-epic.md` defines |
 | Verifier | The agent that judges one pull request head against the Ticket's acceptance criteria, as `orchestrate-epic.md` defines |
 | Question | An Owner's request for a decision no source settles, written on the Ticket in the shared question template. The Owner stops after writing it |
@@ -71,6 +72,8 @@ flowchart TB
 | Board | The Coordinator's conversation, the one view that shows every Ticket in a Wait state with the action the person must take, until the person replies or the Coordinator stops. A healthy state takes no space |
 | Mergeable | A pull request whose head has a success verdict and no repair signal, as `orchestrate-epic.md` row 13 defines |
 | Attention | The pipeline's measure. Messages and answers people wrote for a pull request, from Session logs and GitHub comments, per mergeable pull request. Read with the rate of reverts and of changes requested after review |
+| Run version | The commit of this repository that an agent start ran: the commit the install record resolved for the skills tree oe runs from, named in a stamp line the harness log keeps, as `orchestrate-epic.md` says. A start whose tree differs from that commit's, or that no record entry owns, has no run version, and its stamp says so |
+| Release period | The run versions whose commits lie in one release's Release range, as `release-flow.md` defines it. A Back-merge PR's commit, which that range leaves out, counts in the period of its first parent |
 
 | Wait state | `oe ready` action | Person's action |
 |---|---|---|
@@ -80,13 +83,13 @@ flowchart TB
 | `dependency` | Hold the Issue at row 4 of `orchestrate-epic.md`, with a dependency closed as not planned or duplicate | Replace or remove the dependency on GitHub and confirm in the Coordinator's conversation |
 | `issue` | Hold the Issue at row 3 of `orchestrate-epic.md`, with the pull request closed unmerged or merged while the Ticket stays open | Answer the hold question about continuing or closing the Ticket |
 
-The Harnesses table of the orchestrate-epic skill maps each need below onto one harness.
+oe start maps each need below onto the harness the Coordinator runs in, as Agent process in `orchestrate-epic.md` says.
 
 | Executor need | Contract |
 |---|---|
-| Start | The harness starts a fresh agent with a prompt and a working directory, and tells the Coordinator when the agent stops |
-| Signal | The agent's end is the only signal. Everything else the Coordinator learns from GitHub |
-| Permissions | The permission policy is fixed at start, including the push to the Ticket's branch. The agent cannot widen it, and nothing waits for a person |
+| Start | oe start runs a fresh agent in the non-interactive mode of the harness the Coordinator runs in, chosen from the variable that harness sets in its shell with no new setting, with a prompt and a working directory, as a child of a watcher that outlives the Coordinator |
+| Signal | The watcher records the agent's end on GitHub however the agent exits, and stops an agent still running 2 hours after its start. The Coordinator learns everything, the end included, from GitHub |
+| Permissions | oe start grants the agent every permission its harness can grant without a person, as the owner decided, so no harness setting has to allow the agents' tools. Nothing waits for a person |
 | Questions | The agent has no interactive question tool. It writes a Question on the Ticket and stops |
 | Writes | The agent writes to GitHub only through the pipeline's own commands and a push to its branch |
 | Record | The harness keeps a log from which the session's tool calls and model requests can be read afterwards |
@@ -131,16 +134,18 @@ sequenceDiagram
     actor P as Person
     R->>G: Read every Ticket's next action
     R->>G: Write the working marker
-    R->>O: Start
-    O->>G: Push branch, open pull request
-    O-->>R: End
+    R->>O: Start through oe start
     R->>W: Wait
+    O->>G: Push branch, open pull request
+    O->>G: End, recorded by its watcher
     W->>G: Poll
     G-->>W: CI green on the head
     W-->>R: Next actions changed
-    R->>V: Start
+    R->>V: Start through oe start
+    R->>W: Wait
     V->>G: Verdict on the head
-    V-->>R: End
+    V->>G: End, recorded by its watcher
+    W-->>R: Next actions changed
     R->>B: Wait state merge
     R->>W: Wait
     P->>G: Review, merge
@@ -175,12 +180,30 @@ sequenceDiagram
     participant B as Board
     actor P as Person
     O->>G: Question on the Ticket
-    O-->>R: Stop, nothing pushed
+    O->>G: Stop, nothing pushed, end recorded by its watcher
+    G-->>R: Next actions changed
     R->>B: Wait state answer, Holder is the Person
     P->>R: Answer
     R->>G: Record the answer
     R->>O: Start a new Owner with the Ticket and the answer
 ```
+
+## Reading Measures per Release
+
+Breakage is read per run version, against the run version the owner ran before it, so the commits between the two name the suspects. Cost and time are read per release period, against the release period before it, because the owner installs several times a day and no single run version gathers enough starts. The first stamped run version and release period have nothing to compare with, and a release period stays open until the owner cuts its release, so cost and time read "cannot tell" until then.
+
+Report the observed shifts in cost and time. Use a shift to decide whether to keep or revert a pipeline change only when the work is comparable in kind and scope across periods or independent evidence links the shift to that change. A period with mostly new implementations can cost more per Owner start than one with mostly small pull request repairs. If the difference in work can explain the shift and no independent evidence links it to the change, the decision reads "cannot tell". When a reading cannot tell, the change is kept.
+
+| Rule | Reason |
+|---|---|
+| A measure of the agents' work is read per agent start and per role, on the same harness and model. Attention stays per mergeable pull request, counted for a period only when every start for that pull request fell in it; the others are listed | An Epic's lead time ranged from 1.4 to 286 hours, and agents ran in 11% of weekday daytime, so a per-Epic number shows no change's effect |
+| Epic lead time and waiting time are never read as a change's effect | They are mostly people's waits and other people's reviews |
+| Breakage is listed and read case by case, per run version | Rare events give no usable rate at one person's volume |
+| A cost or time shift can inform a decision only at 2 times or more, with at least 50 starts per role on each side of the comparison. Below either threshold, the answer is "cannot tell" | The owner chose 2 times in [the Issue that names the version each run used](https://github.com/maro114510/skills/issues/1223) and 50 starts in [the measurement Discussion](https://github.com/maro114510/skills/discussions/1116), because tokens per start spread widely and about 6 starts per role run a day, so a smaller shift does not stand out within a week |
+| Commits on a Ticket's branch made outside any oe start are counted beside the measures | A release that leaves work to people would otherwise look cheaper |
+| Before installing, the owner stops new starts, lets running agents finish, and ends the old Coordinator sessions. After installing, the owner resumes each ongoing Epic in a fresh Coordinator session from the new install. Eligible starts from the ended sessions still count under their stamped run versions | Each Coordinator session uses one install, so a planned cutover preserves the starts on both sides |
+| A start with no run version, or whose Coordinator session spans two run versions, is listed and left out of the comparison | Listing exclusions shows how often version attribution failed. Left out silently, long repaired pull requests would drop out most and bias the rest |
+| The measuring script records its own version and the inputs it read, and reads the run version only from the stamp line | A number must be computable again, and a date says nothing about what was installed |
 
 ## Invariants
 
@@ -196,4 +219,5 @@ sequenceDiagram
 
 - `orchestrate-epic.md` for the Coordinator, the Owner, the Verifier, the next-action table, the working marker, and the accepted risks
 - `skill-evaluation.md` for how a change to a skill is judged
+- `release-flow.md` for the releases whose ranges make the release periods
 - `../adr/pipeline-control-plane.md` for why orchestrate-epic and oe are the only control plane for the implementation stage

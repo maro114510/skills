@@ -391,6 +391,56 @@ utc_time() {
   esac
 }
 
+@test "an exhausted REST bucket alone does not end the wait: it shows the reset time, reads again only after it, and then returns the next actions" {
+  issue_5_ready_to_claim
+  reset_in_two_seconds="$(($(date +%s) + 2))"
+
+  GH_REST_RATE_LIMIT_UNTIL="${reset_in_two_seconds}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 60
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+  [ "$(date +%s)" -ge "${reset_in_two_seconds}" ]
+  # With no poll interval, a wait that ignored the reset would have read many times before it.
+  [ "$(wc -l <"${OE_GITHUB}.polls")" -eq 2 ]
+  case "${stderr}" in
+  *"REST rate limit"*"$(utc_time "${reset_in_two_seconds}")"*) ;;
+  *) return 1 ;;
+  esac
+}
+
+@test "an exhausted REST bucket that resets after the timeout ends the wait at the timeout with an error and no next actions, after showing the reset time" {
+  issue_5_ready_to_claim
+  reset_in_an_hour="$(($(date +%s) + 3600))"
+  started="$(date +%s)"
+
+  GH_REST_RATE_LIMIT_UNTIL="${reset_in_an_hour}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 1
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  [ "$(($(date +%s) - started))" -lt 30 ]
+  case "${stderr}" in
+  *"$(utc_time "${reset_in_an_hour}")"*) ;;
+  *) return 1 ;;
+  esac
+}
+
+@test "a failed rate limit read is an ordinary failed read: the wait shows no reset time and reads again at the next poll interval" {
+  issue_5_ready_to_claim
+  reset_in_an_hour="$(($(date +%s) + 3600))"
+  started="$(date +%s)"
+
+  GH_FAIL=rate_limit GH_REST_RATE_LIMIT_UNTIL="${reset_in_an_hour}" OE_WAIT_INTERVAL=1 run --separate-stderr bash "${oe}" wait o/r 1 --timeout 4
+
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  [ "$(($(date +%s) - started))" -lt 30 ]
+  [ "$(wc -l <"${OE_GITHUB}.polls")" -ge 2 ]
+  case "${stderr}" in
+  *"reset"*) return 1 ;;
+  *) ;;
+  esac
+}
+
 @test "reads failing while the GraphQL bucket has calls left still end the wait, as before" {
   issue_5_ready_to_claim
 
@@ -546,16 +596,16 @@ JSON
   [ "$(issue_reads_of 5)" -eq 2 ]
 }
 
-@test "a working marker that reaches its 6 hours between two polls makes the next poll read the Issue again, with nothing else changed" {
+@test "a working marker that expires between two polls makes the next poll read the Issue again, with nothing else changed" {
   github <<'JSON'
 {"issues": [{"number": 5}]}
 JSON
   agent_runs 5
   clock_starts_at_eight
-  five_hours=18000
+  one_hour=3600
 
-  # The marker started at 07:30, so the poll at 13:00 is before its 6 hours and the poll at 18:00 is after them.
-  OE_CLOCK_STEP="${five_hours}" run bash "${oe}" wait o/r 1 --timeout 72000
+  # The marker started at 07:30 and expires 2 hours and 10 minutes later, at 09:40, so the poll at 09:00 is before it and the poll at 10:00 after it.
+  OE_CLOCK_STEP="${one_hour}" run bash "${oe}" wait o/r 1 --timeout 72000
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = hold ]

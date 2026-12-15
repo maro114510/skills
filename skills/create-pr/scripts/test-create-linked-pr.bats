@@ -314,6 +314,18 @@ refute_called() { ! called "$1"; }
   has_line "https://github.com/o/r/pull/7"
 }
 
+@test "--link rerun of a link that never appears exits 3 and names the issue again" {
+  # result.md shows the last run's LINK_MISSING lines, so the rerun must name each issue still unlinked.
+  stub_state $'Closes #12'
+  touch "${STUB_DIR}/link_noop"
+  create
+  [ "${rc}" -eq 3 ]
+  cp "${STUB_DIR}/created_body" "${STUB_DIR}/body"
+  invoke --link https://github.com/o/r/pull/7
+  [ "${rc}" -eq 3 ]
+  has_line "LINK_MISSING #12"
+}
+
 @test "unreadable PR after creation exits 3" {
   stub_state $'Closes #12'
   touch "${STUB_DIR}/pr_view_fail"
@@ -384,6 +396,39 @@ refute_called() { ! called "$1"; }
   [ "${rc}" -eq 0 ]
   grep -qx "From stdin" "${STUB_DIR}/created_body" 2>/dev/null
   has_line "LINKED #12"
+}
+
+@test "a created PR's body ends with the create-pr marker line after a blank line" {
+  stub_state $'Body\n\nCloses #12'
+  create
+  [ "${rc}" -eq 0 ]
+  [ "$(tail -n 2 "${STUB_DIR}/created_body")" = $'\n<!-- created-by: create-pr -->' ]
+  grep -qx "Closes #12" "${STUB_DIR}/created_body"
+}
+
+@test "a body file without a final newline still gets a blank line before the create-pr marker" {
+  stub_state ""
+  printf 'Body' >"${STUB_DIR}/input_body"
+  create
+  [ "${rc}" -eq 0 ]
+  [ "$(cat "${STUB_DIR}/created_body")" = $'Body\n\n<!-- created-by: create-pr -->' ]
+}
+
+@test "a body that already ends with the create-pr marker gets no second one" {
+  stub_state $'Body\n\n<!-- created-by: create-pr -->'
+  create
+  [ "${rc}" -eq 0 ]
+  [ "$(grep -c -- "<!-- created-by: create-pr -->" "${STUB_DIR}/created_body")" -eq 1 ]
+}
+
+@test "--link rewriting an existing PR body adds no create-pr marker" {
+  stub_state ""
+  printf 'Closes #12\n' >"${STUB_DIR}/body"
+  echo 2 >"${STUB_DIR}/open.12"
+  invoke --link 7
+  [ "${rc}" -eq 0 ]
+  grep -qx "Related #12 (2 open sub-issues remain)" "${STUB_DIR}/edited_body"
+  ! grep -q -- "created-by" "${STUB_DIR}/edited_body"
 }
 
 @test "gh-merge-base of the current branch is the base" {

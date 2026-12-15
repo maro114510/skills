@@ -5,7 +5,12 @@
 # | Name | Value | Meaning |
 # |---|---|---|
 # | no_checks_grace | 600 | Seconds a commit may go without checks before its CI counts as missing |
-# | marker_ttl | 21600 | Seconds a working marker with no end time stays live without a result, which covers only a session that died with its agents |
+# | marker_ttl | 7800 | Seconds a working marker with no end time stays live without a result: agent_limit, then 10 minutes to stop the agent and retry its end record, so it covers only a host that stopped with its agents |
+# | agent_limit | 7200 | Seconds by the wall clock after which a watcher stops its agent |
+# | watch_interval | 30 | Seconds between two reads of the wall clock in a watcher |
+# | kill_grace | 30 | Seconds a watcher waits after signalling the agent's process group to terminate before it kills the group |
+# | end_retry_window | 300 | Seconds a watcher keeps running oe end again while it fails |
+# | end_retry_interval | 30 | Seconds between two runs of oe end in a watcher |
 # | marker_grace | wait_interval | Seconds a working marker with an end time stays live without a result after its end, one poll interval, so a push or a verdict that GitHub shows late is not held |
 # | repair_cap | 3 | Commits of a PR with a failed check, since the latest answer, that hold the Issue |
 # | verify_context | oe/verify | The commit status context that holds the verdict |
@@ -17,7 +22,12 @@
 # oe-records.jq defines which comments count as records when oe reads them.
 # shellcheck disable=SC2034 # The sourcing subcommand reads these.
 no_checks_grace=600
-marker_ttl=21600
+marker_ttl=7800
+agent_limit=7200
+watch_interval=30
+kill_grace=30
+end_retry_window=300
+end_retry_interval=30
 repair_cap=3
 verify_context=oe/verify
 branch_prefix=feat/issue-
@@ -69,17 +79,112 @@ gh_read() {
   return "${rc}"
 }
 
-# Prints the oe end command for Issue $3 of repository $2, with start time $4 and start ID $5.
-# The path to the oe in directory $1 is quoted so a shell reads it back unchanged.
-end_command() {
-  local q="'\\''"
-  printf "bash '%s' end %s %s %s %s" "${1//\'/${q}}/oe" "$2" "$3" "$4" "$5"
+# The variable each harness sets in the shell it runs commands in, and the harness it names.
+harness_variables=(CLAUDECODE:claude OPENCODE_SESSION_ID:opencode DSH_SESSION_ID:dsh)
+
+# Prints the harness the session runs in, from the variable it set, as claude, opencode, or dsh.
+# Returns 1 with the reason on stderr when no harness variable is set, or more than one is, because then
+# the harness the session runs in is unknown.
+session_harness() {
+  local entry name harnesses=() names=()
+  for entry in "${harness_variables[@]}"; do
+    name="${entry%%:*}"
+    if [[ -n "${!name:-}" ]]; then
+      harnesses+=("${entry##*:}")
+      names+=("${name}")
+    fi
+  done
+  case ${#harnesses[@]} in
+  1) printf '%s\n' "${harnesses[0]}" ;;
+  0)
+    echo "oe: no harness variable is set, so there is no harness to run the agent in. Claude Code sets CLAUDECODE, OpenCode sets OPENCODE_SESSION_ID, and DeepSeek Harness sets DSH_SESSION_ID" >&2
+    return 1
+    ;;
+  *)
+    echo "oe: more than one harness variable is set (${names[*]}), so the harness the session runs in is unknown" >&2
+    return 1
+    ;;
+  esac
+}
+
+# Prints the session ID the harness set, or nothing when it set none.
+# The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, DSH_SESSION_ID, and OPENCODE_SESSION_ID wins.
+# A value valid_session_id refuses reads as empty.
+harness_session_id() {
+  local name
+  for name in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
+    if [[ -n "${!name:-}" ]]; then
+      valid_session_id "${!name}" && printf '%s\n' "${!name}"
+      return 0
+    fi
+  done
+}
+
+# Sets agent_argv to the non-interactive command of harness $1, to which the prompt is appended as the last argument.
+# Each grants every permission the harness can grant without a person, so no harness setting has to allow the agents' tools.
+# Claude Code reads only the user's settings, because the agent runs in the worktree, and the branch under work would
+# otherwise configure its own agent's hooks and environment, the Verifier's included. The same flag also skips the
+# repository's CLAUDE.md, CLAUDE.local.md, .claude/rules, and project skills, commands, and subagents.
+agent_command() {
+  case "$1" in
+  claude) agent_argv=(claude -p --dangerously-skip-permissions --setting-sources user) ;;
+  opencode) agent_argv=(opencode run --standalone --auto) ;;
+  dsh) agent_argv=(dsh --profile headless --permission-mode danger-full-access --approval-policy never) ;;
+  *) return 1 ;;
+  esac
+}
+
+# Prints the directory that holds one run record per Issue whose watcher runs, under the worktree root.
+run_root() {
+  local root
+  root="$(worktree_root)" || return 1
+  printf '%s/.oe-runs' "${root}"
+}
+
+# Prints the directory that holds each start's run log, under the worktree root.
+log_root() {
+  local root
+  root="$(worktree_root)" || return 1
+  printf '%s/.oe-logs' "${root}"
+}
+
+# Prints the file name of the run log of start $2 on Issue $1, in the directory log_root prints.
+run_log_name() {
+  printf 'issue-%s-%s.log' "$1" "$2"
+}
+
+# Succeeds when $1 is a session ID in the form the working marker and every record oe writes hold it.
+# A space, a control character, or a dash pair could end or break a hidden line, and a slash could name a path,
+# which a public repository would publish.
+valid_session_id() {
+  [[ "$1" =~ ^[A-Za-z0-9._:-]+$ && "$1" != *--* ]]
+}
+
+# Succeeds when a process of the run record in directory $1 still runs: the oe start that made it, its watcher, or the agent's process group.
+run_record_live() {
+  local f pid
+  for f in owner watcher; do
+    [[ -f "$1/${f}" ]] && pid="$(<"$1/${f}")" && [[ "${pid}" =~ ^[0-9]+$ ]] && kill -0 "${pid}" 2>/dev/null && return 0
+  done
+  [[ -f "$1/agent" ]] && pid="$(<"$1/agent")" && [[ "${pid}" =~ ^[0-9]+$ ]] && kill -0 -- "-${pid}" 2>/dev/null && return 0
+  return 1
 }
 
 # Prints the marker that starts the body of a record of kind $1, such as hold.
 # It must equal marker($kind) in oe-records.jq, which reads what this writes.
 record_marker() {
   printf '<!-- oe:%s -->' "$1"
+}
+
+# Prints, with a leading newline, the hidden line that names the session running this command and its harness,
+# for the line after the marker of a record the session writes, or nothing when neither is known.
+# Each is left out when unknown, so a session whose harness oe cannot run agents in still writes its record.
+session_line() {
+  local fields=() id harness
+  id="$(harness_session_id)"
+  [[ -z "${id}" ]] || fields+=("session=${id}")
+  harness="$(session_harness 2>/dev/null)" && fields+=("harness=${harness}")
+  ((${#fields[@]} == 0)) || printf '\n<!-- %s -->' "${fields[*]}"
 }
 
 # Prints all Issue comments in the shape oe-records.jq reads, including the REST spelling of a Bot login.

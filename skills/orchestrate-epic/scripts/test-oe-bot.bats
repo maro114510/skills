@@ -7,6 +7,8 @@
 #   origin and a clone keep the worktrees real.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
+load testdata/watch-helpers
+
 setup() {
   bats_require_minimum_version 1.5.0
   script="${BATS_TEST_DIRNAME}/oe-bot.sh"
@@ -53,6 +55,10 @@ printf 'username=owner\npassword=ghs_owner\n'
 EOF
   chmod +x "${tmp}/bin/gh" "${tmp}/bin/bot-helper" "${tmp}/bin/owner-helper"
   export PATH="${tmp}/bin:${PATH}"
+  # oe start refuses to run without a harness, so its Bot checks run under a fake Claude Code,
+  # whatever harness runs the suite.
+  fake_harness
+  export CLAUDECODE=1
 
   git init -q --bare "${tmp}/origin.git"
   git clone -q "${tmp}/origin.git" "${tmp}/seed"

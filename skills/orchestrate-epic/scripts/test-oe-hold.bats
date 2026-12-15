@@ -22,6 +22,8 @@ setup() {
   export GIT_CONFIG_NOSYSTEM=1
   cd "${BATS_TEST_TMPDIR}" || return 1
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.lang GIT_CONFIG_VALUE_0=en
+  # The harness running the tests sets its own session variables, which each test that needs one sets itself.
+  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID CLAUDECODE
   printf '%s\n' '{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "state": "closed", "opened": "07:10"}]}]}' >"${OE_GITHUB}"
 }
 
@@ -47,6 +49,33 @@ Answer in the orchestrate-epic session's conversation. The session records the a
   IFS=$'\t' read -r n action reason _ <<<"${lines[0]}"
   [ "${n} ${action}" = "5 wait-answer" ]
   [ "${reason}" = 'hold https://github.com/o/r/issues/5#issuecomment-1 has no answer yet:\nPR #50 was closed without merging' ]
+}
+
+@test "a hold carries the ID and the harness of the session that wrote it on a hidden line after its marker, which oe ready's reason leaves out" {
+  CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=ses-1 run --separate-stderr bash "${oe}" hold o/r 5 "PR #50 was closed without merging"
+
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 1,3p)" = "<!-- oe:hold -->
+<!-- session=ses-1 harness=claude -->
+### The orchestrate-epic session holds this Issue for the person" ]
+  run bash "${oe}" ready o/r 1
+  IFS=$'\t' read -r n action reason _ <<<"${lines[0]}"
+  [ "${n} ${action}" = "5 wait-answer" ]
+  [ "${reason}" = 'hold https://github.com/o/r/issues/5#issuecomment-1 has no answer yet:\nPR #50 was closed without merging' ]
+}
+
+@test "a hold leaves out of its hidden line a session ID that could break it, and names the harness alone" {
+  DSH_SESSION_ID='x -->' run --separate-stderr bash "${oe}" hold o/r 5 "reason"
+
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 2p)" = "<!-- harness=dsh -->" ]
+}
+
+@test "a hold from a harness oe does not know names the session ID alone" {
+  CODEX_THREAD_ID=thread-1 run --separate-stderr bash "${oe}" hold o/r 5 "reason"
+
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 2p)" = "<!-- session=thread-1 -->" ]
 }
 
 @test "the command oe ready prints for a hold line posts the hold" {

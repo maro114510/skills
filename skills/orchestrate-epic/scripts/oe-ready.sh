@@ -60,12 +60,15 @@
 # 4. Repository activity gives the push time of each head.
 # 5. One read per open Issue gives everything else, the working marker in its body included.
 #    A closed Issue is done on read 1 alone and gets no read of its own.
-#    If the Issue has a start ID and more than 100 comments, read all comments to find its first end record.
+#    If the Issue has more than 100 comments, read all of them, since a hold, a question, an answer, or an end record past the last 100 decides it too.
+#    If its Verifier marker's SHA is no open pull request head, commit statuses give that SHA's verdicts, as read 3 does for a head.
 # 6. With the cache, one light read of each open pull request gives its update time, whether it conflicts,
 #    its review threads, and the state of its head's checks.
 #    One batched read gives the current branch heads of open Issues, including those with no open pull request.
-#    An open Issue is read again when its update time, its dependencies, its branch, the head of its pull request, that head's verdict or its time, or the light read changed,
-#    or at the time next_deadline in oe-ready.jq gives: a head moved during the read, a working marker's end plus 2 minutes or its 6 hours, or a head's 10 minutes with no checks.
+#    Commit statuses give the verdict of the Verifier marker's SHA that the cached line read apart from the heads.
+#    An open Issue is read again when its update time, its dependencies, its branch, the head of its pull request, that head's verdict or its time,
+#    the verdict or its time on that marker's SHA, or the light read changed,
+#    or at the time next_deadline in oe-ready.jq gives: a head moved during the read, a working marker's end plus 2 minutes or its expiry, or a head's 10 minutes with no checks.
 #    Until then its line is the one from the run that read it, so the seconds in its reason are from that run.
 #
 # Read 5 holds the last 20 commits of an open pull request and 100 checks of each commit, and one more read per page gives the rest.
@@ -127,12 +130,12 @@ fi
 rules_key="$({ cat "${dir}"/oe-ready* "${dir}/oe-config.sh" "${dir}/oe-bot.sh" "${dir}/oe-records.jq" "${dir}/oe-marker.jq" &&
   printf '%s\n' "${bot}"; } | cksum | tr -d ' \t')" || fail "cannot read the version of oe's scripts"
 
-# Prints the jq program that runs the entry point $1 of oe-ready.jq, with pr_heads set to $2.
+# Prints the jq program that runs the entry point $1 of oe-ready.jq, with pr_heads set to $2 and marker_heads to $3.
 program() {
   marker_jq_prelude "${now}"
   printf 'def no_checks_grace: %s; def repair_cap: %s;\n' "${no_checks_grace}" "${repair_cap}"
-  printf 'def verify_context: "%s"; def branch_prefix: "%s"; def permanent: "%s"; def pr_heads: {%s};\n%s\n%s\n' \
-    "${verify_context}" "${branch_prefix}" "${permanent}" "${2:-}" "${bot}"$'\n'"${rules}" "$1"
+  printf 'def verify_context: "%s"; def branch_prefix: "%s"; def permanent: "%s"; def pr_heads: {%s}; def marker_heads: {%s};\n%s\n%s\n' \
+    "${verify_context}" "${branch_prefix}" "${permanent}" "${2:-}" "${3:-}" "${bot}"$'\n'"${rules}" "$1"
 }
 
 err="$(mktemp)" || fail "mktemp failed"
@@ -188,6 +191,10 @@ all_checks() {
     page="$(gh_read api graphql -f query="${checks_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
       -f oid="${oid}" -f after="${cursor}" --jq '.data.repository.object.statusCheckRollup.contexts' 2>"${err}")" ||
       fail "checks read on ${oid} failed: $(head -n1 "${err}")"
+    # A page that is not a list of checks, is empty although the read advertised later checks, or does not move on from the cursor, would end or repeat the read on part of the checks.
+    jq -e --arg cursor "${cursor}" '(.nodes | type) == "array" and (.nodes | length) > 0 and (.pageInfo.hasNextPage | type) == "boolean"
+      and (.pageInfo.hasNextPage == false or ((.pageInfo.endCursor | type) == "string" and .pageInfo.endCursor != $cursor))' \
+      <<<"${page}" >/dev/null 2>&1 || fail "checks page on ${oid} unreadable"
     response="$(jq -c --argjson at "${at}" --argjson page "${page:-null}" '
       setpath($at + ["statusCheckRollup", "contexts"];
         getpath($at).statusCheckRollup.contexts
@@ -265,15 +272,12 @@ pulls="$(gh_read api "repos/${repo}/pulls?state=open&per_page=100" --paginate --
   | "\(.head.ref | ltrimstr("'"${branch_prefix}"'"))\t\(.head.sha)\t\(.number)"' 2>"${err}")" ||
   fail "pull request list read failed: $(head -n1 "${err}")"
 
-# Reads 3 and 4 for each head.
+# Read 3 for the commit $1.
 # Statuses come newest first, so the first verdict status that is not pending is the latest verdict.
-# pr_heads keeps every verdict status that is not pending, newest first, because a re-run request makes the older ones count as none.
-pr_heads=""
-heads=""
-while IFS=$'\t' read -r n sha pr; do
-  [[ -n "${n}" ]] || continue
-  [[ "${n}" =~ ^[1-9][0-9]*$ && "${sha}" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && "${pr}" =~ ^[1-9][0-9]*$ ]] || fail "pull request list unreadable"
-  [[ " ${sorted[*]-} " == *" ${n} "* ]] || continue
+# It sets verdict and verdict_at to the latest verdict and its time, or none and empty,
+# and verdicts to every verdict status that is not pending, newest first, because a re-run request makes the older ones count as none.
+read_verdicts() {
+  local sha="$1" states state at
   states="$(gh_read api "repos/${repo}/commits/${sha}/statuses?per_page=100" --paginate \
     --jq '.[] | select(.context == "'"${verify_context}"'") | "\(.state)\t\(.created_at)"' 2>"${err}")" ||
     fail "status read for ${sha} failed: $(head -n1 "${err}")"
@@ -288,6 +292,16 @@ while IFS=$'\t' read -r n sha pr; do
     [[ "${verdict}" != none ]] || { verdict="${state}" && verdict_at="${at}"; }
     verdicts+="{state: \"${state}\", at: \"${at}\"},"
   done <<<"${states}"
+}
+
+# Reads 3 and 4 for each head.
+pr_heads=""
+heads=""
+while IFS=$'\t' read -r n sha pr; do
+  [[ -n "${n}" ]] || continue
+  [[ "${n}" =~ ^[1-9][0-9]*$ && "${sha}" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && "${pr}" =~ ^[1-9][0-9]*$ ]] || fail "pull request list unreadable"
+  [[ " ${sorted[*]-} " == *" ${n} "* ]] || continue
+  read_verdicts "${sha}"
   pushed="$(pushed_at "${branch_prefix}${n}" "${sha}")" || exit 1
   pr_heads+="\"${sha}\": {verdicts: [${verdicts%,}], pushed: ${pushed:-null}},"
   heads+="${n}"$'\t'"${sha}"$'\t'"${pr}"$'\t'"${verdict}"$'\t'"${verdict_at}"$'\n'
@@ -304,7 +318,7 @@ if [[ -n "${cache}" && -d "${cache}" ]]; then
     branch_query="$(printf "query IssueBranches(\$owner: String!, \$repo: String!) { repository(owner: \$owner, name: \$repo) {\n%s\n} }" \
       "${branch_fields}")"
     branch_refs="$(gh_read api graphql -f query="${branch_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
-      --jq '.data.repository // {}' 2>"${err}")" || branch_refs='{}'
+      --jq '.data.repository // {}' 2>"${err}")" || fail "branch head read failed: $(head -n1 "${err}")"
   fi
 fi
 
@@ -324,6 +338,20 @@ facts_of() {
   jq -cn --argjson epic "$(jq -c --arg n "${n}" '.[$n]' <<<"${epic_facts}")" --argjson head "${head}" '{epic: $epic, head: $head}'
 }
 
+# Read 3 for a Verifier marker's SHA $1 that is no open pull request head, since pr_heads holds no verdict of it and the marker gives its result from that verdict.
+# It sets marker_sha to $1, marker_heads to the SHA's entry in the form of pr_heads, and marker_facts to its latest verdict as JSON for the cache.
+# For an empty $1, or a SHA in pr_heads, it reads nothing and leaves marker_heads and marker_facts empty.
+read_marker_sha() {
+  marker_sha="$1"
+  marker_heads=""
+  marker_facts=""
+  [[ "$1" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && "${pr_heads}" != *"\"$1\": "* ]] || return 0
+  read_verdicts "$1"
+  marker_heads="\"$1\": {verdicts: [${verdicts%,}]}"
+  marker_facts="$(jq -cn --arg sha "$1" --arg verdict "${verdict}" --arg verdict_at "${verdict_at}" \
+    '{sha: $sha, verdict: $verdict, verdict_at: $verdict_at}')" || fail "statuses of $1 unreadable"
+}
+
 # Read 5: each Issue, classified by oe-ready.jq.
 # A closed Issue is done without a read, which is what classify gives it.
 out=""
@@ -333,10 +361,16 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
     continue
   fi
   facts=""
+  read_marker_sha ""
   if [[ -n "${cache}" ]]; then
     facts="$(facts_of "${n}")" || exit 1
+    # A cached line that rests on the verdict of a Verifier marker's SHA that is no open pull request head holds only while that verdict is unchanged.
+    if [[ -f "${cache}/${n}.json" ]]; then
+      read_marker_sha "$(jq -r '.facts.marker.sha // empty' "${cache}/${n}.json" 2>/dev/null)"
+    fi
     if [[ -f "${cache}/${n}.json" ]] &&
-      line="$(jq -r --argjson facts "${facts}" --argjson now "${now}" --arg key "${rules_key}" --arg scope "${cache_scope}" \
+      line="$(jq -r --argjson facts "$(jq -c --argjson marker "${marker_facts:-null}" '. + {marker: $marker}' <<<"${facts}")" \
+        --argjson now "${now}" --arg key "${rules_key}" --arg scope "${cache_scope}" \
         --argjson refs "${branch_refs}" --arg ref "issue_${n}" '
         select(.key == $key and .scope == $scope and .facts == $facts and (.deadline == null or $now < .deadline)
           and ($refs | has($ref)) and .branch_oid == $refs[$ref].target.oid) | .line' "${cache}/${n}.json" 2>/dev/null)" &&
@@ -348,22 +382,33 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
   response="$(gh_read api graphql -f query="${issue_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" -F num="${n}" \
     -f branch="${branch_prefix}${n}" -f ref="refs/heads/${branch_prefix}${n}" 2>"${err}")" ||
     fail "Issue #${n} read failed: $(head -n1 "${err}")"
-  # An active marker's end record can predate the last 100 comments.
-  if jq -e "$(program '.data.repository.issue
-    | (.comments.totalCount > (.comments.nodes | length)) and ((.body // "" | working_marker | .id) != null)')" \
-    <<<"${response}" >/dev/null; then
+  # An answer with no Issue in it would classify nothing, so the Issue's line would go missing instead of failing the read.
+  jq -e '(.data.repository.issue | type) == "object"' <<<"${response}" >/dev/null 2>&1 ||
+    fail "Issue #${n} read returned no data"
+  # Every comment decides the Issue, so comments older than the last 100 are read too.
+  # A read that holds fewer comments than the Issue read counted is cut short, so no action is decided from part of them.
+  total="$(jq -r '.data.repository.issue.comments | select(.totalCount > (.nodes | length)) | .totalCount' <<<"${response}")" ||
+    fail "the comments of Issue #${n} are unreadable"
+  if [[ -n "${total}" ]]; then
     comments="$(read_issue_comments "${repo}" "${n}" 2>"${err}")" ||
       fail "reading the comments of Issue #${n} failed: $(head -n1 "${err}")"
+    [[ "$(jq length <<<"${comments}")" -ge "${total}" ]] ||
+      fail "the read of every comment of Issue #${n} holds fewer than its ${total} comments"
     response="$(jq -c --slurpfile comments <(printf '%s' "${comments}") \
       '.data.repository.issue.comments.nodes = $comments[0]' <<<"${response}")" ||
       fail "the comments of Issue #${n} are unreadable"
   fi
   response="$(all_commits "${response}")" || exit 1
   response="$(all_checks "${response}")" || exit 1
-  line="$(jq -r "$(program classify "${pr_heads%,}")" <<<"${response}" 2>"${err}")" ||
+  sha="$(jq -r "$(program '.data.repository.issue.body // "" | working_marker | select(.role == "verifier") | .sha')" \
+    <<<"${response}" 2>"${err}")" || fail "Issue #${n} read failed: $(head -n1 "${err}")"
+  [[ "${sha}" == "${marker_sha}" ]] || read_marker_sha "${sha}"
+  line="$(jq -r "$(program classify "${pr_heads%,}" "${marker_heads}")" <<<"${response}" 2>"${err}")" ||
     fail "Issue #${n} read failed: $(head -n1 "${err}")"
   if [[ -n "${facts}" ]]; then
-    deadline="$(jq -r "$(program next_deadline "${pr_heads%,}")" <<<"${response}" 2>"${err}")" ||
+    facts="$(jq -c --argjson marker "${marker_facts:-null}" '. + {marker: $marker}' <<<"${facts}")" ||
+      fail "Issue #${n} read failed"
+    deadline="$(jq -r "$(program next_deadline "${pr_heads%,}" "${marker_heads}")" <<<"${response}" 2>"${err}")" ||
       fail "Issue #${n} read failed: $(head -n1 "${err}")"
     # The entry is written aside and renamed, so a run alongside never reads half of it.
     # A sandbox that denies writes outside the workspace must still get the actions, so a cache that cannot be written only costs reads.

@@ -24,6 +24,8 @@ setup() {
   export GIT_CONFIG_NOSYSTEM=1
   cd "${BATS_TEST_TMPDIR}" || return 1
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.lang GIT_CONFIG_VALUE_0=en
+  # The harness running the tests sets its own session variables, which each test that needs one sets itself.
+  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID CLAUDECODE
   printf '%s\n' '{"default_branch": {"checks": {"test": "success"}}, "issues": [{"number": 5, "branch": true}]}' >"${OE_GITHUB}"
 }
 
@@ -85,6 +87,58 @@ action_of_5() {
   [ "${body}" != "${body#*$'\n'B. Leave it as is$'\n'}" ]
   [ "${body}" != "${body#*https://github.com/o/r/issues/5#issuecomment-1}" ]
   [ "$(action_of_5)" = start-owner ]
+}
+
+@test "an answer carries the ID and the harness of the session that wrote it on a hidden line after its marker" {
+  ask
+
+  DSH_SESSION_ID=ses-1 run bash "${oe}" question o/r 5 --answer b
+
+  [ "${status}" -eq 0 ]
+  [ "$(last_comment | sed -n 1,3p)" = "<!-- oe:answer -->
+<!-- session=ses-1 harness=dsh -->
+### Answer to the question, recorded by the orchestrate-epic session" ]
+  [ "$(action_of_5)" = start-owner ]
+}
+
+@test "the question oe ready shows for an Owner's question written under a working marker leaves out the start ID's hidden line" {
+  jq '.issues[0].body = "Work.\n\n<!-- oe:working role=owner at=2027-01-15T07:00:00Z start=0123456789abcdef0123456789abcdef -->"' \
+    "${OE_GITHUB}" >"${OE_GITHUB}.new" && mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+  ask
+
+  run bash "${oe}" ready o/r 1
+
+  IFS=$'\t' read -r n action reason _ <<<"${lines[0]}"
+  [ "${n} ${action}" = "5 wait-answer" ]
+  [ "${reason%%\\n- Goal*}" = 'question https://github.com/o/r/issues/5#issuecomment-1 has no answer yet:\nDecision: The nightly export fails on a full folder: how should it respond?\n\nContext:' ]
+}
+
+# Prints the jq filter of pr-owner's Answers read, with <trusted> replaced by the condition its SKILL.md pastes there.
+owner_answers_filter() {
+  local skill="${BATS_TEST_DIRNAME}/../../pr-owner/SKILL.md" trusted filter
+  trusted="$(awk '/pasted verbatim:/ {found = 1; next} found && /```text/ {inside = 1; next} inside && /```/ {exit} inside' "${skill}" | sed 's/^ *//')"
+  filter="$(sed -n "s/^ *- Answers: .*--jq '\([^']*\)'.*/\1/p" "${skill}")"
+  [ -n "${trusted}" ] && [ -n "${filter}" ] || return 1
+  # Split around the one placeholder, because a pattern replacement takes the backslashes out of the condition.
+  printf '%s%s%s' "${filter%%<trusted>*}" "${trusted}" "${filter#*<trusted>}"
+}
+
+@test "the question and the answer an Owner reads through pr-owner's Answers read hold no hidden line" {
+  jq '.issues[0].body = "Work.\n\n<!-- oe:working role=owner at=2027-01-15T07:00:00Z start=0123456789abcdef0123456789abcdef -->"' \
+    "${OE_GITHUB}" >"${OE_GITHUB}.new" && mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+  ask
+  DSH_SESSION_ID=ses-1 bash "${oe}" question o/r 5 --answer b >/dev/null
+  [ "$(jq -r '.issues[0].comments[] | .body | split("\n")[1]' "${OE_GITHUB}")" = "<!-- start=0123456789abcdef0123456789abcdef -->
+<!-- session=ses-1 harness=dsh -->" ]
+  filter="$(owner_answers_filter)"
+
+  run env OE_BOT= gh api repos/o/r/issues/5/comments --paginate --jq "${filter}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(jq -rs 'map(.body | split("\n")[0:2] | join("\n")) | join("\n")' <<<"${output}")" = "<!-- oe:question -->
+### Question from the orchestrate-epic agent working on this Issue
+<!-- oe:answer -->
+### Answer to the question, recorded by the orchestrate-epic session" ]
 }
 
 @test "the person's answer in a clone that opts in writes the decision and comment with the person's token" {
