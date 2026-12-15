@@ -67,10 +67,10 @@ If any of the first four is missing, end without changing anything and say which
            isResolved isOutdated path line
            comments(last: 20) { nodes { authorAssociation author { login __typename } body createdAt } }
          } } } }
-       }' --jq '.data.repository.pullRequest.reviewThreads | .nodes[].comments.nodes |= map(select(<trusted>))'
+       }' --jq '.data.repository.pullRequest.reviewThreads | .nodes[].comments.nodes |= (last as $last | if $last != null and ($last | <trusted>) then map(select(<trusted>)) else [] end)'
      ```
 
-     A `reviewThreads.totalCount` above the threads read is a read cut short, so end without pushing. A thread's last 20 comments always hold its last one, so older comments left out cut nothing short. A thread's last comment is the last one the read kept.
+     A `reviewThreads.totalCount` above the threads read is a read cut short, so end without pushing. A thread's last 20 comments always hold its last one, so older comments left out cut nothing short. The read decides from a thread's actual last comment, trusted or not: it prints no comments for a thread whose last comment is by neither a trusted author nor the agents' own bot, and every thread stays in the output. A thread printed with no comments qualifies for nothing, and for any other thread its last printed comment is its last comment.
      The head was pushed at the `timestamp` of the first entry whose `after` is `headRefOid` in `gh api 'repos/<repo>/activity?ref=refs/heads/<branch>&per_page=100'`. When no entry has it, take `gh api repos/<repo>/commits/<headRefOid> --jq .commit.committer.date`. Compare it with a comment's `createdAt` as times, never as strings.
 
      The findings block is the lines between a line `<!-- oe:findings -->` and a line `<!-- oe:findings-end -->` in `gh api repos/<repo>/pulls/<pr> --jq '.body // ""'`. Its `<summary>` line reads `Verifier failure on <sha>`.
