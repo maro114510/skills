@@ -211,6 +211,17 @@ converted() {
   [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z drafted=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
 }
 
+@test "an Owner start writes the time GitHub records for the conversion, not the time of its own clock" {
+  pr_15_draft false
+  jq '.issues[0].pull_requests[0].converted_at = "08:01"' "${OE_GITHUB}" >"${OE_GITHUB}.new" && mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  [ "$(converted)" = 15 ]
+  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z drafted=2027-01-15T08:01:00Z start=$(marker_start_id) -->" ]
+}
+
 @test "a Verifier start converts nothing, and a PR that is already a draft is not converted again" {
   pr_15_draft false
 
@@ -293,6 +304,17 @@ JSON
   [ "$(pr_15_is_draft)" = false ]
   [ -z "$(converted)" ]
   [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
+}
+
+@test "with skills.oe.markReady set to a value git cannot read as a boolean, an Owner start still converts the PR" {
+  git config --global skills.oe.markReady flase
+  pr_15_draft false
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  [ "$(pr_15_is_draft)" = true ]
+  [ "$(converted)" = 15 ]
 }
 
 @test "oe ready waits for the agent an Owner start left, until it pushes" {

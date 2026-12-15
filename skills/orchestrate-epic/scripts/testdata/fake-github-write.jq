@@ -11,7 +11,7 @@
 # | status | Commit SHA | Puts a commit status on that SHA, newest first in written_statuses | Never |
 # | edit_issue | Issue number | Replaces the Issue's body with $fields.body | The Issue does not exist |
 # | edit_pull | Pull request number | Replaces the pull request's body with $fields.body | The pull request does not exist |
-# | convert_to_draft | Pull request node ID, PR_N | Makes the open pull request N a draft and appends N to converted_to_draft | The pull request does not exist or is not open |
+# | convert_to_draft | Pull request node ID, PR_N | Makes the open pull request N a draft, appends N to converted_to_draft, and answers the time of the conversion event, its converted_at | The pull request does not exist or is not open |
 # | update_branch | Pull request number | Moves the head to a new commit that contains every merge, with no checks or verdicts, pushed at 08:00, and appends the pull request number to branch_updates | The pull request is not open, its head differs from $fields.expected_head_sha, or it conflicts |
 
 def create_ref:
@@ -66,7 +66,8 @@ def convert_to_draft($id):
     else {state: ($state
         | .issues |= map(.pull_requests |= (if . == null then . else map(if .number == $n then .draft = true else . end) end))
         | .converted_to_draft += [$n]),
-      response: {data: {convertPullRequestToDraft: {pullRequest: {isDraft: true}}}}}
+      response: {data: {convertPullRequestToDraft: {pullRequest: {isDraft: true,
+        timelineItems: {nodes: [{createdAt: "2027-01-15T\($found[0].converted_at // "08:00"):00Z"}]}}}}}}
     end;
 
 def pr_sha: .head_sha // ("\(.number)" as $n | ("b" * (40 - ($n | length))) + $n);
