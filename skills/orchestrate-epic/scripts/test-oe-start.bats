@@ -260,6 +260,17 @@ converted() {
   [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
 }
 
+@test "an Owner start whose Issue body cannot be read exits 1 before converting the PR" {
+  pr_15_draft false
+
+  GH_FAIL="issues/5 --jq" run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 1 ]
+  [ "$(pr_15_is_draft)" = false ]
+  [ -z "$(converted)" ]
+  [ -z "$(marker_lines)" ]
+}
+
 @test "an Owner start on an Issue with no open PR converts nothing" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true}]}

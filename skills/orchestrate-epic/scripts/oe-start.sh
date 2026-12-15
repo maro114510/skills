@@ -137,6 +137,8 @@ skill="$(cd "${dir}/../../${agent}" 2>/dev/null && pwd -P)/SKILL.md"
 worktree=""
 record=""
 drafted=""
+body=""
+carried=""
 bot="$(bot_def)" || fail "cannot read the Bot login"
 marker_rules="${bot}"$'\n'"$(marker_jq_prelude)"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")" ||
   fail "cannot read the rules for the working marker"
@@ -208,20 +210,25 @@ convert_pr_to_draft() {
   drafted="$(jq -nr --argjson t "$(oe_now)" '$t | todate')" || drafted=""
 }
 
-# Writes the working marker of this start at the end of the Issue body, with the SHA $1 for a Verifier.
-# Every earlier marker line is dropped, and every other line of the body stays as it was.
-# It sets at, the start time, for the oe end command. The conversion time is drafted when this start converted the PR,
-# and otherwise the earlier marker's.
-write_marker() {
-  local session marker body updated
-  at="$(jq -nr --argjson t "${now}" '$t | todate')" || fail "cannot format the start time"
-  session="$(harness_session_id)"
+# Reads the Issue body into body and the earlier marker's conversion time into carried, so that after a conversion
+# only the write of the marker can still fail the start.
+read_body() {
   body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" ||
     fail "reading the body of Issue #${n} failed: $(head -n1 "${err}")"
-  if [[ -z "${drafted}" ]]; then
-    drafted="$(jq -nr --arg body "${body}" "${marker_rules}"$'\n''$body | working_marker | .drafted // empty' 2>"${err}")" ||
-      fail "reading the working marker of Issue #${n} failed: $(head -n1 "${err}")"
-  fi
+  carried="$(jq -nr --arg body "${body}" "${marker_rules}"$'\n''$body | working_marker | .drafted // empty' 2>"${err}")" ||
+    fail "reading the working marker of Issue #${n} failed: $(head -n1 "${err}")"
+}
+
+# Writes the working marker of this start at the end of the body read_body read, with the SHA $1 for a Verifier.
+# Every earlier marker line is dropped, and every other line of the body stays as it was.
+# It sets at, the start time, for the oe end command. The conversion time is drafted when this start converted the PR,
+# and otherwise the earlier marker's. A write that fails after a conversion leaves the PR a draft with no time in any
+# marker, so a later start reads it as the person's draft and leaves it for the person to mark ready.
+write_marker() {
+  local session marker updated
+  at="$(jq -nr --argjson t "${now}" '$t | todate')" || fail "cannot format the start time"
+  session="$(harness_session_id)"
+  drafted="${drafted:-${carried}}"
   marker="<!-- oe:working role=${role} at=${at}${1:+ sha=$1}${session:+ session=${session}}${drafted:+ drafted=${drafted}} start=${start_id} -->"
   updated="$(jq -rn --arg body "${body}" --arg marker "${marker}" '
     ($body | if test("\r\n") then "\r\n" else "\n" end) as $nl
@@ -248,12 +255,14 @@ if [[ "${role}" == owner ]]; then
   worktree="$(bash "${dir}/oe" worktree add "${n}" --start-id "${start_id}")" || exit $?
   brief="$(bash "${dir}/oe" brief owner "${repo}" "${n}" "${worktree}" ${reason:+"${reason}"})" || exit $?
   prepare_run
+  read_body
   convert_pr_to_draft
   write_marker ""
 else
   worktree="$(bash "${dir}/oe" worktree add "${n}" --detach --start-id "${start_id}")" || exit $?
   brief="$(bash "${dir}/oe" brief verifier "${repo}" "${n}" "${worktree}")" || exit $?
   prepare_run
+  read_body
   write_marker "$(git -C "${worktree}" rev-parse HEAD)"
 fi
 
