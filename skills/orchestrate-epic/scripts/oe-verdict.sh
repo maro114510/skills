@@ -24,6 +24,12 @@
 #    - A success with no unconfirmed criterion removes the block. A body left unchanged is not written.
 # 2. The verify_context status on the SHA.
 #    oe ready reads it as the verdict.
+# 3. The PR's draft state, only for a success that verified something, as docs/design/orchestrate-epic.md Draft state says.
+#    - The PR is marked ready for review when it is a draft, this worktree's start ID, which oe worktree recorded, is the one
+#      of the Issue's working marker, and the latest conversion to a draft in the PR's timeline is the one the marker
+#      holds as drafted, or there is none. A marker that holds another start, or a conversion the person made, leaves the PR a draft.
+#    - A step that fails, or is refused, is reported on stderr, never retried, and leaves the verdict standing and the PR a draft.
+#    - With git config skills.oe.markReady set to false, as mark_ready_enabled in oe-config.sh reads it, no draft state changes.
 #
 # A success verdict whose findings hold no `-> [behavior]` or `-> [static]` line is still written as success,
 # and its status description says "but nothing was verified". Refusing it would park the Issue.
@@ -43,7 +49,7 @@
 #
 # | Code | Meaning | Changed |
 # |---|---|---|
-# | 0 | The verdict was written | The PR body when its block changed, and the status |
+# | 0 | The verdict was written | The PR body when its block changed, the status, and the PR's draft state when it was marked ready |
 # | 1 | Bot authentication or a GitHub read or write failed | Nothing, or only the PR body when stderr says the status failed |
 # | 2 | The arguments are invalid, or the findings are empty | Nothing |
 # | 4 | The Issue's branch has no open PR, or its head is no longer the SHA | Nothing |
@@ -142,9 +148,14 @@ if [[ "${updated}" != "${body}" ]]; then
 fi
 
 description="Verifier ${state} on PR #${pr}"
+verified=false
 if [[ "${state}" == success ]]; then
   caveats=()
-  grep -Eq -- '->[[:space:]]*\[(behavior|static)\]' <<<"${findings}" || caveats+=("nothing was verified")
+  if grep -Eq -- '->[[:space:]]*\[(behavior|static)\]' <<<"${findings}"; then
+    verified=true
+  else
+    caveats+=("nothing was verified")
+  fi
   # The same lines the block quotes, counted before the cap cuts any.
   unconfirmed="$(grep -Ec -- '->[[:space:]]*unconfirmed([^[:alnum:]_]|$)' <<<"${findings}")"
   if [[ "${unconfirmed}" -eq 1 ]]; then
@@ -162,4 +173,60 @@ fi
 gh api -X POST "repos/${repo}/statuses/${sha}" -f state="${state}" -f context="${verify_context}" \
   -f description="${description}" --jq '.state' >/dev/null 2>"${err}" ||
   fail "recorded the findings, but writing the ${verify_context} status on ${sha} failed: $(head -n1 "${err}")"
+
+# Marks PR ${pr} ready for review when it is a draft that nobody but oe converted, and this worktree is the Verifier
+# the working marker names. The verdict already stands, so every refusal and failure is reported and nothing is retried.
+mark_pr_ready() {
+  local read_pr is_draft node gitdir own marker_rules issue_body marked marked_id drafted latest
+  read_pr="$(gh api "repos/${repo}/pulls/${pr}" --jq '"\(.draft)\t\(.node_id)"' 2>"${err}")" || {
+    echo "oe verdict: not marking PR #${pr} ready for review, because reading it failed: $(head -n1 "${err}")" >&2
+    return 0
+  }
+  is_draft="${read_pr%%$'\t'*}"
+  node="${read_pr#*$'\t'}"
+  [[ "${is_draft}" == true ]] || return 0
+  gitdir="$(git rev-parse --absolute-git-dir 2>/dev/null)"
+  own="$(cat "${gitdir}/oe-start-id" 2>/dev/null)"
+  if ! [[ "${own}" =~ ^[0-9a-f]{32}$ ]]; then
+    echo "oe verdict: not marking PR #${pr} ready for review, because this worktree records no start ID" >&2
+    return 0
+  fi
+  marker_rules="$(bot_def)"$'\n'"$(marker_jq_prelude)"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")" || {
+    echo "oe verdict: not marking PR #${pr} ready for review, because the rules for the working marker are unreadable" >&2
+    return 0
+  }
+  issue_body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" || {
+    echo "oe verdict: not marking PR #${pr} ready for review, because reading Issue #${n} failed: $(head -n1 "${err}")" >&2
+    return 0
+  }
+  marked="$(jq -nr --arg body "${issue_body}" --arg sha "${sha}" "${marker_rules}"$'\n''
+    $body | working_marker | select(. != null and .role == "verifier" and .sha == $sha) | "\(.id // "")\t\(.drafted // "")"' 2>"${err}")" || {
+    echo "oe verdict: not marking PR #${pr} ready for review, because reading the working marker of Issue #${n} failed: $(head -n1 "${err}")" >&2
+    return 0
+  }
+  marked_id="${marked%%$'\t'*}"
+  drafted="${marked#*$'\t'}"
+  if [[ -z "${marked}" || "${marked_id}" != "${own}" ]]; then
+    echo "oe verdict: not marking PR #${pr} ready for review, because the working marker of Issue #${n} does not hold this Verifier's start" >&2
+    return 0
+  fi
+  # shellcheck disable=SC2016 # $id is a GraphQL variable, not a shell one
+  latest="$(gh api graphql -f query='query($id: ID!) { node(id: $id) { ... on PullRequest { timelineItems(last: 1, itemTypes: [CONVERT_TO_DRAFT_EVENT]) { nodes { ... on ConvertToDraftEvent { createdAt } } } } } }' \
+    -f id="${node}" --jq '.data.node.timelineItems.nodes[0].createdAt // empty' 2>"${err}")" || {
+    echo "oe verdict: not marking PR #${pr} ready for review, because reading its timeline failed: $(head -n1 "${err}")" >&2
+    return 0
+  }
+  if [[ -n "${latest}" && "${latest}" != "${drafted}" ]]; then
+    echo "oe verdict: not marking PR #${pr} ready for review, because the person converted it to a draft at ${latest}" >&2
+    return 0
+  fi
+  # shellcheck disable=SC2016 # $id is a GraphQL variable, not a shell one
+  gh api graphql -f query='mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { number } } }' \
+    -f id="${node}" >/dev/null 2>"${err}" ||
+    echo "oe verdict: marking PR #${pr} ready for review failed: $(head -n1 "${err}")" >&2
+}
+
+if [[ "${verified}" == true ]] && mark_ready_enabled; then
+  mark_pr_ready
+fi
 printf 'verdict\t%s\t%s\n' "${state}" "${sha}"
