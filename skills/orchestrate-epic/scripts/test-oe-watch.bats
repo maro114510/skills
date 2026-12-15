@@ -256,6 +256,19 @@ never
   eventually 10 watcher_done
 }
 
+@test "a DeepSeek Harness session store under a worktree root with a single quote in its path is named in the overlay as YAML reads it" {
+  export FAKE_AGENT_MODE=release
+  export OE_WORKTREE_ROOT="${tmp}/it's-oe"
+  DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 test -s "${agent}/args"
+  [ "$(sed -n 4p "$(sed -n 8p "${agent}/args")")" = "    root: '${tmp}/it''s-oe/.oe-logs/issue-5-${start_id}.sessions'" ]
+  touch "${agent}/release"
+  eventually 10 test ! -e "${OE_WORKTREE_ROOT}/.oe-runs/issue-5"
+}
+
 @test "a DeepSeek Harness agent's session store stays after the agent exits and its worktree is removed" {
   DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
