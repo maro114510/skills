@@ -225,11 +225,9 @@ open_pr_head() {
 }
 
 # Succeeds unless git config skills.oe.markReady is set to false, the one reader of that key, so a clone that opts
-# out never has a PR's draft state changed by oe. A value git cannot read as a boolean reads as false, because
-# changing a PR on a setting oe cannot read is worse than leaving it.
+# out never has a PR's draft state changed by oe. A value git cannot read as a boolean leaves it on.
 mark_ready_enabled() {
-  git config --get skills.oe.markReady >/dev/null 2>&1 || return 0
-  [[ "$(git config --type=bool --get skills.oe.markReady 2>/dev/null)" == true ]]
+  [[ "$(git config --type=bool --get skills.oe.markReady 2>/dev/null)" != false ]]
 }
 
 # Prints the directory that holds the agents' worktrees: OE_WORKTREE_ROOT when set,

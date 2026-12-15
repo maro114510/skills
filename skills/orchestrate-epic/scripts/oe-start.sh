@@ -179,10 +179,10 @@ echo $$ >"${record}/owner" || fail "cannot write the run record ${record}"
 exec 8>&-
 
 # Converts the open PR of the Issue branch to a draft when it is ready for review, and sets drafted to the time
-# the conversion returned, which is no earlier than the PR's timeline records it. It never ends the run: each failure
-# is reported, and the Owner starts anyway.
+# GitHub records for the conversion, so a host clock that runs behind GitHub's never makes oe read its own conversion
+# as the person's. It never ends the run: each failure is reported, and the Owner starts anyway.
 convert_pr_to_draft() {
-  local found pr state is_draft node confirmed
+  local found pr state is_draft node
   mark_ready_enabled || return 0
   found="$(open_pr_head "${repo}" "${branch_prefix}${n}" 2>"${err}")" || {
     echo "oe start: not converting the PR to a draft: $(head -n1 "${err}")" >&2
@@ -196,18 +196,13 @@ convert_pr_to_draft() {
   }
   is_draft="${state%%$'\t'*}"
   node="${state#*$'\t'}"
-  [[ "${is_draft}" == false && "${node}" =~ ^[A-Za-z0-9_=-]+$ ]] || return 0
+  [[ "${is_draft}" == false ]] || return 0
   # shellcheck disable=SC2016 # $id is a GraphQL variable, not a shell one
-  confirmed="$(gh api graphql -f query='mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } } }' \
-    -f id="${node}" --jq '.data.convertPullRequestToDraft.pullRequest.isDraft' 2>"${err}")" || {
+  drafted="$(gh api graphql -f query='mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { timelineItems(last: 1, itemTypes: [CONVERT_TO_DRAFT_EVENT]) { nodes { ... on ConvertToDraftEvent { createdAt } } } } } }' \
+    -f id="${node}" --jq '.data.convertPullRequestToDraft.pullRequest.timelineItems.nodes[0].createdAt // empty' 2>"${err}")" || {
     echo "oe start: converting PR #${pr} to a draft failed: $(head -n1 "${err}")" >&2
-    return 0
+    drafted=""
   }
-  [[ "${confirmed}" == true ]] || {
-    echo "oe start: converting PR #${pr} to a draft was not confirmed" >&2
-    return 0
-  }
-  drafted="$(jq -nr --argjson t "$(oe_now)" '$t | todate')" || drafted=""
 }
 
 # Reads the Issue body into body and the earlier marker's conversion time into carried, so that after a conversion

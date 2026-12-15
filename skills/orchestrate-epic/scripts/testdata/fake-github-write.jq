@@ -66,7 +66,7 @@ def convert_to_draft($id):
     else {state: ($state
         | .issues |= map(.pull_requests |= (if . == null then . else map(if .number == $n then .draft = true else . end) end))
         | .converted_to_draft += [$n]),
-      response: {data: {convertPullRequestToDraft: {pullRequest: {isDraft: true,
+      response: {data: {convertPullRequestToDraft: {pullRequest: {
         timelineItems: {nodes: [{createdAt: "2027-01-15T\($found[0].converted_at // "08:00"):00Z"}]}}}}}}
     end;
 
