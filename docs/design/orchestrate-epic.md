@@ -237,7 +237,6 @@ Every write oe makes to GitHub is a record on its Issue or PR, so an agent readi
   - How the agent ended is one of: it exited with its status, the watcher stopped it at the 2-hour limit, the watcher stopped it on a signal, or no agent started. A stop is named instead of the exit status it caused
   - The stop time is kept apart from the record's GitHub timestamp, because the watcher retries oe end for up to 5 minutes
   - oe reads only the start ID and the record's GitHub timestamp from it, so these fields never change a next action, and an end record that holds only the start ID, as earlier ones do, still ends its start
-  - Before the first oe end that writes these fields, upgrade every checkout that runs the Epic, because an older reader takes such a record for no end and holds the Issue when the marker expires
 - Session-written records
   - The session's ID and harness, and an Owner's start ID, sit on a hidden line after the record's marker, so neither the question the session shows nor the answer an Owner reads includes them
   - The session ID is the one of the session that ran the command, read from its environment as oe start reads it for the marker
@@ -321,6 +320,7 @@ sequenceDiagram
 - The run record belongs to one clone's worktree root, so a second clone of the repository on the same host can start an agent beside one that still runs
 - An agent reads the marker and then writes, so a start that replaces the marker between the two lets one late write count for the newer start
 - When the agents and the person write as one account, a person's push counts as an Owner's result, and a person's comment or review cannot be told from an agent's
+- An oe older than the end record's fields takes such a record for no end. When one reads the Epic, as after the Epic moves to a host that has not upgraded, an Issue whose agent ended with no result is held when its marker expires, up to 2 hours and 10 minutes after the start, instead of 2 minutes after the end. An agent that gave its result is unaffected, and no upgrade step is asked of the person
 - Earlier working markers, decisions sections, and findings blocks survive only in edit history: GitHub keeps the first and the latest 99 revisions of a body, anyone with write access can delete a revision on the web page, only GraphQL reads it, and that its `diff` holds the whole body is observed, not documented
 - A start whose end was never recorded is traced only through that edit history: the host stopped, the watcher was killed in a way it cannot catch, oe end found another start's marker, or its retries ran out
 - Anyone with write access can delete a record comment, and nothing notices
