@@ -263,6 +263,26 @@ body_of_5() {
 ### Re-run request, recorded by the orchestrate-epic session" ]
 }
 
+# Prints the action that oe ready gives Issue 5 at 08:00, the time of every comment oe writes, with its cache kept in this test.
+action_of_5() {
+  OE_NOW=1800000000 XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache" OE_STATE_DIR="${BATS_TEST_TMPDIR}/state" \
+    bash "${oe}" ready o/r 1 | while IFS=$'\t' read -r n action _; do
+    if [ "${n}" = 5 ]; then
+      echo "${action}"
+    fi
+  done
+}
+
+@test "a re-run request that oe question writes ends the hold's wait in oe ready, so the failed head gets a Verifier again" {
+  issue_with_pr "" "${hold_on_failure}" '["failure"]'
+  [ "$(action_of_5)" = wait-answer ]
+
+  run bash "${oe}" question o/r 5 --rerun
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of_5)" = start-verifier ]
+}
+
 @test "a re-run request is refused and writes nothing when the hold is already answered" {
   issue_with_pr "" '[
     {"by": "OWNER", "at": "07:30", "body": "<!-- oe:hold -->\nfailure verdict on bbbbbbb"},
