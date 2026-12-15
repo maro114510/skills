@@ -31,6 +31,8 @@
 # - The marker is written after every other step that can fail, and the watcher starts right after it, so a failed start leaves no marker.
 # - The watcher, oe-watch.sh, runs in a process session of its own, so stopping the session stops neither it nor the agent.
 #   It runs the agent with the prompt, and records the agent's end through oe end.
+# - Under DeepSeek Harness, the run record also holds session-store.yml, the overlay that moves the agent's sessions
+#   to issue-<n>-<start ID>.sessions beside the run log. Nothing removes that store, as nothing removes the run log.
 # - The first step that fails ends the run with its exit code, and removes the worktree and the run record this run created.
 #
 # Output
@@ -197,6 +199,14 @@ prepare_run() {
   log="${logs}/$(run_log_name "${n}" "${start_id}")"
   : >>"${log}" || fail "cannot write the run log ${log}"
   echo "${start_id}" >"${record}/start" || fail "cannot write the run record ${record}"
+  [[ "${harness}" == dsh ]] || return 0
+  # A headless run joins no Workspace, so a session left in the profile's shared store would show in the web UI
+  # under Ungrouped. Single quotes keep any path YAML text, with a quote in it doubled.
+  sessions="${log%.log}.sessions"
+  printf "%s\n  name: '@deepseek-ai/dsh-session-persistence-jsonl'\n  config:\n    root: '%s'\n" \
+    '- id: session-persistence-jsonl' "${sessions//\'/\'\'}" >"${record}/session-store.yml" ||
+    fail "cannot write the session store overlay into ${record}"
+  mkdir -p "${sessions}" || fail "cannot create the session store ${sessions}"
 }
 
 if [[ "${role}" == owner ]]; then
