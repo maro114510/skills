@@ -238,15 +238,15 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
   start_id="$(marker_start_id)"
   eventually 10 test -s "${agent}/args"
   [ "$(cat "${agent}/name")" = dsh ]
-  [ "$(sed -n 1,7p "${agent}/args")" = "--profile
+  # The launcher reads only the flags before its first unknown one, so --patch comes before the app's flags.
+  [ "$(sed -n 1,3p "${agent}/args")" = "--profile
 headless
---permission-mode
+--patch" ]
+  [ "$(sed -n '5,$p' "${agent}/args")" = "--permission-mode
 danger-full-access
 --approval-policy
-never
---patch" ]
-  [ "$(sed -n '9,$p' "${agent}/args")" = "" ]
-  [ "$(cat "$(sed -n 8p "${agent}/args")")" = "- id: session-persistence-jsonl
+never" ]
+  [ "$(cat "$(sed -n 4p "${agent}/args")")" = "- id: session-persistence-jsonl
   name: '@deepseek-ai/dsh-session-persistence-jsonl'
   config:
     root: '${tmp}/shared-oe/.oe-logs/issue-5-${start_id}.sessions'" ]
@@ -264,7 +264,7 @@ never
   [ "${status}" -eq 0 ]
   start_id="$(marker_start_id)"
   eventually 10 test -s "${agent}/args"
-  [ "$(sed -n 4p "$(sed -n 8p "${agent}/args")")" = "    root: '${tmp}/it''s-oe/.oe-logs/issue-5-${start_id}.sessions'" ]
+  [ "$(sed -n 4p "$(sed -n 4p "${agent}/args")")" = "    root: '${tmp}/it''s-oe/.oe-logs/issue-5-${start_id}.sessions'" ]
   touch "${agent}/release"
   eventually 10 test ! -e "${OE_WORKTREE_ROOT}/.oe-runs/issue-5"
 }

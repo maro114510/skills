@@ -70,7 +70,9 @@ agent_command "${harness}" || {
   agent_argv=()
 }
 # oe start wrote the overlay that moves a DeepSeek Harness agent's sessions to the store beside its run log.
-[[ "${harness}" != dsh ]] || agent_argv+=(--patch "${record}/session-store.yml")
+# The dsh launcher reads only the flags before its first unknown one, so the overlay goes before the app's flags.
+[[ "${harness}" != dsh ]] ||
+  agent_argv=("${agent_argv[@]:0:3}" --patch "${record}/session-store.yml" "${agent_argv[@]:3}")
 prompt="$(<"${record}/prompt")"
 # lsof names the directory a process works in by its real path, so the worktree is compared by its real path too.
 real_worktree="$(cd "${worktree}" 2>/dev/null && pwd -P)" || real_worktree="${worktree}"
