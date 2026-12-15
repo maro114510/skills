@@ -127,8 +127,8 @@ bot_env_start "${repo}" || {
 }
 
 # The canonical path of the agent's SKILL.md, resolved before any step writes, so a missing skill starts nothing.
-agent=pr-owner
-[[ "${role}" == owner ]] || agent=pr-verify
+agent="pr-owner"
+[[ "${role}" == owner ]] || agent="pr-verify"
 skill="$(cd "${dir}/../../${agent}" 2>/dev/null && pwd -P)/SKILL.md"
 [[ -f "${skill}" ]] || {
   echo "Cannot find ${agent}/SKILL.md next to orchestrate-epic" >&2
