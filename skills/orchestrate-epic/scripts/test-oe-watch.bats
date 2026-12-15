@@ -225,6 +225,7 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
   eventually 10 watcher_done
   [ "$(cat "${agent}/name")" = opencode ]
   [ "$(sed -n 1p "${agent}/args")" = "run" ]
+  [ -z "$(grep -x -- --patch "${agent}/args")" ]
   [ "$(cat "${agent}/cwd")" = "${wt}" ]
   [ -z "$(grep -E '^(OPENCODE|OPENCODE_SESSION_ID)=' "${agent}/env")" ]
 }
@@ -253,6 +254,32 @@ never
   [ -z "$(grep -E '^DSH_SESSION_ID=' "${agent}/env")" ]
   touch "${agent}/release"
   eventually 10 watcher_done
+}
+
+@test "a DeepSeek Harness agent's session store stays after the agent exits and its worktree is removed" {
+  DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 watcher_done
+  [ ! -e "${wt}" ]
+  [ -d "${tmp}/shared-oe/.oe-logs/issue-5-${start_id}.sessions" ]
+}
+
+@test "a DeepSeek Harness start that cannot make its session store writes no marker, starts no agent, and removes its worktree and run record" {
+  real_mkdir="$(command -v mkdir)"
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\nfor a; do case "$a" in *.sessions) exit 1 ;; esac; done\nexec "%s" "$@"\n' \
+    "${real_mkdir}" >"${tmp}/bin/mkdir"
+  chmod +x "${tmp}/bin/mkdir"
+
+  DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 1 ]
+  [ -z "$(marker_start_id)" ]
+  [ ! -e "${wt}" ]
+  watcher_done
+  [ ! -e "${agent}/pid" ]
 }
 
 @test "a Verifier's prompt names pr-verify and the SHA it checks" {
