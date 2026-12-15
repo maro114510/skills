@@ -225,24 +225,74 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
   eventually 10 watcher_done
   [ "$(cat "${agent}/name")" = opencode ]
   [ "$(sed -n 1p "${agent}/args")" = "run" ]
+  [ -z "$(grep -x -- --patch "${agent}/args")" ]
   [ "$(cat "${agent}/cwd")" = "${wt}" ]
   [ -z "$(grep -E '^(OPENCODE|OPENCODE_SESSION_ID)=' "${agent}/env")" ]
 }
 
-@test "under DeepSeek Harness the agent runs as dsh --profile headless with full access and no approval" {
+@test "under DeepSeek Harness the agent runs as dsh --profile headless with full access, no approval, and its sessions in a store of its own beside its run log" {
+  export FAKE_AGENT_MODE=release
   DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
   [ "${status}" -eq 0 ]
-  eventually 10 watcher_done
+  start_id="$(marker_start_id)"
+  eventually 10 test -s "${agent}/args"
   [ "$(cat "${agent}/name")" = dsh ]
-  [ "$(cat "${agent}/args")" = "--profile
+  [ "$(sed -n 1,7p "${agent}/args")" = "--profile
 headless
 --permission-mode
 danger-full-access
 --approval-policy
-never" ]
+never
+--patch" ]
+  [ "$(sed -n '9,$p' "${agent}/args")" = "" ]
+  [ "$(cat "$(sed -n 8p "${agent}/args")")" = "- id: session-persistence-jsonl
+  name: '@deepseek-ai/dsh-session-persistence-jsonl'
+  config:
+    root: '${tmp}/shared-oe/.oe-logs/issue-5-${start_id}.sessions'" ]
   [ "$(cat "${agent}/cwd")" = "${wt}" ]
   [ -z "$(grep -E '^DSH_SESSION_ID=' "${agent}/env")" ]
+  touch "${agent}/release"
+  eventually 10 watcher_done
+}
+
+@test "a DeepSeek Harness session store under a worktree root with a single quote in its path is named in the overlay as YAML reads it" {
+  export FAKE_AGENT_MODE=release
+  export OE_WORKTREE_ROOT="${tmp}/it's-oe"
+  DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 test -s "${agent}/args"
+  [ "$(sed -n 4p "$(sed -n 8p "${agent}/args")")" = "    root: '${tmp}/it''s-oe/.oe-logs/issue-5-${start_id}.sessions'" ]
+  touch "${agent}/release"
+  eventually 10 test ! -e "${OE_WORKTREE_ROOT}/.oe-runs/issue-5"
+}
+
+@test "a DeepSeek Harness agent's session store stays after the agent exits and its worktree is removed" {
+  DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 watcher_done
+  [ ! -e "${wt}" ]
+  [ -d "${tmp}/shared-oe/.oe-logs/issue-5-${start_id}.sessions" ]
+}
+
+@test "a DeepSeek Harness start that cannot make its session store writes no marker, starts no agent, and removes its worktree and run record" {
+  real_mkdir="$(command -v mkdir)"
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\nfor a; do case "$a" in *.sessions) exit 1 ;; esac; done\nexec "%s" "$@"\n' \
+    "${real_mkdir}" >"${tmp}/bin/mkdir"
+  chmod +x "${tmp}/bin/mkdir"
+
+  DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 1 ]
+  [ -z "$(marker_start_id)" ]
+  [ ! -e "${wt}" ]
+  watcher_done
+  [ ! -e "${agent}/pid" ]
 }
 
 @test "a Verifier's prompt names pr-verify and the SHA it checks" {
@@ -713,6 +763,7 @@ SH
   real_perl="$(command -v perl)"
   # A perl that takes 2 seconds before it makes the agent's process group keeps the agent in the watcher's group,
   # and waits outside the worktree, so only the agent's own process ID finds it.
+  # shellcheck disable=SC2016 # expanded by the stub, not here
   printf '#!/usr/bin/env bash\nif [[ "$*" == *dangerously* ]]; then d="${PWD}"; cd /; sleep 2; cd "${d}"; fi\nexec "%s" "$@"\n' \
     "${real_perl}" >"${tmp}/bin/perl"
   chmod +x "${tmp}/bin/perl"
