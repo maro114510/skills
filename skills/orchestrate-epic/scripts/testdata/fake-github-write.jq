@@ -67,7 +67,7 @@ def convert_to_draft($id):
         | .issues |= map(.pull_requests |= (if . == null then . else map(if .number == $n then .draft = true else . end) end))
         | .converted_to_draft += [$n]),
       response: {data: {convertPullRequestToDraft: {pullRequest: {
-        timelineItems: {nodes: [{createdAt: "2027-01-15T\($found[0].converted_at // "08:00"):00Z"}]}}}}}}
+        timelineItems: {nodes: (if $found[0].no_conversion_event then [] else [{createdAt: "2027-01-15T\($found[0].converted_at // "08:00"):00Z"}] end)}}}}}}
     end;
 
 def pr_sha: .head_sha // ("\(.number)" as $n | ("b" * (40 - ($n | length))) + $n);

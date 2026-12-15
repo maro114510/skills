@@ -78,6 +78,7 @@
 # | from_fork | Whether its branch lives in a fork | false |
 # | draft | Whether it is a draft, which a conversion to a draft sets, and which the fake writes into converted_to_draft | false |
 # | converted_at | The time of the conversion event GitHub records when a conversion to a draft happens | 08:00 |
+# | no_conversion_event | Whether a conversion to a draft leaves no event for the conversion to read the time from | false |
 # | conflicting | Whether it conflicts with its base | false |
 # | pushed | When its head was pushed | Same as opened |
 # | no_activity | Whether repository activity lists no push of its head, so a reader falls back to its commit time | false |

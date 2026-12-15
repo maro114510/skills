@@ -222,6 +222,18 @@ converted() {
   [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z drafted=2027-01-15T08:01:00Z start=$(marker_start_id) -->" ]
 }
 
+@test "a conversion that returns no event time is reported, and the marker holds no time" {
+  pr_15_draft false
+  jq '.issues[0].pull_requests[0].no_conversion_event = true' "${OE_GITHUB}" >"${OE_GITHUB}.new" && mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  [ "$(converted)" = 15 ]
+  grep -qF "converted PR #15 to a draft, but GitHub returned no time for it" <<<"${stderr}"
+  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
+}
+
 @test "a Verifier start converts nothing, and a PR that is already a draft is not converted again" {
   pr_15_draft false
 
