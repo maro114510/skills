@@ -177,14 +177,17 @@ gh api -X POST "repos/${repo}/statuses/${sha}" -f state="${state}" -f context="$
 # Marks PR ${pr} ready for review when it is a draft that nobody but oe converted, and this worktree is the Verifier
 # the working marker names. The verdict already stands, so every refusal and failure is reported and nothing is retried.
 mark_pr_ready() {
-  local read_pr is_draft node gitdir own marker_rules issue_body marked marked_id drafted latest
-  read_pr="$(gh api "repos/${repo}/pulls/${pr}" --jq '"\(.draft)\t\(.node_id)"' 2>"${err}")" || {
+  local read_pr is_draft node head_now gitdir own marker_rules issue_body marked marked_id drafted latest
+  read_pr="$(gh api "repos/${repo}/pulls/${pr}" --jq '"\(.draft)\t\(.node_id)\t\(.head.sha)"' 2>"${err}")" || {
     echo "oe verdict: not marking PR #${pr} ready for review, because reading it failed: $(head -n1 "${err}")" >&2
     return 0
   }
-  is_draft="${read_pr%%$'\t'*}"
-  node="${read_pr#*$'\t'}"
+  IFS=$'\t' read -r is_draft node head_now <<<"${read_pr}"
   [[ "${is_draft}" == true ]] || return 0
+  if [[ "${head_now}" != "${sha}" ]]; then
+    echo "oe verdict: not marking PR #${pr} ready for review, because its head is now ${head_now}, not ${sha}" >&2
+    return 0
+  fi
   gitdir="$(git rev-parse --absolute-git-dir 2>/dev/null)"
   own="$(cat "${gitdir}/oe-start-id" 2>/dev/null)"
   if ! [[ "${own}" =~ ^[0-9a-f]{32}$ ]]; then
