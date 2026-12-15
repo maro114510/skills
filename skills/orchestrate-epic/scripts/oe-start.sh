@@ -203,8 +203,10 @@ prepare_run() {
   # A headless run joins no Workspace, so a session left in the profile's shared store would show in the web UI
   # under Ungrouped. Single quotes keep any path YAML text, with a quote in it doubled.
   sessions="${log%.log}.sessions"
+  # Inside double quotes bash keeps a backslash in the replacement, so the doubled quote comes from a variable.
+  local quote="'" doubled="''"
   printf "%s\n  name: '@deepseek-ai/dsh-session-persistence-jsonl'\n  config:\n    root: '%s'\n" \
-    '- id: session-persistence-jsonl' "${sessions//\'/\'\'}" >"${record}/session-store.yml" ||
+    '- id: session-persistence-jsonl' "${sessions//${quote}/${doubled}}" >"${record}/session-store.yml" ||
     fail "cannot write the session store overlay into ${record}"
   mkdir -p "${sessions}" || fail "cannot create the session store ${sessions}"
 }
