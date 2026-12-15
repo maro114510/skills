@@ -178,6 +178,112 @@ JSON
   done
 }
 
+# Saves a state where Issue 5 has an open PR 15 whose draft state is $1, true or false, and whose body is $2, with its checks passed.
+pr_15_draft() {
+  jq -n --arg sha "${head}" --argjson draft "$1" --arg body "${2:-}" '{
+    default_branch: {checks: {test: "success"}},
+    issues: [{
+      number: 5,
+      branch: true,
+      body: $body,
+      pull_requests: [{number: 15, head_sha: $sha, opened: "07:10", draft: $draft, checks: {test: "success"}}]
+    }]
+  }' >"${OE_GITHUB}"
+}
+
+pr_15_is_draft() {
+  jq -r '.issues[0].pull_requests[0].draft' "${OE_GITHUB}"
+}
+
+# Prints the numbers of the PRs that a start converted to a draft, on one line.
+converted() {
+  jq -r '(.converted_to_draft // []) | map(tostring) | join(" ")' "${OE_GITHUB}"
+}
+
+@test "an Owner start converts a PR that is ready for review to a draft and writes the time of the conversion into the marker" {
+  pr_15_draft false
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  [ "$(pr_15_is_draft)" = true ]
+  [ "$(converted)" = 15 ]
+  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z drafted=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
+}
+
+@test "a Verifier start converts nothing, and a PR that is already a draft is not converted again" {
+  pr_15_draft false
+
+  run --separate-stderr bash "${oe}" start verifier o/r 5
+
+  [ "${status}" -eq 0 ]
+  [ "$(pr_15_is_draft)" = false ]
+  [ -z "$(converted)" ]
+  [ "$(marker_lines)" = "<!-- oe:working role=verifier at=2027-01-15T08:00:00Z sha=${head} start=$(marker_start_id) -->" ]
+  finish_agent
+
+  pr_15_draft true
+  run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  [ -z "$(converted)" ]
+  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
+}
+
+@test "a failed conversion still starts the Owner, and a later start carries the time over" {
+  pr_15_draft false "<!-- oe:working role=owner at=2027-01-15T06:00:00Z drafted=2027-01-15T06:30:00Z start=0123456789abcdef0123456789abcdef -->"
+
+  GH_FAIL=convertPullRequestToDraft run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  [ "$(pr_15_is_draft)" = false ]
+  [ -z "$(converted)" ]
+  grep -qF "converting PR #15 to a draft failed" <<<"${stderr}"
+  eventually 10 test -f "${agent}/pid"
+  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z drafted=2027-01-15T06:30:00Z start=$(marker_start_id) -->" ]
+  finish_agent
+
+  run --separate-stderr bash "${oe}" start verifier o/r 5
+
+  [ "${status}" -eq 0 ]
+  [ "$(marker_lines)" = "<!-- oe:working role=verifier at=2027-01-15T08:00:00Z sha=${head} drafted=2027-01-15T06:30:00Z start=$(marker_start_id) -->" ]
+}
+
+@test "a PR whose read fails still lets the Owner start, with no conversion" {
+  pr_15_draft false
+
+  GH_FAIL=repos/o/r/pulls run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  grep -qF "not converting the PR to a draft" <<<"${stderr}"
+  [ -z "$(converted)" ]
+  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
+}
+
+@test "an Owner start on an Issue with no open PR converts nothing" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true}]}
+JSON
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  [ -z "$(converted)" ]
+  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
+}
+
+@test "with skills.oe.markReady set to false, an Owner start converts nothing" {
+  git config --global skills.oe.markReady false
+  pr_15_draft false
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  [ "$(pr_15_is_draft)" = false ]
+  [ -z "$(converted)" ]
+  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=$(marker_start_id) -->" ]
+}
+
 @test "oe ready waits for the agent an Owner start left, until it pushes" {
   github <<'JSON'
 {"issues": [{"number": 5}]}

@@ -796,6 +796,24 @@ JSON
   [ "$(action_of 5)" = wait-agent ]
 }
 
+@test "a marker with the time oe converted the PR to a draft holds the Issue as one without it does" {
+  github <<JSON
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "body": "Some work.\n\n<!-- oe:working role=owner at=2027-01-15T07:30:00Z session=s1 drafted=2027-01-15T07:30:00Z start=${start_id} -->",
+    "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
+  }]
+}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
+}
+
 @test "a Verifier's marker on a 64-digit head of a SHA-256 repository with no verdict yet waits for the agent" {
   sha256_head="$(printf 'f%.0s' {1..64})"
   github <<JSON

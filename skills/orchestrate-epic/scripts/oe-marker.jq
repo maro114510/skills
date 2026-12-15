@@ -6,9 +6,10 @@ def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
 
 # The working marker oe start writes as the last line of that form in the Issue body, or null.
 # A line that does not hold every field in this form is no marker.
+# drafted, when present, is the time oe last converted the PR to a draft, and each later start carries it over.
 # The end time is never in the marker: oe end writes it as an end record, which end_time finds by the start ID.
 def marker_pattern:
-  "^<!-- oe:working role=(?<role>owner|verifier) at=(?<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)( sha=(?<sha>[0-9a-f]{40}|[0-9a-f]{64}))?( session=(?<session>[^ ]+))?( start=(?<id>[0-9a-f]{32}))? -->$";
+  "^<!-- oe:working role=(?<role>owner|verifier) at=(?<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)( sha=(?<sha>[0-9a-f]{40}|[0-9a-f]{64}))?( session=(?<session>[^ ]+))?( drafted=(?<drafted>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z))?( start=(?<id>[0-9a-f]{32}))? -->$";
 def working_marker:
   [gsub("\r"; "") | split("\n")[] | sub("[ \t]+$"; "") | select(test(marker_pattern)) | capture(marker_pattern)]
   | last

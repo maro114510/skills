@@ -15,7 +15,7 @@
 # | ref | Branch name | The head of that branch |
 # | comments | Issue number | The comments on that Issue, oldest first |
 # | issue_rest | Issue number | The REST read of one Issue, with its number and body |
-# | pull_rest | Pull request number | The REST read of one pull request, with its number, body, and head SHA |
+# | pull_rest | Pull request number | The REST read of one pull request, with its number, body, draft state, node ID, and head SHA |
 # | commit | Commit SHA | The REST read of that commit, with its commit time |
 # | checks | Commit SHA and cursor, as SHA:CURSOR | The page of checks on that commit after the cursor |
 # | commits | Pull request number and cursor, as N:CURSOR | The page of 50 commits of that pull request before the cursor |
@@ -43,6 +43,7 @@
 # | older_children | How many more child Issues GitHub leaves out of the Epic read | 0 |
 # | written_statuses | Commit statuses oe wrote, newest first, each with sha, context, state, description, and target_url | None |
 # | branch_updates | Numbers of the pull requests whose branch a branch update moved, written by the fake, never read | None |
+# | converted_to_draft | Numbers of the pull requests a conversion to a draft changed, written by the fake, never read | None |
 #
 # | Issue field | Holds | Default |
 # |---|---|---|
@@ -75,6 +76,7 @@
 # | base | The branch it merges into | main |
 # | missing_merges | Numbers of merged pull requests whose merge commits its head lacks | None |
 # | from_fork | Whether its branch lives in a fork | false |
+# | draft | Whether it is a draft, which a conversion to a draft sets, and which the fake writes into converted_to_draft | false |
 # | conflicting | Whether it conflicts with its base | false |
 # | pushed | When its head was pushed | Same as opened |
 # | no_activity | Whether repository activity lists no push of its head, so a reader falls back to its commit time | false |
@@ -287,7 +289,7 @@ def issue_rest($n):
 
 def pull_rest($n):
   [.issues[].pull_requests[]? | select(.number == $n)] | first // error("unknown pull request \($n)")
-  | {number, body: (.body // null), head: {sha: pr_sha}};
+  | {number, body: (.body // null), draft: (.draft // false), node_id: "PR_\(.number)", head: {sha: pr_sha}};
 
 # The page of checks after the cursor $after on the pull request head $oid.
 def checks_response($oid; $after):

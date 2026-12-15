@@ -15,7 +15,7 @@
 #
 # | Role | Steps, in order | Agent's skill |
 # |---|---|---|
-# | owner | the run record, oe worktree add, oe brief owner, the working marker, the watcher | pr-owner |
+# | owner | the run record, oe worktree add, oe brief owner, the PR's conversion to a draft, the working marker, the watcher | pr-owner |
 # | verifier | the run record, oe worktree add --detach, oe brief verifier, the working marker with the worktree's SHA, the watcher | pr-verify |
 #
 # - The harness is the one whose variable session_harness in oe-config.sh finds. With none or more than one,
@@ -25,9 +25,13 @@
 #   run_root is held while a start reads, replaces, or creates a record, so of two starts at once only one claims it.
 # - The working marker is one hidden line at the end of the Issue body, replacing any earlier one:
 #
-#   <!-- oe:working role=<owner|verifier> at=<UTC start time> [sha=<SHA>] [session=<ID>] start=<start ID> -->
+#   <!-- oe:working role=<owner|verifier> at=<UTC start time> [sha=<SHA>] [session=<ID>] [drafted=<UTC conversion time>] start=<start ID> -->
 #
 #   oe ready reads it as the docs/design/orchestrate-epic.md Source of Truth says, and the session ID is there only for a person to trace.
+# - An Owner start converts the Issue branch's open PR to a draft when it is ready for review, and drafted is the time of the
+#   conversion. Every later start of either role carries the earlier marker's drafted over, so oe tells its own conversion from
+#   the person's. A conversion, or the read before it, that fails is reported on stderr and never stops the start. With git config
+#   skills.oe.markReady set to false, as mark_ready_enabled in oe-config.sh reads it, oe start changes no draft state.
 # - The marker is written after every other step that can fail, and the watcher starts right after it, so a failed start leaves no marker.
 # - The watcher, oe-watch.sh, runs in a process session of its own, so stopping the session stops neither it nor the agent.
 #   It runs the agent with the prompt, and records the agent's end through oe end.
@@ -132,6 +136,10 @@ skill="$(cd "${dir}/../../${agent}" 2>/dev/null && pwd -P)/SKILL.md"
 }
 worktree=""
 record=""
+drafted=""
+bot="$(bot_def)" || fail "cannot read the Bot login"
+marker_rules="${bot}"$'\n'"$(marker_jq_prelude)"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")" ||
+  fail "cannot read the rules for the working marker"
 err="$(mktemp)" || fail "mktemp failed"
 # Removes the worktree and the run record this run created, when a step after them fails.
 # shellcheck disable=SC2329 # invoked by the EXIT trap below
@@ -168,16 +176,53 @@ record="${runs}/issue-${n}"
 echo $$ >"${record}/owner" || fail "cannot write the run record ${record}"
 exec 8>&-
 
+# Converts the open PR of the Issue branch to a draft when it is ready for review, and sets drafted to the time
+# the conversion returned, which is no earlier than the PR's timeline records it. It never ends the run: each failure
+# is reported, and the Owner starts anyway.
+convert_pr_to_draft() {
+  local found pr state is_draft node confirmed
+  mark_ready_enabled || return 0
+  found="$(open_pr_head "${repo}" "${branch_prefix}${n}" 2>"${err}")" || {
+    echo "oe start: not converting the PR to a draft: $(head -n1 "${err}")" >&2
+    return 0
+  }
+  pr="${found%%$'\t'*}"
+  [[ -n "${pr}" ]] || return 0
+  state="$(gh api "repos/${repo}/pulls/${pr}" --jq '"\(.draft)\t\(.node_id)"' 2>"${err}")" || {
+    echo "oe start: not converting PR #${pr} to a draft, because reading it failed: $(head -n1 "${err}")" >&2
+    return 0
+  }
+  is_draft="${state%%$'\t'*}"
+  node="${state#*$'\t'}"
+  [[ "${is_draft}" == false && "${node}" =~ ^[A-Za-z0-9_=-]+$ ]] || return 0
+  # shellcheck disable=SC2016 # $id is a GraphQL variable, not a shell one
+  confirmed="$(gh api graphql -f query='mutation($id: ID!) { convertPullRequestToDraft(input: {pullRequestId: $id}) { pullRequest { isDraft } } }' \
+    -f id="${node}" --jq '.data.convertPullRequestToDraft.pullRequest.isDraft' 2>"${err}")" || {
+    echo "oe start: converting PR #${pr} to a draft failed: $(head -n1 "${err}")" >&2
+    return 0
+  }
+  [[ "${confirmed}" == true ]] || {
+    echo "oe start: converting PR #${pr} to a draft was not confirmed" >&2
+    return 0
+  }
+  drafted="$(jq -nr --argjson t "$(oe_now)" '$t | todate')" || drafted=""
+}
+
 # Writes the working marker of this start at the end of the Issue body, with the SHA $1 for a Verifier.
 # Every earlier marker line is dropped, and every other line of the body stays as it was.
-# It sets at, the start time, for the oe end command.
+# It sets at, the start time, for the oe end command. The conversion time is drafted when this start converted the PR,
+# and otherwise the earlier marker's.
 write_marker() {
   local session marker body updated
   at="$(jq -nr --argjson t "${now}" '$t | todate')" || fail "cannot format the start time"
   session="$(harness_session_id)"
-  marker="<!-- oe:working role=${role} at=${at}${1:+ sha=$1}${session:+ session=${session}} start=${start_id} -->"
   body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" ||
     fail "reading the body of Issue #${n} failed: $(head -n1 "${err}")"
+  if [[ -z "${drafted}" ]]; then
+    drafted="$(jq -nr --arg body "${body}" "${marker_rules}"$'\n''$body | working_marker | .drafted // empty' 2>"${err}")" ||
+      fail "reading the working marker of Issue #${n} failed: $(head -n1 "${err}")"
+  fi
+  marker="<!-- oe:working role=${role} at=${at}${1:+ sha=$1}${session:+ session=${session}}${drafted:+ drafted=${drafted}} start=${start_id} -->"
   updated="$(jq -rn --arg body "${body}" --arg marker "${marker}" '
     ($body | if test("\r\n") then "\r\n" else "\n" end) as $nl
     | [$body | split($nl)[] | select(test("^<!-- oe:working ") | not)] | join($nl) | sub("\\s+$"; "")
@@ -203,6 +248,7 @@ if [[ "${role}" == owner ]]; then
   worktree="$(bash "${dir}/oe" worktree add "${n}" --start-id "${start_id}")" || exit $?
   brief="$(bash "${dir}/oe" brief owner "${repo}" "${n}" "${worktree}" ${reason:+"${reason}"})" || exit $?
   prepare_run
+  convert_pr_to_draft
   write_marker ""
 else
   worktree="$(bash "${dir}/oe" worktree add "${n}" --detach --start-id "${start_id}")" || exit $?
