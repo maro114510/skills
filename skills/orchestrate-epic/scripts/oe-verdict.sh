@@ -25,7 +25,7 @@
 # 2. The verify_context status on the SHA.
 #    oe ready reads it as the verdict.
 # 3. The PR's draft state, only for a success that verified something, as docs/design/orchestrate-epic.md Draft state says.
-#    - The PR is marked ready for review when it is a draft, this worktree's start ID, which oe worktree recorded, is the one
+#    - The PR is marked ready for review when it is a draft whose head is still the SHA, this worktree's start ID, which oe worktree recorded, is the one
 #      of the Issue's working marker, and the latest conversion to a draft in the PR's timeline is the one the marker
 #      holds as drafted, or there is none. A marker that holds another start, or a conversion the person made, leaves the PR a draft.
 #    - A step that fails, or is refused, is reported on stderr, never retried, and leaves the verdict standing and the PR a draft.
