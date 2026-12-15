@@ -9,6 +9,7 @@
 # | marker_ttl | Seconds a working marker with no end time stays live without a result |
 # | marker_grace | Seconds a working marker with an end time stays live without a result after its end |
 # | repair_cap | Commits of the PR with a failed check, since the latest answer, that hold the Issue |
+# | mark_ready | Whether rows 12 and 13 read the PR's draft state, which git config skills.oe.markReady set to false turns off |
 # | verify_context | The commit status context that holds the verdict |
 # | branch_prefix | The prefix of an Issue branch, followed by the Issue number |
 # | pr_heads | The verdicts, newest first, and the push time of each open pull request head |
@@ -209,7 +210,7 @@ def issue_state:
       | ($target | ci) as $ci
       | ($facts.pushed // ($target.committedDate | epoch)) as $pushed
       | {sha: $target.oid[0:7], oid: $target.oid, ci: $ci.state, ci_detail: $ci.detail, verdict: verdict_of($target.oid; $rerun_at),
-          pushed: $pushed, age: (now_s - $pushed)}
+          draft: (mark_ready and $pr.isDraft == true), pushed: $pushed, age: (now_s - $pushed)}
     ) catch {unreadable: .}
     else null end) as $head
   | ($issue.body // "" | working_marker) as $marker
@@ -282,8 +283,8 @@ def issue_state:
 # | 9 | A check on the head is pending, or the head has had no checks for less than no_checks_grace | wait-ci |
 # | 10 | The head still has no checks after no_checks_grace | hold |
 # | 11 | The head has no verdict | start-verifier |
-# | 12 | The head has a failure verdict | hold |
-# | 13 | The head has a success verdict | wait-merge |
+# | 12 | The head has a failure verdict, or a success verdict while the PR is a draft | hold |
+# | 13 | The head has a success verdict, and the PR is ready for review | wait-merge |
 #
 # A reason quotes check names and logins from GitHub, so tabs and line breaks in it become spaces and cannot add a field or a line.
 def act($action; $reason): "\(.number)\t\($action)\t\($reason | gsub("[\t\r\n]"; " "))";
@@ -314,6 +315,7 @@ def next_action:
     act("wait-ci"; "no checks yet on \(.head.sha), \(.head.age)s after its push")
   elif .head.ci == "none" then act("hold"; "no checks on \(.head.sha) \(.head.age)s after its push")
   elif .head.verdict == "failure" or .head.verdict == "error" then act("hold"; "failure verdict on \(.head.sha)")
+  elif .head.verdict == "success" and .head.draft then act("hold"; "success verdict on \(.head.sha), but PR #\(.pr) is still a draft")
   elif .head.verdict == "success" then act("wait-merge"; "success verdict on \(.head.sha)")
   else act("start-verifier"; "checks passed on \(.head.sha)") end;
 
