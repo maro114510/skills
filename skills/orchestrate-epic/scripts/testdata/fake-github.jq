@@ -15,6 +15,7 @@
 # | ref | Branch name | The head of that branch |
 # | comments | Issue number | The comments on that Issue, oldest first |
 # | issue_rest | Issue number | The REST read of one Issue, with its number and body |
+# | conversion_event | Pull request node ID, PR_N | The latest conversion to a draft in the timeline of pull request N, or none |
 # | pull_rest | Pull request number | The REST read of one pull request, with its number, body, draft state, node ID, and head SHA |
 # | commit | Commit SHA | The REST read of that commit, with its commit time |
 # | checks | Commit SHA and cursor, as SHA:CURSOR | The page of checks on that commit after the cursor |
@@ -44,6 +45,7 @@
 # | written_statuses | Commit statuses oe wrote, newest first, each with sha, context, state, description, and target_url | None |
 # | branch_updates | Numbers of the pull requests whose branch a branch update moved, written by the fake, never read | None |
 # | converted_to_draft | Numbers of the pull requests a conversion to a draft changed, written by the fake, never read | None |
+# | marked_ready | Numbers of the pull requests a mark as ready for review changed, written by the fake, never read | None |
 #
 # | Issue field | Holds | Default |
 # |---|---|---|
@@ -77,12 +79,12 @@
 # | missing_merges | Numbers of merged pull requests whose merge commits its head lacks | None |
 # | from_fork | Whether its branch lives in a fork | false |
 # | draft | Whether it is a draft, which a conversion to a draft sets, and which the fake writes into converted_to_draft | false |
-# | converted_at | The time of the conversion event GitHub records when a conversion to a draft happens | 08:00 |
+# | converted_at | The time of the conversion event GitHub records when a conversion to a draft happens, which a test sets on a pull request the person converted | 08:00 |
 # | no_conversion_event | Whether a conversion to a draft leaves no event for the conversion to read the time from | false |
 # | conflicting | Whether it conflicts with its base | false |
 # | pushed | When its head was pushed | Same as opened |
 # | no_activity | Whether repository activity lists no push of its head, so a reader falls back to its commit time | false |
-# | pushed_during_read | Whether a new head arrived after the pull request list was read | false |
+# | pushed_during_read | Whether a new head arrived after the pull request list was read, which the Issue read and the REST read of the pull request see | false |
 # | committed | The commit time of its head | Same as opened |
 # | commits | Earlier commits of the pull request, oldest first, each with sha, committed, and optionally checks and verdicts | None |
 # | checks | Check name to result on its head | No checks |
@@ -289,9 +291,17 @@ def issue_rest($n):
   [.issues[] | select(.number == $n)] | first // error("Issue #\($n) not found")
   | {number, body: (.body // "")};
 
+# The latest conversion to a draft of the pull request whose node ID is $id: the one a write made, or the one converted_at sets.
+def conversion_event($id):
+  ($id | capture("^PR_(?<n>[1-9][0-9]*)$").n | tonumber) as $n
+  | ([.issues[].pull_requests[]? | select(.number == $n)] | first // error("unknown pull request \($id)")) as $pr
+  | {data: {node: {timelineItems: {nodes:
+      (if $pr.no_conversion_event or ($pr.converted_at == null and ((.converted_to_draft // []) | index($n)) == null) then []
+       else [{createdAt: ($pr.converted_at // "08:00" | time)}] end)}}}};
+
 def pull_rest($n):
   [.issues[].pull_requests[]? | select(.number == $n)] | first // error("unknown pull request \($n)")
-  | {number, body: (.body // null), draft: (.draft // false), node_id: "PR_\(.number)", head: {sha: pr_sha}};
+  | {number, body: (.body // null), draft: (.draft // false), node_id: "PR_\(.number)", head: {sha: read_sha}};
 
 # The page of checks after the cursor $after on the pull request head $oid.
 def checks_response($oid; $after):
@@ -328,6 +338,7 @@ $state
   elif $call == "commit" then commit_rest($arg)
   elif $call == "issue_rest" then issue_rest($arg | tonumber)
   elif $call == "pull_rest" then pull_rest($arg | tonumber)
+  elif $call == "conversion_event" then conversion_event($arg)
   elif $call == "commits" then ($arg | split(":")) as [$n, $before] | commits_response($n | tonumber; $before | tonumber)
   elif $call == "checks" then ($arg | split(":")) as [$oid, $after] | checks_response($oid; $after | tonumber)
   elif $call == "compare" then ($arg | split("...")) as [$base, $head] | compare_response($base; $head)

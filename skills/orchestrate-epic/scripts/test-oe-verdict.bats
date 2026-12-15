@@ -576,3 +576,175 @@ ${long}"
   [ "${status}" -eq 0 ]
   [ "$(description_on "${head_of_pr_15}")" = "Verifier failure on PR #15" ]
 }
+
+# The start IDs of two Verifiers, and the findings of a success that verified something.
+own_start=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+other_start=cccccccccccccccccccccccccccccccc
+verified_findings="criterion 1 -> [behavior] ran it; observed ok"
+
+# Gives the test's worktree the start ID $1, as oe worktree records it for a Verifier.
+verifier_worktree() {
+  git init -q
+  printf '%s\n' "$1" >"$(git rev-parse --absolute-git-dir)/oe-start-id"
+}
+
+# Saves a state where Issue 5's working marker holds the Verifier start $1 on PR 15's head, with the time of oe's last
+# conversion to a draft $2 unless it is empty, and PR 15 is a draft that also has the fields $3, a JSON object.
+draft_pr_15() {
+  local marker="<!-- oe:working role=verifier at=2027-01-15T07:30:00Z sha=${head_of_pr_15}${2:+ drafted=$2} start=$1 -->"
+  jq -n --arg marker "${marker}" --argjson extra "${3:-"{}"}" \
+    '{issues: [{number: 5, branch: true, body: $marker,
+      pull_requests: [{number: 15, opened: "07:10", draft: true} + $extra]}]}' | github
+}
+
+# Prints whether pull request 15 is a draft, and the numbers of the pull requests marked ready for review, on one line.
+draft_and_marked() {
+  jq -r '"draft=\(.issues[0].pull_requests[0].draft) marked=\((.marked_ready // []) | map(tostring) | join(","))"' "${OE_GITHUB}"
+}
+
+@test "a success verdict that verified something marks the draft PR ready when oe made its latest conversion to a draft" {
+  verifier_worktree "${own_start}"
+  draft_pr_15 "${own_start}" 2027-01-15T07:40:00Z '{"converted_at": "07:40"}'
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${head_of_pr_15}")" = success ]
+  [ "$(draft_and_marked)" = "draft=false marked=15" ]
+}
+
+@test "a success verdict that verified something marks a draft PR that no conversion to a draft shows in its timeline" {
+  verifier_worktree "${own_start}"
+  draft_pr_15 "${own_start}" ""
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(draft_and_marked)" = "draft=false marked=15" ]
+}
+
+@test "a success verdict leaves a PR that is already ready for review as it is" {
+  verifier_worktree "${own_start}"
+  draft_pr_15 "${own_start}" "" '{"draft": false}'
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "$(printf 'verdict\tsuccess\t%s' "${head_of_pr_15}")" ]
+  [ "$(draft_and_marked)" = "draft=false marked=" ]
+}
+
+@test "a failure verdict, a success that verified nothing, and a SHA that is no longer the head mark nothing" {
+  verifier_worktree "${own_start}"
+  draft_pr_15 "${own_start}" ""
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" failure <<<"criterion 1 -> failed: observed a failure"
+  [ "${status}" -eq 0 ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"criterion 1 -> none"
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${head_of_pr_15}" | head -n1)" = success ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"criterion 1 -> unconfirmed: could not run it"
+  [ "${status}" -eq 0 ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+
+  pushed_head=dddddddddddddddddddddddddddddddddddddddd
+  jq --arg sha "${pushed_head}" '.issues[0].pull_requests[0].head_sha = $sha' "${OE_GITHUB}" >"${OE_GITHUB}.new"
+  mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+  [ "${status}" -eq 4 ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+}
+
+@test "a success verdict leaves the PR a draft when the marker holds another start, or this worktree records none" {
+  verifier_worktree "${own_start}"
+  draft_pr_15 "${other_start}" ""
+
+  run --separate-stderr bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${head_of_pr_15}")" = success ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+  grep -Fq "not marking PR #15 ready for review" <<<"${stderr}"
+
+  rm -f "$(git rev-parse --absolute-git-dir)/oe-start-id"
+  draft_pr_15 "${own_start}" ""
+
+  run --separate-stderr bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+  grep -Fq "not marking PR #15 ready for review" <<<"${stderr}"
+}
+
+@test "a success verdict leaves the PR a draft when the person made its latest conversion to a draft" {
+  verifier_worktree "${own_start}"
+  # The person converted the PR after oe did, so the latest conversion is not the one the marker holds.
+  draft_pr_15 "${own_start}" 2027-01-15T07:40:00Z '{"converted_at": "07:50"}'
+
+  run --separate-stderr bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+  grep -Fq "not marking PR #15 ready for review" <<<"${stderr}"
+
+  # No marker time means oe converted nothing, so any conversion is the person's.
+  draft_pr_15 "${own_start}" "" '{"converted_at": "07:50"}'
+
+  run --separate-stderr bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+}
+
+@test "a success verdict whose marking fails keeps the verdict and the draft, and exits 0" {
+  verifier_worktree "${own_start}"
+  draft_pr_15 "${own_start}" ""
+
+  GH_FAIL=markPullRequestReadyForReview run --separate-stderr bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "$(printf 'verdict\tsuccess\t%s' "${head_of_pr_15}")" ]
+  [ "$(verdicts_on "${head_of_pr_15}")" = success ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+  grep -Fq "marking PR #15 ready for review failed" <<<"${stderr}"
+}
+
+@test "a success verdict whose read of the PR's timeline fails keeps the verdict and the draft, and exits 0" {
+  verifier_worktree "${own_start}"
+  draft_pr_15 "${own_start}" ""
+
+  GH_FAIL=timelineItems run --separate-stderr bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${head_of_pr_15}")" = success ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+  grep -Fq "not marking PR #15 ready for review" <<<"${stderr}"
+}
+
+@test "with skills.oe.markReady set to false, a success verdict that verified something leaves the PR a draft" {
+  git config --global skills.oe.markReady false
+  verifier_worktree "${own_start}"
+  draft_pr_15 "${own_start}" ""
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${head_of_pr_15}")" = success ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+}
+
+@test "a success verdict leaves the PR a draft when a push moved its head after the verdict's head check" {
+  verifier_worktree "${own_start}"
+  draft_pr_15 "${own_start}" "" '{"pushed_during_read": true}'
+
+  run --separate-stderr bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"${verified_findings}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(verdicts_on "${head_of_pr_15}")" = success ]
+  [ "$(draft_and_marked)" = "draft=true marked=" ]
+  grep -Fq "not marking PR #15 ready for review" <<<"${stderr}"
+}
