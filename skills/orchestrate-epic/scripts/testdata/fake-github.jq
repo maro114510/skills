@@ -5,7 +5,7 @@
 # |---|---|---|
 # | epic | none | The Epic read |
 # | issue | Issue number | The read of one Issue |
-# | head | Pull request number | The light read of one open pull request: its update time, mergeability, review threads, and the checks on its head |
+# | head | Pull request number | The light read of one open pull request: its update time, mergeability, draft state, review threads, and the checks on its head |
 # | pulls | none | The open pull request list |
 # | statuses | Commit SHA | The commit statuses on that commit, newest first |
 # | activity | Branch name | The pushes to that branch |
@@ -205,6 +205,7 @@ def pull_request:
     baseRefName: (.base // "main"),
     mergeCommit: (if .merged then {oid: merge_sha} else null end),
     mergeable: (if .conflicting then "CONFLICTING" else "MERGEABLE" end),
+    isDraft: (.draft // false),
     reviews: {nodes: [.reviews[]? | author + {submittedAt: (.at | time), commit: {oid: (.sha // $sha)}}]},
     approvals: {nodes: [.approvals[]? | {authorAssociation: (.by // "NONE"), commit: {oid: (.sha // $sha)}}]},
     reviewThreads: {totalCount: ((review_threads | length) + (.older_threads // 0)), nodes: review_threads},
@@ -253,6 +254,7 @@ def head_response($n):
   ([.issues[].pull_requests[]? | select(.number == $n)] | first // error("unknown pull request \($n)")) as $pr
   | {data: {repository: {pullRequest: ($pr | {updatedAt: (pr_updated | time),
       mergeable: (if .conflicting then "CONFLICTING" else "MERGEABLE" end),
+      isDraft: (.draft // false),
       reviewThreads: {nodes: [review_threads[] | {isResolved, isOutdated}]},
       commits: {nodes: [{commit: {statusCheckRollup: rollup_state}}]}})}}};
 
