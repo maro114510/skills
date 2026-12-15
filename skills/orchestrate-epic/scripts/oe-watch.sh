@@ -27,6 +27,8 @@
 #   directory needs lsof, which oe start requires on PATH.
 # - A termination or hangup signal is handled before the record names the watcher, and one that comes before the
 #   agent starts keeps it from starting.
+# - It tells oe end when the harness launched and stopped, and how the agent ended: its exit status, the first stop
+#   the watcher initiated, or that no agent started.
 # - oe end runs again every end_retry_interval seconds while it fails, for end_retry_window seconds. Each run is
 #   stopped with everything it started once that window has passed, so a GitHub write or a Bot helper that never
 #   answers cannot hold the watcher. Exit 4, a marker that belongs to another start or a worktree that no longer
@@ -72,6 +74,7 @@ prompt="$(<"${record}/prompt")"
 real_worktree="$(cd "${worktree}" 2>/dev/null && pwd -P)" || real_worktree="${worktree}"
 apid=""
 stopped=""
+launched_at=""
 
 # Prints the process IDs whose working directory is the worktree or a directory in it, and that have no terminal.
 # A process with a terminal is a person's, such as a shell they opened in the worktree, and is never stopped.
@@ -130,8 +133,14 @@ stop_agent() {
   return 0
 }
 
+# Creating the link claims the stop and records its reason at once. If the record cannot be written, still stop.
+claim_stop() {
+  ln -s "$1" "${record}/stop" 2>/dev/null || [[ ! -L "${record}/stop" ]]
+}
+
 on_signal() {
   stopped=1
+  claim_stop signal || return 0
   say "the watcher was asked to stop, so it stops the agent first"
   stop_agent
 }
@@ -159,11 +168,21 @@ if ((${#agent_argv[@]} > 0)) && [[ -z "${stopped}" ]]; then
       esac
     done
     unset CLAUDE_PID OPENCODE AGENT AI_AGENT
-    exec perl -e 'setpgrp(0, 0) or die "setpgrp: $!\n"; exec @ARGV or die "exec: $!\n"' "${agent_argv[@]}" "${prompt}"
+    # Capture the time at exec, after setup, and clear it if exec fails. The harness keeps the launcher PID.
+    exec perl -MPOSIX=strftime -e '
+      my $launch = shift;
+      setpgrp(0, 0) or die "setpgrp: $!\n";
+      symlink strftime("%Y-%m-%dT%H:%M:%SZ", gmtime), $launch or die "recording launch time: $!\n";
+      exec @ARGV or do {
+        my $error = "$!";
+        unlink $launch;
+        die "exec: $error\n";
+      };
+    ' "${record}/launched" "${agent_argv[@]}" "${prompt}"
   ) </dev/null &
   apid=$!
   echo "${apid}" >"${record}/agent"
-  say "started the agent with ${agent_argv[*]} in ${worktree} as process ${apid}, start ${start_id}"
+  say "launching the agent with ${agent_argv[*]} in ${worktree} as process ${apid}, start ${start_id}"
   # A stop that came while the agent was being started found no agent to stop.
   [[ -z "${stopped}" ]] || stop_agent
 elif [[ -n "${stopped}" ]]; then
@@ -180,6 +199,7 @@ if [[ -n "${apid}" ]]; then
       kill -0 "$$" 2>/dev/null || exit 0
       sleep "${interval}"
     done
+    claim_stop limit || exit 0
     say "stopping the agent at the time limit of ${limit} seconds"
     stop_agent
   ) &
@@ -191,9 +211,19 @@ if [[ -n "${apid}" ]]; then
     status=$?
     kill -0 "${apid}" 2>/dev/null || break
   done
+  stopped_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   kill "${timer}" 2>/dev/null
-  say "the agent exited with status ${status}"
+  if launched_at="$(readlink "${record}/launched")"; then
+    say "the agent exited with status ${status}"
+    ended="$(readlink "${record}/stop")" || ended="exit:${status}"
+  else
+    say "the agent did not start (launcher status ${status})"
+    ended=none
+  fi
   stop_agent
+else
+  ended=none
+  stopped_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 fi
 
 # Runs oe end once in a process group of its own, and stops the group once the retry window has passed, because
@@ -201,7 +231,7 @@ fi
 end_once() {
   local pid
   perl -e 'setpgrp(0, 0) or die "setpgrp: $!\n"; exec @ARGV or die "exec: $!\n"' \
-    bash "${dir}/oe" end "${repo}" "${n}" "${at}" "${start_id}" &
+    bash "${dir}/oe" end "${repo}" "${n}" "${at}" "${start_id}" "${ended}" "${stopped_at}" "${harness}" "${launched_at}" &
   pid=$!
   while kill -0 "${pid}" 2>/dev/null; do
     if (($(now) >= retry_deadline)); then
