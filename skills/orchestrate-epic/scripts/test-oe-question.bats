@@ -184,6 +184,15 @@ issue_body() {
 ### Question from the orchestrate-epic agent working on this Issue" ]
 }
 
+@test "an Owner's question under a working marker with the time oe converted the PR to a draft carries its start ID" {
+  issue_body $'Work.\n\n<!-- oe:working role=owner at=2027-01-15T07:00:00Z session=s1 drafted=2027-01-15T07:00:00Z start=0123456789abcdef0123456789abcdef -->'
+
+  CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=agent-1 run bash "${oe}" question o/r 5 < <(english_question)
+
+  [ "${status}" -eq 0 ]
+  [ "$(last_comment | sed -n 2p)" = "<!-- start=0123456789abcdef0123456789abcdef -->" ]
+}
+
 @test "an Owner's question under a working marker with no start ID, or under none, carries no hidden line" {
   issue_body '<!-- oe:working role=owner at=2027-01-15T07:00:00Z session=s1 -->'
   run bash "${oe}" question o/r 5 < <(english_question)

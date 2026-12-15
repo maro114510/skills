@@ -11,6 +11,7 @@
 # | status | Commit SHA | Puts a commit status on that SHA, newest first in written_statuses | Never |
 # | edit_issue | Issue number | Replaces the Issue's body with $fields.body | The Issue does not exist |
 # | edit_pull | Pull request number | Replaces the pull request's body with $fields.body | The pull request does not exist |
+# | convert_to_draft | Pull request node ID, PR_N | Makes the open pull request N a draft, appends N to converted_to_draft, and answers the time of the conversion event, its converted_at | The pull request does not exist or is not open |
 # | update_branch | Pull request number | Moves the head to a new commit that contains every merge, with no checks or verdicts, pushed at 08:00, and appends the pull request number to branch_updates | The pull request is not open, its head differs from $fields.expected_head_sha, or it conflicts |
 
 def create_ref:
@@ -58,6 +59,17 @@ def status($sha):
   ($fields | {sha: $sha, context, state, description, target_url}) as $new
   | {state: ($state | .written_statuses = [$new] + (.written_statuses // [])), response: $new};
 
+def convert_to_draft($id):
+  ($id | capture("^PR_(?<n>[1-9][0-9]*)$").n | tonumber) as $n
+  | [$state.issues[].pull_requests[]? | select(.number == $n and (.state // "open") == "open")] as $found
+  | if ($found | length) == 0 then {error: "Could not resolve to a node with the global id of '\($id)' (HTTP 200)"}
+    else {state: ($state
+        | .issues |= map(.pull_requests |= (if . == null then . else map(if .number == $n then .draft = true else . end) end))
+        | .converted_to_draft += [$n]),
+      response: {data: {convertPullRequestToDraft: {pullRequest: {
+        timelineItems: {nodes: (if $found[0].no_conversion_event then [] else [{createdAt: "2027-01-15T\($found[0].converted_at // "08:00"):00Z"}] end)}}}}}}
+    end;
+
 def pr_sha: .head_sha // ("\(.number)" as $n | ("b" * (40 - ($n | length))) + $n);
 
 def update_branch($n):
@@ -83,5 +95,6 @@ elif $call == "comment" then comment($arg | tonumber)
 elif $call == "status" then status($arg)
 elif $call == "edit_issue" then edit_issue($arg | tonumber)
 elif $call == "edit_pull" then edit_pull($arg | tonumber)
+elif $call == "convert_to_draft" then convert_to_draft($arg)
 elif $call == "update_branch" then update_branch($arg | tonumber)
 else error("unknown write \($call)") end

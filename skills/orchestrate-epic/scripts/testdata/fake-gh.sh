@@ -49,6 +49,7 @@
 # | api -X PATCH repos/o/r/issues/N | the write edit_issue N |
 # | api -X PATCH repos/o/r/pulls/N | the write edit_pull N |
 # | api -X PUT repos/o/r/pulls/N/update-branch | the write update_branch N |
+# | api graphql with the convertPullRequestToDraft mutation, id=PR_N | the write convert_to_draft PR_N |
 set -uo pipefail
 
 args="$*"
@@ -117,6 +118,9 @@ unexpected() {
   exit 99
 }
 
+if [[ "${path}" == graphql && "${query}" == *convertPullRequestToDraft* ]]; then
+  method=POST
+fi
 if [[ "${method}" == POST || "${method}" == PATCH || "${method}" == PUT ]]; then
   if [[ -n "${GH_EXPECT_WRITE_TOKEN:-}" && "${GH_TOKEN:-}" != "${GH_EXPECT_WRITE_TOKEN}" ]]; then
     echo "fake gh: unexpected credential for ${method} ${path}" >&2
@@ -141,6 +145,7 @@ if [[ "${method}" == POST || "${method}" == PATCH || "${method}" == PUT ]]; then
     call=comment arg="${n%%/*}"
     ;;
   */statuses/*) call=status arg="${path##*/statuses/}" ;;
+  *\ graphql) call=convert_to_draft arg="$(jq -r '.id' <<<"${fields}")" ;;
   *) unexpected ;;
   esac
   result="$(jq -n --argjson state "$(cat "${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" \
