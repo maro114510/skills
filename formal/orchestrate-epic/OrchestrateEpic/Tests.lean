@@ -89,6 +89,21 @@ end OE.Tests
     (next.contains "CI on commit 2 fails") (toString next)
 
 #eval show IO Unit from do
+  for view in [View.noFault, .codeFault] do
+    let failedHead := toRepairPush ++ ["CI on commit 2 fails"]
+    let next ← nextLabels { view } failedHead
+    expect s!"{view.name} can rerun the failed check on the PR's head"
+      (next.contains "the person reruns the failed check on commit 2") (toString next)
+    let next ← nextLabels { view } (failedHead ++ ["the person reruns the failed check on commit 2"])
+    expect s!"a check that {view.name} reruns is pending, so it can succeed or fail again"
+      (next.contains "CI on commit 2 succeeds" && next.contains "CI on commit 2 fails") (toString next)
+
+#eval show IO Unit from do
+  let next ← nextLabels { view := .noFault } (toRepairPush ++ ["CI on commit 2 succeeds"])
+  expect "a check that succeeded on the PR's head cannot be rerun"
+    (!next.any (·.startsWith "the person reruns")) (toString next)
+
+#eval show IO Unit from do
   let next ← nextLabels { view := .codeFault } ["oe ready row 8: start an Owner", "Owner start 1 pushes"]
   expect "CI cannot fail on the commit that opens the PR"
     (next.contains "CI on commit 1 succeeds" && !next.contains "CI on commit 1 fails") (toString next)
