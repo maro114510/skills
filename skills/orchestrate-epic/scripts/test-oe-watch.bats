@@ -10,6 +10,32 @@
 
 load testdata/watch-helpers
 
+# Prints the PATH $1 with every directory that holds a claude, opencode, or dsh replaced by a directory under $2
+# that links everything in it except those, so a launch that skips a harness it cannot execute never reaches a real one.
+without_harnesses() {
+  local dir entry out="" count=0
+  while IFS= read -r -d : dir; do
+    # Pin relative and empty entries before the watcher changes directories.
+    [[ "${dir}" = /* ]] || dir="${PWD}/${dir:-.}"
+    if [ -d "${dir}" ] && { [ -e "${dir}/claude" ] || [ -e "${dir}/opencode" ] || [ -e "${dir}/dsh" ] ||
+      [ -L "${dir}/claude" ] || [ -L "${dir}/opencode" ] || [ -L "${dir}/dsh" ]; }; then
+      count=$((count + 1))
+      mkdir -p "$2/${count}"
+      for entry in "${dir}"/*; do
+        case "${entry##*/}" in claude | opencode | dsh) ;; *) ln -s "${entry}" "$2/${count}/" ;; esac
+      done
+      dir="$2/${count}"
+    fi
+    out="${out:+${out}:}${dir}"
+  done < <(printf '%s:' "$1")
+  printf '%s' "${out}"
+}
+
+setup_file() {
+  export OE_TEST_PATH
+  OE_TEST_PATH="$(without_harnesses "${PATH}" "${BATS_FILE_TMPDIR}/path")"
+}
+
 setup() {
   bats_require_minimum_version 1.5.0
   export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
@@ -19,7 +45,7 @@ setup() {
   mkdir -p "${tmp}/bin"
   printf '#!/usr/bin/env bash\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' "${BATS_TEST_DIRNAME}" >"${tmp}/bin/gh"
   chmod +x "${tmp}/bin/"*
-  export PATH="${tmp}/bin:${PATH}"
+  export PATH="${tmp}/bin:${OE_TEST_PATH}"
   export OE_GITHUB="${tmp}/github.json"
   # The watcher counts its limit from the marker's start, so the marker takes the real clock unless a test sets it.
   unset OE_NOW
@@ -303,6 +329,38 @@ SH
   run_log "${start_id}" | grep -q 'exec:'
 }
 
+@test "the PATH filter keeps tools in relative and empty entries reachable after changing directories" {
+  mkdir -p "${tmp}/caller/bin" "${tmp}/caller/tools" "${tmp}/watcher/tools"
+  touch "${tmp}/caller/bin/claude" "${tmp}/caller/bin/sibling-tool" \
+    "${tmp}/caller/tools/relative-tool" "${tmp}/caller/cwd-tool" "${tmp}/watcher/tools/claude"
+  chmod +x "${tmp}/caller/bin/"* "${tmp}/caller/tools/relative-tool" \
+    "${tmp}/caller/cwd-tool" "${tmp}/watcher/tools/claude"
+  filtered_path="$(cd "${tmp}/caller" && without_harnesses 'bin:tools:' "${tmp}/isolated")"
+
+  cd "${tmp}/watcher" || return 1
+  PATH="${filtered_path}" command -v sibling-tool
+  PATH="${filtered_path}" command -v relative-tool
+  PATH="${filtered_path}" command -v cwd-tool
+  ! PATH="${filtered_path}" command -v claude
+}
+
+@test "a harness on the caller's PATH is never started after one that cannot be executed" {
+  export OE_WATCH_INTERVAL=1
+  mkdir "${tmp}/caller"
+  printf '#!/usr/bin/env bash\ntouch "%s/sentinel"\n' "${tmp}" >"${tmp}/caller/claude"
+  chmod +x "${tmp}/caller/claude"
+  PATH="${tmp}/bin:$(without_harnesses "${tmp}/caller:${OE_TEST_PATH}" "${tmp}/isolated")"
+  printf '#!%s/missing-interpreter\n' "${tmp}" >"${tmp}/bin/claude"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 watcher_done
+  [ ! -e "${tmp}/sentinel" ]
+  ended_as "${start_id}" none
+}
+
 @test "an agent that fails or crashes has its end recorded the same way" {
   export FAKE_AGENT_MODE=exit:3
 
@@ -523,7 +581,6 @@ SH
 
 @test "a harness whose command is not on PATH makes oe start exit 3 and start nothing" {
   rm "${tmp}/bin/claude"
-  PATH="${tmp}/bin:/usr/bin:/bin"
 
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
