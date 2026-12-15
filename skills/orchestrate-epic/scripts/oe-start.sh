@@ -202,7 +202,9 @@ convert_pr_to_draft() {
     -f id="${node}" --jq '.data.convertPullRequestToDraft.pullRequest.timelineItems.nodes[0].createdAt // empty' 2>"${err}")" || {
     echo "oe start: converting PR #${pr} to a draft failed: $(head -n1 "${err}")" >&2
     drafted=""
+    return 0
   }
+  [[ -n "${drafted}" ]] || echo "oe start: converted PR #${pr} to a draft, but GitHub returned no time for it" >&2
 }
 
 # Reads the Issue body into body and the earlier marker's conversion time into carried, so that after a conversion
