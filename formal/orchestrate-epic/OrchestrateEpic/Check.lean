@@ -2,7 +2,7 @@ import Std.Data.HashMap
 import OrchestrateEpic.Model
 
 /-!
-# The search and the eight properties
+# The search and the nine properties
 
 The properties are those of `docs/design/design-verification.md` § Properties. Each check returns the
 shortest event path, from the start of the Issue, to the state that breaks it.
@@ -85,11 +85,12 @@ inductive Property
   | readyOnlyWhenJudged
   | notReadyWhileRepaired
   | personDraftHolds
+  | noRedoAfterMerge
   deriving BEq, Repr, DecidableEq
 
 def Property.all : List Property :=
   [.noDoubleStart, .resultBelongsToStart, .inputTakesEffect, .noDeadEnd, .startsBounded,
-   .readyOnlyWhenJudged, .notReadyWhileRepaired, .personDraftHolds]
+   .readyOnlyWhenJudged, .notReadyWhileRepaired, .personDraftHolds, .noRedoAfterMerge]
 
 def Property.name : Property → String
   | .noDoubleStart => "No double start"
@@ -100,6 +101,7 @@ def Property.name : Property → String
   | .readyOnlyWhenJudged => "Ready only when judged"
   | .notReadyWhileRepaired => "Not ready while repaired"
   | .personDraftHolds => "The person's draft holds"
+  | .noRedoAfterMerge => "No redo after a merge"
 
 /-- The first state in breadth-first order where `bad` holds, with the event that leads out of it. -/
 def firstEdge (g : Graph) (bad : St → Event → Nat → Bool) : Option Path := Id.run do
@@ -136,9 +138,11 @@ def inputIgnored (cfg : Config) (g : Graph) (_s : St) (e : Event) (j : Nat) : Bo
   let t := g.states[j]!
   let d := decide cfg t
   let ciFact := (head? t).any (fun h => h.ci != .success) || (d.row == 8 && d.action == .hold)
+  -- DD row 3 reads the PR's state: a PR merged with the Issue open.
+  let prFact := d.row == 3
   match e with
-  | .answer _ => d.action != .startOwner && !ciFact
-  | .rerun => d.action != .startVerifier && !ciFact
+  | .answer _ => d.action != .startOwner && !ciFact && !prFact
+  | .rerun => d.action != .startVerifier && !ciFact && !prFact
   | _ => false
 
 def inputTakesEffect (cfg : Config) (g : Graph) : Option Path := firstEdge g (inputIgnored cfg g)
@@ -151,7 +155,8 @@ def Event.helps : Event → Bool
   | _ => true
 
 /-- "some sequence of agent results, CI results, and the person's answers, re-run requests, and merges ends
-in a merge of a head with a success verdict" -/
+in a merge of a head with a success verdict". A merge that leaves the Issue open ends nothing: the Issue
+must still reach a merge that closes it, so a merged PR that no answer releases is a dead end. -/
 def mergeable (g : Graph) : Array Bool := Id.run do
   let n := g.states.size
   let mut back : Array (Array Nat) := Array.replicate n #[]
@@ -191,6 +196,10 @@ def readyWhileRepaired (s : St) : Bool := s.ready && s.marker.any (·.role == .o
 
 /-- "A PR whose latest conversion to a draft the person made is never marked ready by oe" -/
 def readyOverPersonDraft (s : St) : Bool := s.ready && s.personDraft
+
+/-- "After a PR merges with the Issue open, no agent starts until the person answers the hold oe wrote for
+that merge, or a PR from the branch opens": `mergedOpen` stays set until either. -/
+def redoAfterMerge (s : St) (e : Event) (_j : Nat) : Bool := e.isStart && s.mergedOpen
 
 /-- Strongly connected components over the events that are not the person's input, by Kosaraju's
 algorithm, iterative so a long path does not overflow the stack. -/
@@ -289,6 +298,7 @@ def Property.breaksOn (p : Property) (cfg : Config) (g : Graph) (path : Path) : 
   | .readyOnlyWhenJudged => lastEdge fun s e j => readiedUnjudged g s e g.states[j]!
   | .notReadyWhileRepaired => readyWhileRepaired g.states[ends]!
   | .personDraftHolds => readyOverPersonDraft g.states[ends]!
+  | .noRedoAfterMerge => lastEdge redoAfterMerge
   | .startsBounded =>
     -- A start whose two ends lie in one component of events that are not the person's input.
     let comp := components g
@@ -305,5 +315,6 @@ def Property.check (p : Property) (cfg : Config) (g : Graph) : Option Path :=
   | .readyOnlyWhenJudged => OE.readyOnlyWhenJudged g
   | .notReadyWhileRepaired => firstState g readyWhileRepaired
   | .personDraftHolds => firstState g readyOverPersonDraft
+  | .noRedoAfterMerge => firstEdge g redoAfterMerge
 
 end OE
