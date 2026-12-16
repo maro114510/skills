@@ -73,7 +73,7 @@ A criterion about the state the step leaves, such as a pull request that exists 
 
 ### 2.5 Behavior Only the Running App Shows
 
-Use this only when no test or command in the repository reaches the behavior. Start the app with its documented command, drive the feature as a user does, record the command and result outside the worktree, and tear down what you started; if no usable app results, report `No evidence`.
+Use this only when no test or command in the repository reaches the behavior. Start the app with its documented command, drive the feature as a user does, record the command and result outside the worktree, and tear down what you started; if no usable app results, report `No evidence`. This section applies to implement only.
 
 ## 3. Never Evidence
 
