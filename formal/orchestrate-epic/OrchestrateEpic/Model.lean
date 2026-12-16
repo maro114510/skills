@@ -113,7 +113,18 @@ structure St where
   section of the Issue body", and "it takes precedence over the criteria it contradicts". A request adds a
   change and contradicts no criterion, so only an answer that changes no code and a re-run request set it. -/
   decided : Bool := false
-  merged : Bool := false
+  /-- The Issue was closed as completed, by the merge or by the person afterward. -/
+  completed : Bool := false
+  /-- A merge left the Issue open, GitHub deleted the PR's branch, and neither an answer released the PR nor
+  a new PR opened since. It stays set after a switch drops the PR, so "No redo after a merge" still sees
+  the merge. -/
+  mergedOpen : Bool := false
+  /-- A new PR superseded an unanswered merge. The model bounds outstanding merges to one. -/
+  mergeSuperseded : Bool := false
+  /-- The wait the person answers next is the hold row 3 wrote for that merge. -/
+  mergeHold : Bool := false
+  /-- Row 3 wrote its hold for that merge, whatever wait came after it. -/
+  mergeHeld : Bool := false
   /-- DD: "An Owner opens every PR as a draft, and oe marks it ready for review only on a judged head" -/
   ready : Bool := false
   /-- The person made the PR's latest conversion to a draft. -/
@@ -162,6 +173,17 @@ structure Switches where
   /-- Restores a defect the Design Doc fixed: a re-run request or an answer that changes no code leaves an
   older request in place, so a person who sees no fault cannot withdraw it. -/
   requestOutlivesInput : Bool := false
+  /-- Restores a defect the Design Doc fixed: a merged PR whose branch GitHub deleted is no PR, so an Owner
+  starts the Issue over. -/
+  deletedBranchIsNoPr : Bool := false
+  /-- A rejected fix: any answer after the merge releases the merged PR, including one to a hold or a question
+  written before it. -/
+  anyAnswerReleases : Bool := false
+  /-- A rejected fix: an answer to any wait after the merge's hold releases the merged PR, such as one to an
+  Owner's question written after that hold. -/
+  answerAfterMergeHoldReleases : Bool := false
+  /-- Breaks "No dead end": no answer releases a merged PR, so the Issue is held at row 3 for good. -/
+  neverReleases : Bool := false
   deriving BEq, Hashable, Repr
 
 structure Config where
@@ -299,15 +321,17 @@ def repairSignal (cfg : Config) (s : St) : Bool :=
     ((countedAt s).any (· > h.pushedAt) && (cfg.sw.answerOutlivesRerun || !rerunSinceAnswer s))
 
 /-- DD: "For each Issue, oe ready reads this table from the top and outputs the action of the first row
-that matches." Rows 3, 4, and 5 are absent: the Issue has no dependency, and the person closes nothing,
-as "No dead end" assumes. The conflict signal and rows 9 and 10 on a head with no checks are absent, since
+that matches." Rows 4 and 5 are absent: the Issue has no dependency. Of row 3, only a PR merged with the
+Issue open is kept: the person closes no PR, as "No dead end" assumes. The conflict signal and rows 9 and 10 on a head with no checks are absent, since
 no property cited needs them. -/
 def decide (cfg : Config) (s : St) : Decision :=
   -- DD row 1: "The Issue is closed | Mark it done"
-  if s.merged then ⟨1, .done⟩
+  if s.completed then ⟨1, .done⟩
   -- DD row 2: "A hold or a question is newer than the latest answer and the latest re-run request | Wait
   -- on the person"
   else if s.waitAt.any (fun w => newer w (answerAt s) && newer w s.rerunAt) then ⟨2, .waitPerson⟩
+  -- DD row 3: "The PR was closed without merging, or merged with the Issue open | Hold the Issue"
+  else if s.mergedOpen && (head? s).isSome then ⟨3, .hold⟩
   -- DD row 6: "The working marker is live | Wait for the agent"
   else if !cfg.sw.ignoreLiveMarker && markerLive cfg s then ⟨6, .waitAgent⟩
   -- DD row 7: "The working marker ended or expired with no result | Hold the Issue"
@@ -338,7 +362,8 @@ def decide (cfg : Config) (s : St) : Decision :=
 /-- DD: "oe question accepts it while the Issue waits on the person and the PR's head has no success
 verdict that verified something, as Counting reads it, or the PR is a draft" -/
 def rerunAccepted (cfg : Config) (s : St) : Bool :=
-  !cfg.sw.noRerun && (decide cfg s).action == .waitPerson && (head? s).isSome &&
+  -- DD: "oe question refuses it while the Issue's PR is merged"
+  !cfg.sw.noRerun && (decide cfg s).action == .waitPerson && (head? s).isSome && !s.mergedOpen &&
     (if cfg.sw.rerunOnlyOnFailure then (headVerdict s).any (!·.success)
      else !(headVerdict s).any (·.verified) || (!cfg.sw.draftTakesNoRerun && !s.ready))
 
@@ -358,14 +383,16 @@ inductive Event
   | answer (k : Kind)
   | rerun
   | request
-  | merge
+  /-- `closes` is false when the PR's closing reference does not close the Issue, such as `Related`. -/
+  | merge (closes : Bool)
+  | closeCompleted
   | skewTo (k : Int)
   deriving Repr
 
 /-- The person's own inputs, which "Starts are bounded" counts between. DD: "Engineer input is only ... an
 answer or a request the session records through oe" -/
 def Event.isInput : Event → Bool
-  | .answer _ | .rerun | .request | .merge | .personDrafts => true
+  | .answer _ | .rerun | .request | .merge _ | .closeCompleted | .personDrafts => true
   | _ => false
 
 def Event.isStart : Event → Bool
@@ -390,7 +417,8 @@ def Event.label : Event → String
     | .request => "the person requests a change"
   | .rerun => "the person asks for a re-run"
   | .request => "the person requests a change"
-  | .merge => "the person merges"
+  | .merge closes => if closes then "the person merges" else "the person merges, and the Issue stays open"
+  | .closeCompleted => "the person closes the completed Issue"
   | .skewTo k => if k > 0 then "the host clock runs ahead of GitHub" else "the host clock runs behind GitHub"
 
 def tick (s : St) : St × Nat := ({ s with now := s.now + 4 }, s.now + 4)
@@ -410,6 +438,10 @@ def setAgent (s : St) (a : Agent) : St :=
 
 def setHead (s : St) (h : Commit) : St :=
   { s with commits := s.commits.dropLast ++ [h] }
+
+/-- The Issue has no PR, so the next Owner opens a new one. -/
+def dropPr (s : St) : St :=
+  { s with commits := [], ready := false, personDraft := false, repairOpen := false }
 
 /-- DD: "oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working
 marker" -/
@@ -451,6 +483,10 @@ def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
     | .owner =>
       let push :=
         if mayPush cfg a then
+          -- DD: Counting selects the latest open PR. The earlier merge still has no answer.
+          let s := if s.mergedOpen then
+              { dropPr s with mergedOpen := false, mergeSuperseded := true, mergeHold := false, mergeHeld := false }
+            else s
           let (s', t) := tick s
           -- A push from an Owner a request started is not `fixed`, a conservative reading for codeFault.
           let c : Commit := { sha := nextSha s', pushedAt := t, src := a.id, ci := .pending,
@@ -461,7 +497,9 @@ def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
         else []
       let q :=
         let (s', t) := tick s
-        (.question a.id, setAgent { s' with questions := s'.questions ++ [⟨t, a.id⟩], waitAt := some t }
+        -- A question becomes the wait the person answers, so the answer is not to the merge's hold.
+        (.question a.id, setAgent { s' with questions := s'.questions ++ [⟨t, a.id⟩], waitAt := some t,
+                                            mergeHold := false }
           { a with emitted := true })
       push ++ [q]
     | .verifier =>
@@ -510,7 +548,9 @@ def sessionEvents (cfg : Config) (s : St) : List (Event × St) :=
   | .startVerifier => [(.read d, start cfg s .verifier)]
   -- DD: "oe hold writes that question on the Issue as a hold record".
   -- The question's wording and lettered options use the same answer and re-run events.
-  | .hold => let (s', t) := tick s; [(.read d, { s' with waitAt := some t })]
+  | .hold => let (s', t) := tick s
+    [(.read d, { s' with waitAt := some t,
+                         mergeHold := d.row == 3, mergeHeld := s'.mergeHeld || d.row == 3 })]
   | _ => []
 
 /-- A check can fail for a cause outside the code, whatever the person's view, but only on a commit
@@ -546,8 +586,18 @@ def cancelRequest (cfg : Config) (s : St) : St :=
            agents := s.agents.map fun a => if a.role == .owner then { a with meetsRequest := true } else a,
            commits := s.commits.map ({ · with meetsRequest := true }) }
 
-/-- design-verification.md: "A person who sees a defect in the code answers that it must change. A person
-who sees none asks for a re-run where the Issue accepts one, and otherwise answers that no code changes" -/
+/-- DD: "A merged PR is released once its head is no longer the branch's head and an answer recorded through
+oe answers the hold row 3 wrote for that merge". GitHub deleted the branch on the merge, so that answer
+releases it, and the model drops it then. -/
+def release (cfg : Config) (s : St) : St :=
+  if !s.mergedOpen || cfg.sw.neverReleases then s
+  else if s.mergeHold then { dropPr s with mergedOpen := false, mergeHold := false, mergeHeld := false }
+  else if cfg.sw.answerAfterMergeHoldReleases && s.mergeHeld then dropPr s
+  else if cfg.sw.anyAnswerReleases then dropPr s
+  else s
+
+/-- design-verification.md: At a merge hold, the person closes completed work or asks to continue it.
+At other waits, the person's view determines whether to ask for changes, ask for a re-run, or answer no code. -/
 def personEvents (cfg : Config) (s : St) : List (Event × St) :=
   let replies :=
     -- DD: "The Issue waits on the person at row 2 until a newer answer or re-run request counts."
@@ -555,13 +605,17 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
     let answer (k : Kind) := let (s', t) := tick s
       let s' := if k == .noCode then cancelRequest cfg s' else s'
       -- DD: "It may carry a decision, which goes into the decisions section as an answer's does"
+      let s' := release cfg s'
       (Event.answer k, { s' with answer := some (t, k), decided := s'.decided || k == .noCode })
-    -- With no PR there is no code to see a fault in, so either person asks for the code.
-    if (head? s).isNone then [answer .change] else
+    -- Either person can ask for the initial code. A merge can still exist with no head in a broken model.
+    if (head? s).isNone && !s.mergedOpen then [answer .change] else
     match cfg.view with
     | .codeFault => [answer .change]
     | .noFault =>
-      if rerunAccepted cfg s then
+      if s.mergeHold then
+        -- DD Hold Questions, option A: close the completed Issue on GitHub.
+        [(.closeCompleted, { s with completed := true })]
+      else if rerunAccepted cfg s then
         let (s', t) := tick s
         let s' := if cfg.sw.rerunRerunsCi then
             { s' with commits := s'.commits.map fun c =>
@@ -570,9 +624,17 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
         [(.rerun, { cancelRequest cfg s' with rerunAt := some t, decided := true })]
       else [answer .noCode]
   -- DD: "Approves and merges a PR that oe marked ready for review"
-  let merge := if !s.merged && s.ready then [(Event.merge, { s with merged := true })] else []
+  -- A merge that leaves the Issue open happens on a repository that deletes the branch on merge, the case
+  -- in which the branch no longer tells which PR is the Issue's.
+  let merge := if !s.completed && !s.mergedOpen && s.ready then
+      let closes := (Event.merge true, { s with completed := true })
+      if s.mergeSuperseded then [closes] else
+        let (s', _) := tick s
+        let dropped := if cfg.sw.deletedBranchIsNoPr then dropPr s' else s'
+        [closes, (Event.merge false, { dropped with mergedOpen := true, mergeHold := false, mergeHeld := false })]
+    else []
   -- DD: "Converts a PR to a draft to hold it". GitHub converts only a PR that is ready for review.
-  let hold := if (head? s).isSome && !s.personDraft && s.ready then
+  let hold := if (head? s).isSome && !s.mergedOpen && !s.personDraft && s.ready then
       [(Event.personDrafts, { s with ready := false, personDraft := true })]
     else []
   -- DD: "oe question accepts it only while the Issue does not wait on the person and its working marker is
@@ -687,7 +749,7 @@ def normalize (s : St) : St :=
 
 /-- Every event that can happen next, before renumbering. -/
 def rawStep (cfg : Config) (s : St) : List (Event × St) :=
-  if s.merged then [] else
+  if s.completed then [] else
   sessionEvents cfg s ++ s.agents.flatMap (agentEvents cfg s) ++ ciEvents s ++ clockEvents cfg s ++
     personEvents cfg s
 

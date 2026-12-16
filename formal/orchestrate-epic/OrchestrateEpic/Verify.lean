@@ -46,7 +46,7 @@ def checkedText (epic verification : String) : Except String String := do
   return String.intercalate "\n" parts
 
 /-- Update only after reading the changed text and changing the model to match it. -/
-def recordedHash : String := "4b601330a4d53e2d"
+def recordedHash : String := "3db4a62ce6f94a13"
 
 def checkHash : IO Unit := do
   let epic ← IO.FS.readFile "../../docs/design/orchestrate-epic.md"
@@ -167,7 +167,15 @@ def breakers : List Breaker := [
   { name := "oe verdict marks ready whatever start the marker holds", view := .codeFault,
     property := .notReadyWhileRepaired, on := ({ · with markReadyFromAnyStart := true }) },
   { name := "oe verdict marks ready over the person's draft", view := .codeFault,
-    property := .personDraftHolds, on := ({ · with markReadyOverPersonDraft := true }) }
+    property := .personDraftHolds, on := ({ · with markReadyOverPersonDraft := true }) },
+  { name := "Fixed defect: a merged PR whose branch GitHub deleted is no PR", view := .codeFault,
+    property := .noRedoAfterMerge, on := ({ · with deletedBranchIsNoPr := true }) },
+  { name := "Rejected fix: any answer after the merge releases the merged PR", view := .codeFault,
+    property := .noRedoAfterMerge, on := ({ · with anyAnswerReleases := true }) },
+  { name := "Rejected fix: an answer to any wait after the merge's hold releases the merged PR",
+    view := .codeFault, property := .noRedoAfterMerge, on := ({ · with answerAfterMergeHoldReleases := true }) },
+  { name := "No answer releases a merged PR", view := .codeFault, property := .noDeadEnd,
+    on := ({ · with neverReleases := true }) }
 ]
 
 /-- A switch is checked on the Design Doc with the fix of each known counterexample of its view applied, so

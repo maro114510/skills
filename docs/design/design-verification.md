@@ -17,7 +17,7 @@ When finding a defect conflicts with keeping the model small, finding the defect
 
 ## Scope
 
-The model holds one Issue. It keeps what the three known defects and the draft state's properties needed and nothing else:
+The model holds one Issue. It keeps what the three known defects, the draft state's properties, and a merge that leaves the Issue open needed and nothing else:
 
 | Kept | Because |
 |---|---|
@@ -26,8 +26,11 @@ The model holds one Issue. It keeps what the three known defects and the draft s
 | An answer that asks for no code change | An answer that changes no code led to a dead end |
 | A clock that can differ between the host that writes a marker and GitHub | The marker's start time comes from the host, and the 2-minute grace after an end is about the size of a skew |
 | Whether the PR is ready for review, whether the person made its latest conversion to a draft, and a success that verified nothing | The draft state's properties read them. The person's only draft action is converting the PR to a draft to hold it |
+| A merge whose closing reference leaves the Issue open, on a repository that deletes the branch on merge, whether the wait the person answers next is the hold for that merge, and an Owner that pushes after it | A merged PR whose branch GitHub deleted started an Owner on work that had merged |
 
 An agent may outlive its marker and write a result after a later start, so the model lets any ended or outlived start emit its result. At most 2 starts can still write at once; a later start drops the oldest, which then writes nothing, and the build prints this bound. A check can fail whatever the person's view, but only on the first commit an Owner pushes after a repair starts, and a person rerunning a failed check is not modeled.
+
+The model keeps at most one unanswered merge that left the Issue open. A replacement PR can open and merge to close the Issue, but a second merge that leaves the Issue open while an earlier merge is unanswered is outside the search.
 
 ## Properties
 
@@ -38,11 +41,12 @@ Each property names the Design Doc text it comes from. The owner approves the li
 | No double start | No agent starts while the working marker is live | Invariants |
 | A result belongs to its start | A push, a question, or a verdict gives a result, or ends a marker, only for the start that produced it | Working marker |
 | A person's input takes effect | After an answer or a re-run request, the next read starts the agent it asks for, unless a fact newer than the input, or a fact about the Issue, its dependencies, the PR's state, or CI, decides first | Hold, Re-run request |
-| No dead end | For each view the person can keep, every state of an open Issue reached without the person deleting the branch or closing anything has some sequence of agent results and CI results, with the person replying only as that view says and merging only a PR that oe marked ready for review, that ends in such a merge. A person who sees a defect in the code answers that it must change. A person who sees none asks for a re-run where the Issue accepts one, and otherwise answers that no code changes, after which the Owner pushes nothing. A state after the person closed a PR, deleted a branch, or converted the PR to a draft is the person's own decision and is not checked | Purpose, Source of Truth |
+| No dead end | For each view the person can keep, every checked state of an open Issue has some sequence of agent results, CI results, time passing, and actions allowed by that view that ends with the Issue closed as completed. The person merges only a PR that oe marked ready for review. When answering the hold for a merge that left the Issue open, a person who sees no remaining work closes the Issue on GitHub, and a person who sees a defect asks to continue the work. At other waits, either person asks for code if none has been written. A person who sees a defect asks for a change. A person who sees none asks for a re-run where the Issue accepts one, and otherwise answers that no code changes, after which the Owner pushes nothing. States where the person deleted the branch, closed a PR without merging, or is holding a PR as a draft are outside this check | Purpose, Source of Truth |
 | Starts are bounded | Between two inputs from the person, the number of agent starts is bounded | Repair signals, row 8 |
 | Ready only when judged | oe marks a PR ready for review only on a head with a success verdict that verified something | Draft state |
 | Not ready while repaired | From the start of an Owner until the next Verifier start, the PR is not ready for review by oe | Draft state |
 | The person's draft holds | A PR whose latest conversion to a draft the person made is never marked ready by oe | Draft state |
+| No redo after a merge | After a PR merges with the Issue open, no agent starts until the person answers the hold oe wrote for that merge, or a PR from the branch opens | Counting, row 3 |
 
 A property is kept only with a change to the model that makes it fail, so a property that can never fail is not mistaken for one that holds. Each such change, and each known defect listed under Scope, is a switch in the model that restores it, and the build fails unless every switch breaks the property it names and every property has a switch. A property or a check weakened until it passes therefore fails the build, so the person states what must hold and the check, not a review, catches a regression.
 
