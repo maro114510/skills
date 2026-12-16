@@ -63,7 +63,7 @@
 #    If the Issue has more than 100 comments, read all of them, since a hold, a question, an answer, or an end record past the last 100 decides it too.
 #    If its Verifier marker's SHA is no open pull request head, commit statuses give that SHA's verdicts, as read 3 does for a head.
 # 6. With the cache, one light read of each open pull request gives its update time, whether it conflicts,
-#    its review threads, and the state of its head's checks.
+#    whether it is a draft, its review threads, and the state of its head's checks.
 #    One batched read gives the current branch heads of open Issues, including those with no open pull request.
 #    Commit statuses give the verdict of the Verifier marker's SHA that the cached line read apart from the heads.
 #    An open Issue is read again when its update time, its dependencies, its branch, the head of its pull request, that head's verdict or its time,
@@ -117,6 +117,9 @@ marker="$(<"${dir}/oe-marker.jq")" || fail "cannot read oe-marker.jq"
 rules="$(<"${dir}/oe-ready.jq")" || fail "cannot read oe-ready.jq"
 rules="${trust}"$'\n'"${marker}"$'\n'"${rules}"
 bot="$(bot_def)" || usage "Invalid git config skills.bot"
+# Whether rows 12 and 13 read a PR's draft state, which git config skills.oe.markReady set to false turns off.
+mark_ready=false
+if mark_ready_enabled; then mark_ready=true; fi
 
 # The cache directory of this repository and Epic, OE_READY_CACHE when set, and empty when none can be made.
 # It is made at the first write, so a run that reads no Issue leaves nothing behind.
@@ -125,15 +128,15 @@ cache="${OE_READY_CACHE:-}"
 if [[ -z "${cache}" && -n "${XDG_CACHE_HOME:-${HOME:-}}" ]]; then
   cache="${XDG_CACHE_HOME:-${HOME}/.cache}/orchestrate-epic/ready/${cache_scope}"
 fi
-# A cached line holds only while the version of oe's scripts and the bot that made it are unchanged, so an upgraded skill never reuses an old line.
+# A cached line holds only while the version of oe's scripts, the bot, and the draft state setting that made it are unchanged, so an upgraded skill never reuses an old line.
 # The version is the content of every file oe ready reads, since the skill carries no version number of its own.
 rules_key="$({ cat "${dir}"/oe-ready* "${dir}/oe-config.sh" "${dir}/oe-bot.sh" "${dir}/oe-records.jq" "${dir}/oe-marker.jq" &&
-  printf '%s\n' "${bot}"; } | cksum | tr -d ' \t')" || fail "cannot read the version of oe's scripts"
+  printf '%s\n%s\n' "${bot}" "${mark_ready}"; } | cksum | tr -d ' \t')" || fail "cannot read the version of oe's scripts"
 
 # Prints the jq program that runs the entry point $1 of oe-ready.jq, with pr_heads set to $2 and marker_heads to $3.
 program() {
   marker_jq_prelude "${now}"
-  printf 'def no_checks_grace: %s; def repair_cap: %s;\n' "${no_checks_grace}" "${repair_cap}"
+  printf 'def no_checks_grace: %s; def repair_cap: %s; def mark_ready: %s;\n' "${no_checks_grace}" "${repair_cap}" "${mark_ready}"
   printf 'def verify_context: "%s"; def branch_prefix: "%s"; def permanent: "%s"; def pr_heads: {%s}; def marker_heads: {%s};\n%s\n%s\n' \
     "${verify_context}" "${branch_prefix}" "${permanent}" "${2:-}" "${3:-}" "${bot}"$'\n'"${rules}" "$1"
 }
@@ -329,7 +332,7 @@ facts_of() {
   IFS=$'\t' read -r sha pr verdict verdict_at < <(awk -F '\t' -v n="${n}" '$1 == n { print $2 "\t" $3 "\t" $4 "\t" $5 }' <<<"${heads}")
   if [[ -n "${sha}" ]]; then
     light="$(gh_read api graphql -f query="${head_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" -F number="${pr}" --jq '.data.repository.pullRequest
-      | {updatedAt, mergeable, threads: [.reviewThreads.nodes[] | [.isResolved, .isOutdated]], checks: .commits.nodes[0].commit.statusCheckRollup.state}' \
+      | {updatedAt, mergeable, isDraft, threads: [.reviewThreads.nodes[] | [.isResolved, .isOutdated]], checks: .commits.nodes[0].commit.statusCheckRollup.state}' \
       2>"${err}")" || fail "pull request #${pr} read failed: $(head -n1 "${err}")"
     head="$(jq -cn --arg sha "${sha}" --arg verdict "${verdict}" --arg verdict_at "${verdict_at}" --argjson light "${light}" \
       '{sha: $sha, verdict: $verdict, verdict_at: $verdict_at, light: $light}')" ||

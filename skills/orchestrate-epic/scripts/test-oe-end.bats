@@ -72,6 +72,19 @@ owner_worktree() {
   [ "${status}" -ne 0 ]
 }
 
+@test "oe end records the start of a marker that holds the time oe converted the PR to a draft" {
+  issue_body "<!-- oe:working role=owner at=${at} session=s1 drafted=${at} start=${start_id} -->"
+  before="$(body)"
+  bash "${oe}" worktree add 5 --start-id "${start_id}" >/dev/null
+
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}"
+
+  [ "${status}" -eq 0 ]
+  [ "$(body)" = "${before}" ]
+  [ "$(end_records)" -eq 1 ]
+  [ ! -e "${wt}" ]
+}
+
 @test "oe end records a Verifier's start and removes its detached worktree" {
   sha="$(git rev-parse HEAD)"
   issue_body "<!-- oe:working role=verifier at=${at} sha=${sha} start=${start_id} -->"

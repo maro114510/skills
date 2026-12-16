@@ -71,8 +71,9 @@
 # - Only the orchestrate-epic session runs --rerun, when the person asks in its conversation for the PR's head to be judged again.
 #   The request is no answer, so oe ready starts a Verifier on the same head instead of an Owner.
 # - It is accepted only while the Issue waits on the person, with a hold or a question newer than the latest answer and the latest re-run request,
-#   and the head of the Issue branch's open PR has a failure verdict.
+#   and the Issue branch has an open PR whose head has no success verdict that verified something, or which is a draft.
 #   The verdict is the head's latest verify status other than pending that is newer than the latest re-run request, both on GitHub's clock.
+#   It verified something unless its status description says nothing was verified, as oe verdict writes it.
 # - The optional decision goes into the decisions section as an answer's reply does, under the question's Decision line, or the hold's URL,
 #   and a request without one leaves the Issue body unchanged.
 #
@@ -110,7 +111,7 @@
 # | 1 | A GitHub read or write failed, or the reader's language could not be resolved | Nothing, or only the decision when the record failed after it; a rerun then writes the record alone |
 # | 2 | The arguments are invalid, the question breaks the template, or the reply, the decision, or the change is empty or a letter no option has | Nothing |
 # | 3 | The Issue has no hold or question to answer, or for --rerun, none newer than the latest answer and re-run request | Nothing |
-# | 4 | For --rerun, the Issue branch has no open PR, or its head has no failure verdict | Nothing |
+# | 4 | For --rerun, the Issue branch has no open PR, or its head has a success verdict that verified something and the PR is ready for review | Nothing |
 # | 5 | For --request, the Issue waits on the person, who answers it instead | Nothing |
 # | 6 | For --request, the Issue's working marker is live | Nothing |
 set -uo pipefail
@@ -240,19 +241,27 @@ if [[ "${3-}" == --rerun ]]; then
     exit 3
   fi
   found="$(open_pr_head "${repo}" "${branch_prefix}${n}" 2>"${err}")" || fail "$(head -n1 "${err}")"
-  sha="${found#*$'\t'}"
-  verdict=none
-  if [[ -n "${found}" ]]; then
-    # Statuses come newest first, so the first one other than pending that is newer than the latest re-run request is the verdict.
-    verdict="$(gh api "repos/${repo}/commits/${sha}/statuses?per_page=100" --paginate \
-      --jq '.[] | select(.context == "'"${verify_context}"'" and .state != "pending") | "\(.created_at)\t\(.state)"' 2>"${err}" |
-      jq -rR --argjson open "${open}" 'def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
-        [., inputs | split("\t") | select($open.rerun_at == null or (.[0] | epoch) > ($open.rerun_at | epoch)) | .[1]]
-        | first // "none"' 2>>"${err}")" || fail "status read for ${sha} failed: $(head -n1 "${err}")"
-  fi
-  if [[ "${verdict}" != failure && "${verdict}" != error ]]; then
-    echo "oe question: the PR head of Issue #${n} has no failure verdict, so no re-run request was written" >&2
+  if [[ -z "${found}" ]]; then
+    echo "oe question: Issue #${n} has no open PR, so no re-run request was written" >&2
     exit 4
+  fi
+  pr="${found%%$'\t'*}"
+  sha="${found#*$'\t'}"
+  # Statuses come newest first, so the first one other than pending that is newer than the latest re-run request is the verdict.
+  # A success whose description says nothing was verified, as oe verdict writes it, is no success that verified something.
+  verdict="$(gh api "repos/${repo}/commits/${sha}/statuses?per_page=100" --paginate \
+    --jq '.[] | select(.context == "'"${verify_context}"'" and .state != "pending")
+      | {at: .created_at, state, verified: (.state == "success" and ((.description // "") | contains("nothing was verified") | not))}' 2>"${err}" |
+    jq -rs --argjson open "${open}" 'def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
+      map(select($open.rerun_at == null or (.at | epoch) > ($open.rerun_at | epoch)))
+      | first | if . == null then "none" elif .verified then "verified" else .state end' 2>>"${err}")" ||
+    fail "status read for ${sha} failed: $(head -n1 "${err}")"
+  if [[ "${verdict}" == verified ]]; then
+    draft="$(gh api "repos/${repo}/pulls/${pr}" --jq '.draft' 2>"${err}")" || fail "pull request read for #${pr} failed: $(head -n1 "${err}")"
+    if [[ "${draft}" != true ]]; then
+      echo "oe question: the PR head of Issue #${n} has a success verdict that verified something and the PR is ready for review, so no re-run request was written" >&2
+      exit 4
+    fi
   fi
   if [[ "${lang}" == ja ]]; then
     heading="### orchestrate-epicのセッションが記録した再判定の依頼"

@@ -10,6 +10,32 @@
 
 load testdata/watch-helpers
 
+# Prints the PATH $1 with every directory that holds a claude, opencode, or dsh replaced by a directory under $2
+# that links everything in it except those, so a launch that skips a harness it cannot execute never reaches a real one.
+without_harnesses() {
+  local dir entry out="" count=0
+  while IFS= read -r -d : dir; do
+    # Pin relative and empty entries before the watcher changes directories.
+    [[ "${dir}" = /* ]] || dir="${PWD}/${dir:-.}"
+    if [ -d "${dir}" ] && { [ -e "${dir}/claude" ] || [ -e "${dir}/opencode" ] || [ -e "${dir}/dsh" ] ||
+      [ -L "${dir}/claude" ] || [ -L "${dir}/opencode" ] || [ -L "${dir}/dsh" ]; }; then
+      count=$((count + 1))
+      mkdir -p "$2/${count}"
+      for entry in "${dir}"/*; do
+        case "${entry##*/}" in claude | opencode | dsh) ;; *) ln -s "${entry}" "$2/${count}/" ;; esac
+      done
+      dir="$2/${count}"
+    fi
+    out="${out:+${out}:}${dir}"
+  done < <(printf '%s:' "$1")
+  printf '%s' "${out}"
+}
+
+setup_file() {
+  export OE_TEST_PATH
+  OE_TEST_PATH="$(without_harnesses "${PATH}" "${BATS_FILE_TMPDIR}/path")"
+}
+
 setup() {
   bats_require_minimum_version 1.5.0
   export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
@@ -19,7 +45,7 @@ setup() {
   mkdir -p "${tmp}/bin"
   printf '#!/usr/bin/env bash\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' "${BATS_TEST_DIRNAME}" >"${tmp}/bin/gh"
   chmod +x "${tmp}/bin/"*
-  export PATH="${tmp}/bin:${PATH}"
+  export PATH="${tmp}/bin:${OE_TEST_PATH}"
   export OE_GITHUB="${tmp}/github.json"
   # The watcher counts its limit from the marker's start, so the marker takes the real clock unless a test sets it.
   unset OE_NOW
@@ -199,24 +225,74 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
   eventually 10 watcher_done
   [ "$(cat "${agent}/name")" = opencode ]
   [ "$(sed -n 1p "${agent}/args")" = "run" ]
+  [ -z "$(grep -x -- --patch "${agent}/args")" ]
   [ "$(cat "${agent}/cwd")" = "${wt}" ]
   [ -z "$(grep -E '^(OPENCODE|OPENCODE_SESSION_ID)=' "${agent}/env")" ]
 }
 
-@test "under DeepSeek Harness the agent runs as dsh --profile headless with full access and no approval" {
+@test "under DeepSeek Harness the agent runs as dsh --profile headless with full access, no approval, and its sessions in a store of its own beside its run log" {
+  export FAKE_AGENT_MODE=release
   DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
   [ "${status}" -eq 0 ]
-  eventually 10 watcher_done
+  start_id="$(marker_start_id)"
+  eventually 10 test -s "${agent}/args"
   [ "$(cat "${agent}/name")" = dsh ]
-  [ "$(cat "${agent}/args")" = "--profile
+  # The launcher reads only the flags before its first unknown one, so --patch comes before the app's flags.
+  [ "$(sed -n 1,3p "${agent}/args")" = "--profile
 headless
---permission-mode
+--patch" ]
+  [ "$(sed -n '5,$p' "${agent}/args")" = "--permission-mode
 danger-full-access
 --approval-policy
 never" ]
+  [ "$(cat "$(sed -n 4p "${agent}/args")")" = "- id: session-persistence-jsonl
+  name: '@deepseek-ai/dsh-session-persistence-jsonl'
+  config:
+    root: '${tmp}/shared-oe/.oe-logs/issue-5-${start_id}.sessions'" ]
   [ "$(cat "${agent}/cwd")" = "${wt}" ]
   [ -z "$(grep -E '^DSH_SESSION_ID=' "${agent}/env")" ]
+  touch "${agent}/release"
+  eventually 10 watcher_done
+}
+
+@test "a DeepSeek Harness session store under a worktree root with a single quote in its path is named in the overlay as YAML reads it" {
+  export FAKE_AGENT_MODE=release
+  export OE_WORKTREE_ROOT="${tmp}/it's-oe"
+  DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 test -s "${agent}/args"
+  [ "$(sed -n 4p "$(sed -n 4p "${agent}/args")")" = "    root: '${tmp}/it''s-oe/.oe-logs/issue-5-${start_id}.sessions'" ]
+  touch "${agent}/release"
+  eventually 10 test ! -e "${OE_WORKTREE_ROOT}/.oe-runs/issue-5"
+}
+
+@test "a DeepSeek Harness agent's session store stays after the agent exits and its worktree is removed" {
+  DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 watcher_done
+  [ ! -e "${wt}" ]
+  [ -d "${tmp}/shared-oe/.oe-logs/issue-5-${start_id}.sessions" ]
+}
+
+@test "a DeepSeek Harness start that cannot make its session store writes no marker, starts no agent, and removes its worktree and run record" {
+  real_mkdir="$(command -v mkdir)"
+  # shellcheck disable=SC2016 # expanded by the stub, not here
+  printf '#!/usr/bin/env bash\nfor a; do case "$a" in *.sessions) exit 1 ;; esac; done\nexec "%s" "$@"\n' \
+    "${real_mkdir}" >"${tmp}/bin/mkdir"
+  chmod +x "${tmp}/bin/mkdir"
+
+  DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 1 ]
+  [ -z "$(marker_start_id)" ]
+  [ ! -e "${wt}" ]
+  watcher_done
+  [ ! -e "${agent}/pid" ]
 }
 
 @test "a Verifier's prompt names pr-verify and the SHA it checks" {
@@ -301,6 +377,38 @@ SH
   [ ! -e "${agent}/pid" ]
   ended_as "${start_id}" none
   run_log "${start_id}" | grep -q 'exec:'
+}
+
+@test "the PATH filter keeps tools in relative and empty entries reachable after changing directories" {
+  mkdir -p "${tmp}/caller/bin" "${tmp}/caller/tools" "${tmp}/watcher/tools"
+  touch "${tmp}/caller/bin/claude" "${tmp}/caller/bin/sibling-tool" \
+    "${tmp}/caller/tools/relative-tool" "${tmp}/caller/cwd-tool" "${tmp}/watcher/tools/claude"
+  chmod +x "${tmp}/caller/bin/"* "${tmp}/caller/tools/relative-tool" \
+    "${tmp}/caller/cwd-tool" "${tmp}/watcher/tools/claude"
+  filtered_path="$(cd "${tmp}/caller" && without_harnesses 'bin:tools:' "${tmp}/isolated")"
+
+  cd "${tmp}/watcher" || return 1
+  PATH="${filtered_path}" command -v sibling-tool
+  PATH="${filtered_path}" command -v relative-tool
+  PATH="${filtered_path}" command -v cwd-tool
+  ! PATH="${filtered_path}" command -v claude
+}
+
+@test "a harness on the caller's PATH is never started after one that cannot be executed" {
+  export OE_WATCH_INTERVAL=1
+  mkdir "${tmp}/caller"
+  printf '#!/usr/bin/env bash\ntouch "%s/sentinel"\n' "${tmp}" >"${tmp}/caller/claude"
+  chmod +x "${tmp}/caller/claude"
+  PATH="${tmp}/bin:$(without_harnesses "${tmp}/caller:${OE_TEST_PATH}" "${tmp}/isolated")"
+  printf '#!%s/missing-interpreter\n' "${tmp}" >"${tmp}/bin/claude"
+
+  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+  [ "${status}" -eq 0 ]
+  start_id="$(marker_start_id)"
+  eventually 10 watcher_done
+  [ ! -e "${tmp}/sentinel" ]
+  ended_as "${start_id}" none
 }
 
 @test "an agent that fails or crashes has its end recorded the same way" {
@@ -523,7 +631,6 @@ SH
 
 @test "a harness whose command is not on PATH makes oe start exit 3 and start nothing" {
   rm "${tmp}/bin/claude"
-  PATH="${tmp}/bin:/usr/bin:/bin"
 
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
@@ -656,6 +763,7 @@ SH
   real_perl="$(command -v perl)"
   # A perl that takes 2 seconds before it makes the agent's process group keeps the agent in the watcher's group,
   # and waits outside the worktree, so only the agent's own process ID finds it.
+  # shellcheck disable=SC2016 # expanded by the stub, not here
   printf '#!/usr/bin/env bash\nif [[ "$*" == *dangerously* ]]; then d="${PWD}"; cd /; sleep 2; cd "${d}"; fi\nexec "%s" "$@"\n' \
     "${real_perl}" >"${tmp}/bin/perl"
   chmod +x "${tmp}/bin/perl"

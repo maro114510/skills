@@ -224,6 +224,12 @@ open_pr_head() {
   done <<<"${prs}"
 }
 
+# Succeeds unless git config skills.oe.markReady is set to false, the one reader of that key, so a clone that opts
+# out never has a PR's draft state changed by oe. Any other value leaves it on.
+mark_ready_enabled() {
+  [[ "$(git config --get skills.oe.markReady 2>/dev/null)" != false ]]
+}
+
 # Prints the directory that holds the agents' worktrees: OE_WORKTREE_ROOT when set,
 # and otherwise a sibling of the main checkout named after it with -oe appended.
 # Returns 1 when the current directory is in no clone.

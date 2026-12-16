@@ -184,6 +184,15 @@ issue_body() {
 ### Question from the orchestrate-epic agent working on this Issue" ]
 }
 
+@test "an Owner's question under a working marker with the time oe converted the PR to a draft carries its start ID" {
+  issue_body $'Work.\n\n<!-- oe:working role=owner at=2027-01-15T07:00:00Z session=s1 drafted=2027-01-15T07:00:00Z start=0123456789abcdef0123456789abcdef -->'
+
+  CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=agent-1 run bash "${oe}" question o/r 5 < <(english_question)
+
+  [ "${status}" -eq 0 ]
+  [ "$(last_comment | sed -n 2p)" = "<!-- start=0123456789abcdef0123456789abcdef -->" ]
+}
+
 @test "an Owner's question under a working marker with no start ID, or under none, carries no hidden line" {
   issue_body '<!-- oe:working role=owner at=2027-01-15T07:00:00Z session=s1 -->'
   run bash "${oe}" question o/r 5 < <(english_question)
@@ -287,8 +296,16 @@ body_of_5() {
   [ "$(comment_count)" -eq 2 ]
 }
 
-@test "a re-run request is refused and writes nothing when the head has a success verdict" {
-  issue_with_pr "" "${hold_on_failure}" '["success", "failure"]'
+verified_success='{"state": "success", "at": "07:45", "description": "Verifier success on PR #50"}'
+unverified_success='{"state": "success", "at": "07:45", "description": "Verifier success on PR #50, but nothing was verified"}'
+
+# Sets PR 50 of the saved GitHub state to a draft.
+draft_pr() {
+  jq '.issues[0].pull_requests[0].draft = true' "${OE_GITHUB}" >"${OE_GITHUB}.new" && mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+}
+
+@test "a re-run request is refused and writes nothing when the head has a success verdict that verified something and the PR is ready for review" {
+  issue_with_pr "" "${hold_on_failure}" "[${verified_success}, \"failure\"]"
 
   run bash "${oe}" question o/r 5 --rerun
 
@@ -296,26 +313,74 @@ body_of_5() {
   [ "$(comment_count)" -eq 1 ]
 }
 
-@test "a re-run request is refused and writes nothing when the head has no verdict but a pending one" {
+@test "a re-run request is refused when the success verdict verified something and left a criterion unconfirmed" {
+  issue_with_pr "" "${hold_on_failure}" '[{"state": "success", "at": "07:45", "description": "Verifier success on PR #50, but 1 criterion is unconfirmed"}]'
+
+  run bash "${oe}" question o/r 5 --rerun
+
+  [ "${status}" -eq 4 ]
+  [ "$(comment_count)" -eq 1 ]
+}
+
+@test "a re-run request is accepted when the head has a success verdict that verified something and the PR is a draft" {
+  issue_with_pr "" "${hold_on_failure}" "[${verified_success}]"
+  draft_pr
+
+  run bash "${oe}" question o/r 5 --rerun
+
+  [ "${status}" -eq 0 ]
+  [ "$(comment_count)" -eq 2 ]
+  [ "$(last_comment | sed -n 1p)" = "<!-- oe:rerun -->" ]
+}
+
+@test "a re-run request is accepted when the head has a success verdict that verified nothing, even when the PR is ready for review" {
+  issue_with_pr "" "${hold_on_failure}" "[${unverified_success}]"
+
+  run bash "${oe}" question o/r 5 --rerun
+
+  [ "${status}" -eq 0 ]
+  [ "$(comment_count)" -eq 2 ]
+}
+
+@test "a re-run request is accepted when the head has no verdict" {
+  issue_with_pr "" "${hold_on_failure}" '[]'
+
+  run bash "${oe}" question o/r 5 --rerun
+
+  [ "${status}" -eq 0 ]
+  [ "$(comment_count)" -eq 2 ]
+}
+
+@test "a re-run request is accepted when the head has no verdict but a pending one" {
   issue_with_pr "" "${hold_on_failure}" '["pending"]'
 
   run bash "${oe}" question o/r 5 --rerun
 
-  [ "${status}" -eq 4 ]
-  [ "$(comment_count)" -eq 1 ]
+  [ "${status}" -eq 0 ]
+  [ "$(comment_count)" -eq 2 ]
 }
 
-@test "a re-run request is refused and writes nothing when the head's failure verdict is older than the latest re-run request" {
+@test "a re-run request is accepted when the head's only verdict is older than the latest re-run request" {
   issue_with_pr "" '[
     {"by": "OWNER", "at": "07:25", "body": "<!-- oe:hold -->\nfailure verdict on bbbbbbb"},
     {"by": "OWNER", "at": "07:30", "body": "<!-- oe:rerun -->\nJudge it again"},
     {"by": "OWNER", "at": "07:40", "body": "<!-- oe:hold -->\npr-verify started at 07:31 and gave no result"}
-  ]' '[{"state": "failure", "at": "07:20"}]'
+  ]' '[{"state": "success", "at": "07:20", "description": "Verifier success on PR #50"}]'
 
   run bash "${oe}" question o/r 5 --rerun
 
-  [ "${status}" -eq 4 ]
-  [ "$(comment_count)" -eq 3 ]
+  [ "${status}" -eq 0 ]
+  [ "$(comment_count)" -eq 4 ]
+}
+
+@test "a re-run request fails and writes nothing when the PR's draft state cannot be read" {
+  issue_with_pr "" "${hold_on_failure}" "[${verified_success}]"
+  export GH_FAIL='repos/o/r/pulls/50'
+
+  run bash "${oe}" question o/r 5 --rerun
+
+  [ "${status}" -eq 1 ]
+  [ "$(comment_count)" -eq 1 ]
 }
 
 @test "a re-run request is accepted when the head's failure verdict is newer than the latest re-run request" {

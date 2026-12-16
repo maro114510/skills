@@ -19,6 +19,9 @@ setup() {
   chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
   export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
   export OE_GITHUB="${BATS_TEST_TMPDIR}/github.json"
+  # A person's own git config never changes what oe ready reads, such as skills.oe.markReady.
+  export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig"
+  export GIT_CONFIG_NOSYSTEM=1
   unset OE_WORKTREE_ROOT
   # 2027-01-15 08:00 UTC
   export OE_NOW=1800000000
@@ -785,6 +788,24 @@ JSON
     "number": 5,
     "branch": true,
     "body": $(marker_body verifier 07:30 "${pr50}"),
+    "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
+  }]
+}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-agent ]
+}
+
+@test "a marker with the time oe converted the PR to a draft holds the Issue as one without it does" {
+  github <<JSON
+{
+  "issues": [{
+    "number": 5,
+    "branch": true,
+    "body": "Some work.\n\n<!-- oe:working role=owner at=2027-01-15T07:30:00Z session=s1 drafted=2027-01-15T07:30:00Z start=${start_id} -->",
     "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}}]
   }]
 }
@@ -2228,6 +2249,75 @@ JSON
 {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}, "verdicts": ["success", "pending"]}]}]}
 JSON
 
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-merge ]
+}
+
+@test "a success verdict on a PR still a draft holds the Issue, and on a PR ready for review waits for the merge" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "draft": true, "checks": {"test": "success"}, "verdicts": ["success"]}]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+  [ "$(field_of 5 3)" = "success verdict on bbbbbbb, but PR #50 is still a draft" ]
+
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "draft": false, "checks": {"test": "success"}, "verdicts": ["success"]}]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-merge ]
+}
+
+@test "with a cache, a draft the person marked ready for review waits for the merge at the next run" {
+  export OE_READY_CACHE="${BATS_TEST_TMPDIR}/cache"
+  mkdir -p "${OE_READY_CACHE}"
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "draft": true, "checks": {"test": "success"}, "verdicts": ["success"]}]}]}
+JSON
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+
+  # The fake moves no update time on a change of draft state, so only the draft state of the pull request changed.
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "draft": false, "checks": {"test": "success"}, "verdicts": ["success"]}]}]}
+JSON
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-merge ]
+}
+
+@test "with skills.oe.markReady set to false, a success verdict on a draft waits for the merge" {
+  git config --global skills.oe.markReady false
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "draft": true, "checks": {"test": "success"}, "verdicts": ["success"]}]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-merge ]
+}
+
+@test "with a cache, a change of skills.oe.markReady changes the action of a draft with a success verdict at the next run" {
+  export OE_READY_CACHE="${BATS_TEST_TMPDIR}/cache"
+  mkdir -p "${OE_READY_CACHE}"
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "draft": true, "checks": {"test": "success"}, "verdicts": ["success"]}]}]}
+JSON
+  run bash "${oe}" ready o/r 1
+  [ "$(action_of 5)" = hold ]
+
+  git config --global skills.oe.markReady false
   run bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]

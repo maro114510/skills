@@ -5,7 +5,7 @@
 # |---|---|---|
 # | epic | none | The Epic read |
 # | issue | Issue number | The read of one Issue |
-# | head | Pull request number | The light read of one open pull request: its update time, mergeability, review threads, and the checks on its head |
+# | head | Pull request number | The light read of one open pull request: its update time, mergeability, draft state, review threads, and the checks on its head |
 # | pulls | none | The open pull request list |
 # | statuses | Commit SHA | The commit statuses on that commit, newest first |
 # | activity | Branch name | The pushes to that branch |
@@ -15,7 +15,8 @@
 # | ref | Branch name | The head of that branch |
 # | comments | Issue number | The comments on that Issue, oldest first |
 # | issue_rest | Issue number | The REST read of one Issue, with its number and body |
-# | pull_rest | Pull request number | The REST read of one pull request, with its number, body, and head SHA |
+# | conversion_event | Pull request node ID, PR_N | The latest conversion to a draft in the timeline of pull request N, or none |
+# | pull_rest | Pull request number | The REST read of one pull request, with its number, body, draft state, node ID, and head SHA |
 # | commit | Commit SHA | The REST read of that commit, with its commit time |
 # | checks | Commit SHA and cursor, as SHA:CURSOR | The page of checks on that commit after the cursor |
 # | commits | Pull request number and cursor, as N:CURSOR | The page of 50 commits of that pull request before the cursor |
@@ -43,6 +44,8 @@
 # | older_children | How many more child Issues GitHub leaves out of the Epic read | 0 |
 # | written_statuses | Commit statuses oe wrote, newest first, each with sha, context, state, description, and target_url | None |
 # | branch_updates | Numbers of the pull requests whose branch a branch update moved, written by the fake, never read | None |
+# | converted_to_draft | Numbers of the pull requests a conversion to a draft changed, written by the fake, never read | None |
+# | marked_ready | Numbers of the pull requests a mark as ready for review changed, written by the fake, never read | None |
 #
 # | Issue field | Holds | Default |
 # |---|---|---|
@@ -75,16 +78,19 @@
 # | base | The branch it merges into | main |
 # | missing_merges | Numbers of merged pull requests whose merge commits its head lacks | None |
 # | from_fork | Whether its branch lives in a fork | false |
+# | draft | Whether it is a draft, which a conversion to a draft sets, and which the fake writes into converted_to_draft | false |
+# | converted_at | The time of the conversion event GitHub records when a conversion to a draft happens, which a test sets on a pull request the person converted | 08:00 |
+# | no_conversion_event | Whether a conversion to a draft leaves no event for the conversion to read the time from | false |
 # | conflicting | Whether it conflicts with its base | false |
 # | pushed | When its head was pushed | Same as opened |
 # | no_activity | Whether repository activity lists no push of its head, so a reader falls back to its commit time | false |
-# | pushed_during_read | Whether a new head arrived after the pull request list was read | false |
+# | pushed_during_read | Whether a new head arrived after the pull request list was read, which the Issue read and the REST read of the pull request see | false |
 # | committed | The commit time of its head | Same as opened |
 # | commits | Earlier commits of the pull request, oldest first, each with sha, committed, and optionally checks and verdicts | None |
 # | checks | Check name to result on its head | No checks |
 # | check_runs | Further check runs on its head, each with name, result, suite, started, and optionally the workflow that ran it, so one name can run in several check suites, and a type that replaces CheckRun | None |
 # | updated | When it last changed, as the head read shows it | The latest of its times and comments |
-# | verdicts | oe/verify states on its head, newest first, each a state written at 07:20, or {state, at} | None |
+# | verdicts | oe/verify states on its head, newest first, each a state written at 07:20, or {state, at, description}, whose description the statuses read shows | None |
 # | reviews | Changes requested reviews, each with by, at, body, and the sha it reviewed, which defaults to the head the read sees | None |
 # | approvals | Approved reviews, each with by, at, and the sha it approved | None |
 # | thread_comments | Review-thread comments, each with by, at, and body | None |
@@ -199,6 +205,7 @@ def pull_request:
     baseRefName: (.base // "main"),
     mergeCommit: (if .merged then {oid: merge_sha} else null end),
     mergeable: (if .conflicting then "CONFLICTING" else "MERGEABLE" end),
+    isDraft: (.draft // false),
     reviews: {nodes: [.reviews[]? | author + {submittedAt: (.at | time), commit: {oid: (.sha // $sha)}}]},
     approvals: {nodes: [.approvals[]? | {authorAssociation: (.by // "NONE"), commit: {oid: (.sha // $sha)}}]},
     reviewThreads: {totalCount: ((review_threads | length) + (.older_threads // 0)), nodes: review_threads},
@@ -247,6 +254,7 @@ def head_response($n):
   ([.issues[].pull_requests[]? | select(.number == $n)] | first // error("unknown pull request \($n)")) as $pr
   | {data: {repository: {pullRequest: ($pr | {updatedAt: (pr_updated | time),
       mergeable: (if .conflicting then "CONFLICTING" else "MERGEABLE" end),
+      isDraft: (.draft // false),
       reviewThreads: {nodes: [review_threads[] | {isResolved, isOutdated}]},
       commits: {nodes: [{commit: {statusCheckRollup: rollup_state}}]}})}}};
 
@@ -257,7 +265,7 @@ def open_pull_requests:
 def statuses($sha):
   [(.written_statuses[]? | select(.sha == $sha) | {context, state, target_url, created_at: ("08:00" | time)}),
     (.issues[].pull_requests[]? | (select(pr_sha == $sha), (.commits[]? | select(.sha == $sha))) | .verdicts[]? | verdict_status
-      | {context: "oe/verify", state, created_at: (.at | time)})];
+      | {context: "oe/verify", state, description, created_at: (.at | time)})];
 
 def pushes($branch):
   if $branch == "main" then [{after: default_sha, timestamp: (.default_branch.pushed // "07:00" | time)}]
@@ -285,9 +293,17 @@ def issue_rest($n):
   [.issues[] | select(.number == $n)] | first // error("Issue #\($n) not found")
   | {number, body: (.body // "")};
 
+# The latest conversion to a draft of the pull request whose node ID is $id: the one a write made, or the one converted_at sets.
+def conversion_event($id):
+  ($id | capture("^PR_(?<n>[1-9][0-9]*)$").n | tonumber) as $n
+  | ([.issues[].pull_requests[]? | select(.number == $n)] | first // error("unknown pull request \($id)")) as $pr
+  | {data: {node: {timelineItems: {nodes:
+      (if $pr.no_conversion_event or ($pr.converted_at == null and ((.converted_to_draft // []) | index($n)) == null) then []
+       else [{createdAt: ($pr.converted_at // "08:00" | time)}] end)}}}};
+
 def pull_rest($n):
   [.issues[].pull_requests[]? | select(.number == $n)] | first // error("unknown pull request \($n)")
-  | {number, body: (.body // null), head: {sha: pr_sha}};
+  | {number, body: (.body // null), draft: (.draft // false), node_id: "PR_\(.number)", head: {sha: read_sha}};
 
 # The page of checks after the cursor $after on the pull request head $oid.
 def checks_response($oid; $after):
@@ -324,6 +340,7 @@ $state
   elif $call == "commit" then commit_rest($arg)
   elif $call == "issue_rest" then issue_rest($arg | tonumber)
   elif $call == "pull_rest" then pull_rest($arg | tonumber)
+  elif $call == "conversion_event" then conversion_event($arg)
   elif $call == "commits" then ($arg | split(":")) as [$n, $before] | commits_response($n | tonumber; $before | tonumber)
   elif $call == "checks" then ($arg | split(":")) as [$oid, $after] | checks_response($oid; $after | tonumber)
   elif $call == "compare" then ($arg | split("...")) as [$base, $head] | compare_response($base; $head)
