@@ -101,6 +101,7 @@ flowchart TB
   Merge -->|"Repair signal on the 3rd failed commit"| Person
   Merge -->|"Engineer merges"| Done["Done"]
   Merge -->|"Engineer merges, and the Issue stays open"| Person
+  Person -->|"Engineer closes the completed Issue after a merge"| Done
   Person -->|"Answer in the session"| Owner
   Person -->|"Re-run request in the session"| Verify
   Person -->|"Engineer deletes the branch and answers"| Blocked
@@ -202,7 +203,7 @@ In the session, a bare letter selects an option only when it identifies one open
 | Cause | What the person decides | Options and effects |
 |---|---|---|
 | 3. The PR closed without merging | Whether to continue the Issue | **A. Start over.** Delete the Issue branch on GitHub, then confirm so an answer can release the hold. **B. Stop work.** Close the Issue as `not planned` so dependents reach row 4. **C. Continue the existing PR.** Offer this when the Issue branch exists and the PR can be reopened. Reopen that PR on GitHub, then confirm so an answer can release the hold once the PR is open. |
-| 3. The PR merged with the Issue still open | Whether the merge completed the Issue | **A. Close the completed Issue** on GitHub. **B. Continue the remaining work.** Delete the Issue branch if its head is still the merged PR's head, then confirm so an answer can release the hold. **C. Continue on the new PR.** Offer this when a PR from the branch opened after the merge. Record an answer with any guidance, which starts an Owner on that PR. |
+| 3. The PR merged with the Issue still open | Whether the merge completed the Issue | **A. Close the completed Issue** on GitHub. **B. Continue the remaining work.** Delete the Issue branch if its head is still the merged PR's head, then confirm so an answer can release the hold. **C. Continue on the new PR.** Offer this when Counting selects an open PR from the branch that opened after the merge, and show that PR's number in the option. Before recording the answer, check that Counting still selects the same open PR. The answer carries any guidance to the Owner on that PR. |
 | 4. A dependency closed without completion | How to handle the dropped dependency | **A. Replace it** with the Issue that will finish the prerequisite. **B. Remove it** if the prerequisite is no longer needed. Edit the dependencies on GitHub and confirm so the answer releases the hold. Any incomplete prerequisite still blocks the Issue. |
 | 7. An Owner gave no result | Who should continue the work | **A. Ask an Owner to try again.** Record an answer with any guidance. **B. Start over.** Offer this when the Issue branch exists. Delete it on GitHub, then confirm so an answer can release the hold. **C. Take over the Issue** on GitHub. |
 | 7. A Verifier gave no result | How to finish verification | **A. Have an Owner investigate or change the work.** Record an answer. **B. Judge the same revision again.** Offer this when a re-run request is eligible and record it as a re-run request. **C. Take over the PR** on GitHub. |

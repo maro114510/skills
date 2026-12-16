@@ -113,12 +113,14 @@ structure St where
   section of the Issue body", and "it takes precedence over the criteria it contradicts". A request adds a
   change and contradicts no criterion, so only an answer that changes no code and a re-run request set it. -/
   decided : Bool := false
-  /-- A merge closed the Issue. -/
-  merged : Bool := false
+  /-- The Issue was closed as completed, by the merge or by the person afterward. -/
+  completed : Bool := false
   /-- A merge left the Issue open, GitHub deleted the PR's branch, and neither an answer released the PR nor
   a new PR opened since. It stays set after a switch drops the PR, so "No redo after a merge" still sees
   the merge. -/
   mergedOpen : Bool := false
+  /-- A new PR superseded an unanswered merge. The model bounds outstanding merges to one. -/
+  mergeSuperseded : Bool := false
   /-- The wait the person answers next is the hold row 3 wrote for that merge. -/
   mergeHold : Bool := false
   /-- Row 3 wrote its hold for that merge, whatever wait came after it. -/
@@ -324,7 +326,7 @@ Issue open is kept: the person closes no PR, as "No dead end" assumes. The confl
 no property cited needs them. -/
 def decide (cfg : Config) (s : St) : Decision :=
   -- DD row 1: "The Issue is closed | Mark it done"
-  if s.merged then ⟨1, .done⟩
+  if s.completed then ⟨1, .done⟩
   -- DD row 2: "A hold or a question is newer than the latest answer and the latest re-run request | Wait
   -- on the person"
   else if s.waitAt.any (fun w => newer w (answerAt s) && newer w s.rerunAt) then ⟨2, .waitPerson⟩
@@ -383,13 +385,14 @@ inductive Event
   | request
   /-- `closes` is false when the PR's closing reference does not close the Issue, such as `Related`. -/
   | merge (closes : Bool)
+  | closeCompleted
   | skewTo (k : Int)
   deriving Repr
 
 /-- The person's own inputs, which "Starts are bounded" counts between. DD: "Engineer input is only ... an
 answer or a request the session records through oe" -/
 def Event.isInput : Event → Bool
-  | .answer _ | .rerun | .request | .merge _ | .personDrafts => true
+  | .answer _ | .rerun | .request | .merge _ | .closeCompleted | .personDrafts => true
   | _ => false
 
 def Event.isStart : Event → Bool
@@ -415,6 +418,7 @@ def Event.label : Event → String
   | .rerun => "the person asks for a re-run"
   | .request => "the person requests a change"
   | .merge closes => if closes then "the person merges" else "the person merges, and the Issue stays open"
+  | .closeCompleted => "the person closes the completed Issue"
   | .skewTo k => if k > 0 then "the host clock runs ahead of GitHub" else "the host clock runs behind GitHub"
 
 def tick (s : St) : St × Nat := ({ s with now := s.now + 4 }, s.now + 4)
@@ -479,9 +483,10 @@ def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
     | .owner =>
       let push :=
         if mayPush cfg a then
-          -- An Owner that started before the merge pushes a new branch and opens a new PR from it, which is
-          -- the PR from then on: DD "The PR is the first of these ... The latest open PR".
-          let s := if s.mergedOpen then { dropPr s with mergedOpen := false, mergeHold := false, mergeHeld := false } else s
+          -- DD: Counting selects the latest open PR. The earlier merge still has no answer.
+          let s := if s.mergedOpen then
+              { dropPr s with mergedOpen := false, mergeSuperseded := true, mergeHold := false, mergeHeld := false }
+            else s
           let (s', t) := tick s
           -- A push from an Owner a request started is not `fixed`, a conservative reading for codeFault.
           let c : Commit := { sha := nextSha s', pushedAt := t, src := a.id, ci := .pending,
@@ -591,8 +596,8 @@ def release (cfg : Config) (s : St) : St :=
   else if cfg.sw.anyAnswerReleases then dropPr s
   else s
 
-/-- design-verification.md: "A person who sees a defect in the code answers that it must change. A person
-who sees none asks for a re-run where the Issue accepts one, and otherwise answers that no code changes" -/
+/-- design-verification.md: At a merge hold, the person closes completed work or asks to continue it.
+At other waits, the person's view determines whether to ask for changes, ask for a re-run, or answer no code. -/
 def personEvents (cfg : Config) (s : St) : List (Event × St) :=
   let replies :=
     -- DD: "The Issue waits on the person at row 2 until a newer answer or re-run request counts."
@@ -602,12 +607,15 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
       -- DD: "It may carry a decision, which goes into the decisions section as an answer's does"
       let s' := release cfg s'
       (Event.answer k, { s' with answer := some (t, k), decided := s'.decided || k == .noCode })
-    -- With no PR there is no code to see a fault in, so either person asks for the code.
-    if (head? s).isNone then [answer .change] else
+    -- Either person can ask for the initial code. A merge can still exist with no head in a broken model.
+    if (head? s).isNone && !s.mergedOpen then [answer .change] else
     match cfg.view with
     | .codeFault => [answer .change]
     | .noFault =>
-      if rerunAccepted cfg s then
+      if s.mergeHold then
+        -- DD Hold Questions, option A: close the completed Issue on GitHub.
+        [(.closeCompleted, { s with completed := true })]
+      else if rerunAccepted cfg s then
         let (s', t) := tick s
         let s' := if cfg.sw.rerunRerunsCi then
             { s' with commits := s'.commits.map fun c =>
@@ -618,11 +626,12 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
   -- DD: "Approves and merges a PR that oe marked ready for review"
   -- A merge that leaves the Issue open happens on a repository that deletes the branch on merge, the case
   -- in which the branch no longer tells which PR is the Issue's.
-  let merge := if !s.merged && !s.mergedOpen && s.ready then
-      let (s', _) := tick s
-      let dropped := if cfg.sw.deletedBranchIsNoPr then dropPr s' else s'
-      [(Event.merge true, { s with merged := true }),
-       (Event.merge false, { dropped with mergedOpen := true, mergeHold := false, mergeHeld := false })]
+  let merge := if !s.completed && !s.mergedOpen && s.ready then
+      let closes := (Event.merge true, { s with completed := true })
+      if s.mergeSuperseded then [closes] else
+        let (s', _) := tick s
+        let dropped := if cfg.sw.deletedBranchIsNoPr then dropPr s' else s'
+        [closes, (Event.merge false, { dropped with mergedOpen := true, mergeHold := false, mergeHeld := false })]
     else []
   -- DD: "Converts a PR to a draft to hold it". GitHub converts only a PR that is ready for review.
   let hold := if (head? s).isSome && !s.mergedOpen && !s.personDraft && s.ready then
@@ -740,7 +749,7 @@ def normalize (s : St) : St :=
 
 /-- Every event that can happen next, before renumbering. -/
 def rawStep (cfg : Config) (s : St) : List (Event × St) :=
-  if s.merged then [] else
+  if s.completed then [] else
   sessionEvents cfg s ++ s.agents.flatMap (agentEvents cfg s) ++ ciEvents s ++ clockEvents cfg s ++
     personEvents cfg s
 

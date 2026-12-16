@@ -147,23 +147,22 @@ def inputIgnored (cfg : Config) (g : Graph) (_s : St) (e : Event) (j : Nat) : Bo
 
 def inputTakesEffect (cfg : Config) (g : Graph) : Option Path := firstEdge g (inputIgnored cfg g)
 
-/-- The events a path to the merge may use: agent results, CI results, time passing, and the person's
+/-- The events a path to completion may use: agent results, CI results, time passing, and the person's
 replies the view allows. An agent dying and the clock moving are left out, since nobody can count on them.
 A request is no reply, so it is left out too. -/
 def Event.helps : Event → Bool
   | .agentDies _ | .skewTo _ | .personDrafts | .request => false
   | _ => true
 
-/-- "some sequence of agent results, CI results, and the person's answers, re-run requests, and merges ends
-in a merge of a head with a success verdict". A merge that leaves the Issue open ends nothing: the Issue
-must still reach a merge that closes it, so a merged PR that no answer releases is a dead end. -/
-def mergeable (g : Graph) : Array Bool := Id.run do
+/-- An Issue can reach completion through a closing merge or by the person closing it when the merge
+hold asks whether any work remains. The graph contains only the replies allowed by the chosen view. -/
+def canComplete (g : Graph) : Array Bool := Id.run do
   let n := g.states.size
   let mut back : Array (Array Nat) := Array.replicate n #[]
   for i in [0:n] do
     for (e, j) in g.edges[i]! do
       if e.helps then back := back.modify j (·.push i)
-  let mut good : Array Bool := g.states.map (·.merged)
+  let mut good : Array Bool := g.states.map (·.completed)
   let mut queue : Array Nat := (Array.range n).filter (good[·]!)
   let mut k := 0
   while k < queue.size do
@@ -180,7 +179,7 @@ checked" -/
 def deadEnd (g : Graph) (good : Array Bool) (i : Nat) : Bool := !good[i]! && !g.states[i]!.personDraft
 
 def noDeadEnd (_cfg : Config) (g : Graph) : Option Path :=
-  let good := mergeable g
+  let good := canComplete g
   firstState' g (deadEnd g good)
 
 /-- "oe marks a PR ready for review only on a head with a success verdict that verified something" -/
@@ -294,7 +293,7 @@ def Property.breaksOn (p : Property) (cfg : Config) (g : Graph) (path : Path) : 
   | .noDoubleStart => lastEdge (doubleStart cfg g)
   | .resultBelongsToStart => foreignResult cfg g.states[ends]!
   | .inputTakesEffect => lastEdge (inputIgnored cfg g)
-  | .noDeadEnd => deadEnd g (mergeable g) ends
+  | .noDeadEnd => deadEnd g (canComplete g) ends
   | .readyOnlyWhenJudged => lastEdge fun s e j => readiedUnjudged g s e g.states[j]!
   | .notReadyWhileRepaired => readyWhileRepaired g.states[ends]!
   | .personDraftHolds => readyOverPersonDraft g.states[ends]!

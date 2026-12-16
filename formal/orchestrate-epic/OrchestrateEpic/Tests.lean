@@ -29,6 +29,24 @@ end OE.Tests
 
 open OE OE.Tests
 
+#eval show IO Unit from do
+  let cfg : Config := { view := .noFault }
+  let toMergeHold := [
+    "oe ready row 8: start an Owner", "Owner start 1 pushes", "CI on commit 1 succeeds",
+    "oe ready row 11: start a Verifier", "start 2 ends, and its watcher runs oe end",
+    "2 minutes pass after the marker's end", "start 2 dies without writing", "oe ready row 7: hold the Issue",
+    "the person asks for a re-run", "oe ready row 11: start a Verifier",
+    "Verifier start 2 writes a success verdict", "start 2 ends, and its watcher runs oe end",
+    "the person merges, and the Issue stays open", "oe ready row 3: hold the Issue"]
+  match walk cfg toMergeHold with
+  | .ok (g, _) =>
+    let replies := (step cfg g.states.back!).filter (·.1.isInput)
+    match replies with
+    | [(.closeCompleted, closed)] =>
+      expect "closing the completed Issue ends the run" (closed.completed && (step cfg closed).isEmpty)
+    | _ => throw (IO.userError s!"unexpected merge-hold replies: {replies.map (·.1.label)}")
+  | .error e => throw (IO.userError e)
+
 -- Three starts that can still write, so the ends of the two older starts, after both wrote, reach the
 -- same state.
 #eval show IO Unit from do
