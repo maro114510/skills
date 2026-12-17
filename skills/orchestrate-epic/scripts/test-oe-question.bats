@@ -425,6 +425,15 @@ draft_pr() {
   [ "$(comment_count)" -eq 1 ]
 }
 
+@test "a re-run request is refused and writes nothing while the Issue's PR is merged" {
+  printf '%s\n' '{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}], "comments": [{"by": "OWNER", "at": "07:50", "body": "<!-- oe:hold -->\n<!-- pr=50 -->\nPR #50 merged; the Issue is still open"}]}]}' >"${OE_GITHUB}"
+
+  run bash "${oe}" question o/r 5 --rerun
+
+  [ "${status}" -eq 4 ]
+  [ "$(comment_count)" -eq 1 ]
+}
+
 criteria_body='## Background
 
 Exports fail silently.

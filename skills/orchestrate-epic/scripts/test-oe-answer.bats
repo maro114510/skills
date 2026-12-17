@@ -487,3 +487,33 @@ ${decisions_note}
   [ "${status}" -eq 0 ]
   [ "$(comment_count)" -eq 2 ]
 }
+
+@test "a merged PR whose branch GitHub deleted is held until the person answers the hold written for that merge, then an Owner starts over" {
+  printf '%s\n' '{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}' >"${OE_GITHUB}"
+
+  run bash "${oe}" ready o/r 1
+  IFS=$'\t' read -r _ action _ command _ <<<"${lines[0]}"
+  [ "${action}" = hold ]
+  eval "${command}" >/dev/null
+  [ "$(action_of_5)" = wait-answer ]
+
+  run --separate-stderr bash "${oe}" question o/r 5 --answer "Continue the remaining work"
+  [ "${status}" -eq 0 ]
+
+  run bash "${oe}" ready o/r 1
+  IFS=$'\t' read -r _ action reason _ <<<"${lines[0]}"
+  [ "${action} ${reason}" = "start-owner no PR yet" ]
+}
+
+@test "a merged PR is held again when the person answers an Owner's question that came after the hold of the merge" {
+  printf '%s\n' '{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}' >"${OE_GITHUB}"
+  bash "${oe}" ready o/r 1 | while IFS=$'\t' read -r _ _ _ command _; do eval "${command}" >/dev/null; done
+  ask
+  run --separate-stderr bash "${oe}" question o/r 5 --answer A
+  [ "${status}" -eq 0 ]
+
+  run bash "${oe}" ready o/r 1
+  IFS=$'\t' read -r _ action reason _ <<<"${lines[0]}"
+
+  [ "${action} ${reason}" = "hold PR #50 merged; the Issue is still open" ]
+}
