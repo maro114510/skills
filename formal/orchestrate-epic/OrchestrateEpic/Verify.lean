@@ -46,7 +46,7 @@ def checkedText (epic verification : String) : Except String String := do
   return String.intercalate "\n" parts
 
 /-- Update only after reading the changed text and changing the model to match it. -/
-def recordedHash : String := "269ee0154a83fa07"
+def recordedHash : String := "4549e76c7a7e12b6"
 
 def checkHash : IO Unit := do
   let epic ← IO.FS.readFile "../../docs/design/orchestrate-epic.md"
@@ -139,19 +139,19 @@ structure Breaker where
 def breakers : List Breaker := [
   { name := "Row 6 is gone", view := .noFault, property := .noDoubleStart,
     on := ({ · with ignoreLiveMarker := true }) },
-  { name := "oe end writes into any marker", view := .codeFault, property := .resultBelongsToStart,
+  { name := "oe end writes into any marker", view := .codeFault, property := .markerRecordsMatch,
     on := ({ · with endAnyMarker := true }) },
   { name := "Row 8 has no cap", view := .codeFault, property := .startsBounded,
     on := ({ · with noFailureCap := true }) },
   { name := "Known defect: a re-run request loses to an older working marker", view := .noFault,
     property := .inputTakesEffect, on := ({ · with inputKeepsMarker := true }) },
-  { name := "Known defect: a late verdict from an older Verifier counts for a newer start", view := .noFault,
-    property := .resultBelongsToStart, on := ({ · with verdictFromAnyStart := true }) },
+  { name := "a replacement marker rejects a counted verdict from an earlier Verifier", view := .noFault,
+    property := .markerRecordsMatch, on := ({ · with verdictRequiresCurrentStart := true }) },
   { name := "Known defect: an answer that changes no code loops forever", view := .noFault,
     property := .noDeadEnd, on := ({ · with noRerun := true }) },
   -- The counterexamples this model found in the Design Doc before it was fixed: each switch undoes one fix.
   { name := "Fixed defect: a late push from an expired Owner gives a newer Owner its result",
-    view := .codeFault, property := .resultBelongsToStart, on := ({ · with ownerResultFromAnyStart := true }) },
+    view := .codeFault, property := .markerRecordsMatch, on := ({ · with ownerResultFromAnyStart := true }) },
   { name := "Fixed defect: a re-run request after an answer that changes no code starts an Owner",
     view := .noFault, property := .inputTakesEffect, on := ({ · with answerOutlivesRerun := true }) },
   { name := "Fixed defect: a head with no verdict takes no re-run request", view := .noFault,

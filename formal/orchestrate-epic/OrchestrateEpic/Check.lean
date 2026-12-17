@@ -78,7 +78,7 @@ def Graph.pathBetween (g : Graph) (ok : Event → Bool) (src dst : Nat) : Option
 
 inductive Property
   | noDoubleStart
-  | resultBelongsToStart
+  | markerRecordsMatch
   | inputTakesEffect
   | noDeadEnd
   | startsBounded
@@ -89,12 +89,12 @@ inductive Property
   deriving BEq, Repr, DecidableEq
 
 def Property.all : List Property :=
-  [.noDoubleStart, .resultBelongsToStart, .inputTakesEffect, .noDeadEnd, .startsBounded,
+  [.noDoubleStart, .markerRecordsMatch, .inputTakesEffect, .noDeadEnd, .startsBounded,
    .readyOnlyWhenJudged, .notReadyWhileRepaired, .personDraftHolds, .noRedoAfterMerge]
 
 def Property.name : Property → String
   | .noDoubleStart => "No double start"
-  | .resultBelongsToStart => "A result belongs to its start"
+  | .markerRecordsMatch => "Working markers use matching records"
   | .inputTakesEffect => "A person's input takes effect"
   | .noDeadEnd => "No dead end"
   | .startsBounded => "Starts are bounded"
@@ -123,12 +123,19 @@ def doubleStart (cfg : Config) (_g : Graph) (s : St) (e : Event) (_j : Nat) : Bo
 
 def noDoubleStart (cfg : Config) (g : Graph) : Option Path := firstEdge g (doubleStart cfg g)
 
-/-- "A push, a question, or a verdict gives a result, or ends a marker, only for the start that produced
-it" -/
-def foreignResult (cfg : Config) (s : St) : Bool :=
-  s.marker.any fun m => m.endedBy.any (· != m.start) || (resultSources cfg s m).any (· != m.start)
+/-- An Owner result and a marker end are tied to the start ID. A Verifier result is tied to the
+marker SHA and the verdict that Counting admits. -/
+def mismatchedMarkerRecords (cfg : Config) (s : St) : Bool :=
+  s.marker.any fun m =>
+    let results := resultSources cfg s m
+    m.endedBy.any (· != m.start) || match m.role with
+    | .owner => results.any (· != m.start)
+    | .verifier =>
+      let expected := (m.sha.bind (commit? s)).bind (verdictOf s)
+      results != (expected.map (·.src)).toList
 
-def resultBelongsToStart (cfg : Config) (g : Graph) : Option Path := firstState g (foreignResult cfg)
+def markerRecordsMatch (cfg : Config) (g : Graph) : Option Path :=
+  firstState g (mismatchedMarkerRecords cfg)
 
 /-- "After an answer or a re-run request, the next read starts the agent it asks for, unless a fact newer
 than the input, or a fact about the Issue, its dependencies, the PR's state, or CI, decides first".
@@ -291,7 +298,7 @@ def Property.breaksOn (p : Property) (cfg : Config) (g : Graph) (path : Path) : 
     | [] => false
   match p with
   | .noDoubleStart => lastEdge (doubleStart cfg g)
-  | .resultBelongsToStart => foreignResult cfg g.states[ends]!
+  | .markerRecordsMatch => mismatchedMarkerRecords cfg g.states[ends]!
   | .inputTakesEffect => lastEdge (inputIgnored cfg g)
   | .noDeadEnd => deadEnd g (canComplete g) ends
   | .readyOnlyWhenJudged => lastEdge fun s e j => readiedUnjudged g s e g.states[j]!
@@ -307,7 +314,7 @@ def Property.breaksOn (p : Property) (cfg : Config) (g : Graph) (path : Path) : 
 def Property.check (p : Property) (cfg : Config) (g : Graph) : Option Path :=
   match p with
   | .noDoubleStart => OE.noDoubleStart cfg g
-  | .resultBelongsToStart => OE.resultBelongsToStart cfg g
+  | .markerRecordsMatch => OE.markerRecordsMatch cfg g
   | .inputTakesEffect => OE.inputTakesEffect cfg g
   | .noDeadEnd => OE.noDeadEnd cfg g
   | .startsBounded => OE.startsBounded cfg g

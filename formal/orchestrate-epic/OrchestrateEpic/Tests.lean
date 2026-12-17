@@ -147,10 +147,27 @@ end OE.Tests
   expect "row 8 counts the three failed checks again when a re-run cancels the latest request"
     (next.contains "oe ready row 8: hold the Issue") (toString next)
 
--- Two defects break "A result belongs to its start", and the known counterexample is only the shorter.
 #eval show IO Unit from do
-  let sw : Switches := { ownerResultFromAnyStart := true, verdictFromAnyStart := true, rerunRerunsCi := true }
-  let known := [{ view := .noFault, skew := false, property := .resultBelongsToStart,
+  let cfg : Config := { view := .noFault }
+  let events := [
+    "oe ready row 8: start an Owner", "Owner start 1 pushes", "start 1 ends, and its watcher runs oe end",
+    "CI on commit 1 succeeds", "oe ready row 11: start a Verifier",
+    "2 hours and 10 minutes pass since the marker's start", "oe ready row 7: hold the Issue",
+    "the person asks for a re-run",
+    "oe ready row 11: select a replacement, then start it after start 2 writes a failure verdict and ends"]
+  match walk cfg events with
+  | .error e => throw (IO.userError e)
+  | .ok (g, _) =>
+    let s := g.states.back!
+    let oldRule := { cfg with sw := { verdictRequiresCurrentStart := true } }
+    expect "a verdict written between selection and start clears the replacement marker"
+      (s.marker.any (fun m => m.endAt.isNone && markerState cfg s m == .over) &&
+        !mismatchedMarkerRecords cfg s && mismatchedMarkerRecords oldRule s)
+
+-- The known counterexample accounts for only one of two ways to break marker attribution.
+#eval show IO Unit from do
+  let sw : Switches := { ownerResultFromAnyStart := true, verdictRequiresCurrentStart := true, rerunRerunsCi := true }
+  let known := [{ view := .noFault, skew := false, property := .markerRecordsMatch,
                   path := lateOwnerWrite "Owner start 1 pushes", fix := ownerFixUndone : Known }]
   expect "checkKnown fails when a known counterexample hides another violation of its property"
     !(← passesKnown known .noFault sw)
@@ -158,7 +175,7 @@ end OE.Tests
 -- The late question is as short as the late push, which the search finds first.
 #eval show IO Unit from do
   let sw : Switches := { ownerResultFromAnyStart := true, rerunRerunsCi := true }
-  let known := [{ view := .noFault, skew := false, property := .resultBelongsToStart,
+  let known := [{ view := .noFault, skew := false, property := .markerRecordsMatch,
                   path := lateOwnerWrite "Owner start 1 writes a question", fix := ownerFixUndone : Known }]
   expect "checkKnown passes on a known counterexample as short as the one the search finds"
     (← passesKnown known .noFault sw)
@@ -166,7 +183,7 @@ end OE.Tests
 -- The path stops before the late write, so it breaks nothing.
 #eval show IO Unit from do
   let sw : Switches := { ownerResultFromAnyStart := true, rerunRerunsCi := true }
-  let known := [{ view := .noFault, skew := false, property := .resultBelongsToStart,
+  let known := [{ view := .noFault, skew := false, property := .markerRecordsMatch,
                   path := (lateOwnerWrite "Owner start 1 pushes").dropLast ++ ["start 1 ends, and its watcher runs oe end"],
                   fix := ownerFixUndone : Known }]
   expect "checkKnown fails on a known path that does not break its property"

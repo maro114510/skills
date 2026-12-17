@@ -135,15 +135,14 @@ structure St where
 structure Switches where
   /-- Breaks "No double start": row 6 is gone. -/
   ignoreLiveMarker : Bool := false
-  /-- Breaks "A result belongs to its start": an end record counts for whatever start the marker holds. -/
+  /-- An end record counts for whatever start the marker holds. -/
   endAnyMarker : Bool := false
   /-- Breaks "Starts are bounded": row 8 never holds on the cap. -/
   noFailureCap : Bool := false
   /-- Known defect: a re-run request that loses to an older working marker. -/
   inputKeepsMarker : Bool := false
-  /-- Known defect: a late verdict from an older Verifier counted for a newer start. It restores the defect
-  by undoing the Design Doc's fix for it: a verdict gives a Verifier's marker its result whoever wrote it. -/
-  verdictFromAnyStart : Bool := false
+  /-- A Verifier's marker rejects a counted verdict from an earlier start. -/
+  verdictRequiresCurrentStart : Bool := false
   /-- Known defect: an answer that changes no code loops forever for a person who sees no fault. -/
   noRerun : Bool := false
   /-- Restores a defect the Design Doc fixed: a push or a question gives an Owner's marker its result
@@ -241,13 +240,12 @@ def resultSources (cfg : Config) (s : St) (m : Marker) : List Nat :=
         | some h => if h.pushedAt > m.startAt then [h.src] else []
         | none => []
       let srcs := push ++ (s.questions.filter (·.time > m.startAt)).map (·.src)
-      -- DD: "A push, a question, or a verdict gives a marker its result only when the start the marker
-      -- records wrote it"
+      -- DD: "A push, a question, or a verdict belongs to the start that wrote it"
       if cfg.sw.ownerResultFromAnyStart then srcs else srcs.filter (· == m.start)
     | .verifier =>
       -- DD: "A Verifier's marker gives its result when its SHA gets a verdict, as Counting reads it"
       match m.sha.bind (commit? s) |>.bind (verdictOf s) with
-      | some v => if !cfg.sw.verdictFromAnyStart && v.src != m.start then [] else [v.src]
+      | some v => if cfg.sw.verdictRequiresCurrentStart && v.src != m.start then [] else [v.src]
       | none => []
   srcs
 
@@ -371,6 +369,7 @@ def rerunAccepted (cfg : Config) (s : St) : Bool :=
 
 inductive Event
   | read (d : Decision)
+  | startVerifierAfterVerdict (agent : Nat) (success : Bool) (nothing : Bool)
   | push (agent : Nat)
   | question (agent : Nat)
   | verdict (agent : Nat) (success : Bool) (nothing : Bool)
@@ -396,11 +395,13 @@ def Event.isInput : Event → Bool
   | _ => false
 
 def Event.isStart : Event → Bool
-  | .read ⟨_, .startOwner⟩ | .read ⟨_, .startVerifier⟩ => true
+  | .read ⟨_, .startOwner⟩ | .read ⟨_, .startVerifier⟩ | .startVerifierAfterVerdict .. => true
   | _ => false
 
 def Event.label : Event → String
   | .read d => s!"oe ready row {d.row}: {d.action.name}"
+  | .startVerifierAfterVerdict a ok nothing =>
+    s!"oe ready row 11: select a replacement, then start it after start {a} writes a {if ok then "success" else "failure"} verdict{if nothing then " that verified nothing" else ""} and ends"
   | .push a => s!"Owner start {a} pushes"
   | .question a => s!"Owner start {a} writes a question"
   | .verdict a ok nothing =>
@@ -476,6 +477,15 @@ def passes (cfg : Config) (a : Agent) (c : Commit) : Bool :=
   -- DD: "The Issue body's decisions section takes precedence over the criteria it contradicts"
   | .noFault => a.decidedAtStart
 
+def endAgent (cfg : Config) (s : St) (a : Agent) : St :=
+  let (s, t) := tick s
+  -- DD: "If a successor starts during the write, the record still belongs to the earlier start ID"
+  let marker := s.marker.map fun m =>
+    if (m.start == a.id || cfg.sw.endAnyMarker) && m.endAt.isNone then
+      { m with endAt := some t, endedBy := some a.id }
+    else m
+  setAgent { s with marker } { a with ended := true }
+
 def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
   let writes : List (Event × St) :=
     if a.emitted then [] else
@@ -526,14 +536,7 @@ def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
       | none => []
   let ending : List (Event × St) :=
     if a.ended then [] else
-    let (s', t) := tick s
-    -- DD: "The end time is the GitHub timestamp of the first trusted end record for the current start ID",
-    -- and "If a successor starts during the write, the record still belongs to the earlier start ID"
-    let marker := s'.marker.map fun m =>
-      if (m.start == a.id || cfg.sw.endAnyMarker) && m.endAt.isNone then
-        { m with endAt := some t, endedBy := some a.id }
-      else m
-    [(.agentEnd a.id, setAgent { s' with marker } { a with ended := true })]
+    [(.agentEnd a.id, endAgent cfg s a)]
   -- DD: "When the host stops with its agents, or a watcher is killed in a way it cannot catch", no end is
   -- recorded. The marker may also expire while such an agent still runs, which `expire` allows at any time.
   -- The run record that keeps a second start off the same host is not modeled: it only delays a start.
@@ -545,7 +548,17 @@ def sessionEvents (cfg : Config) (s : St) : List (Event × St) :=
   let d := decide cfg s
   match d.action with
   | .startOwner => [(.read d, start cfg s .owner)]
-  | .startVerifier => [(.read d, start cfg s .verifier)]
+  | .startVerifier =>
+    let immediate := [(.read d, start cfg s .verifier)]
+    if s.rerunAt.isNone then immediate else
+    -- DD: "If the verdict arrives after oe ready selects a replacement and the earlier start stops
+    -- before oe start runs, the replacement can start."
+    immediate ++ (s.agents.filter fun a => a.role == .verifier && !a.emitted && !a.ended).flatMap fun a =>
+      (agentEvents cfg s a).filterMap fun (e, written) => match e with
+        | .verdict id ok nothing =>
+          some (.startVerifierAfterVerdict id ok nothing,
+                start cfg (endAgent cfg written { a with emitted := true }) .verifier)
+        | _ => none
   -- DD: "oe hold writes that question on the Issue as a hold record".
   -- The question's wording and lettered options use the same answer and re-run events.
   | .hold => let (s', t) := tick s
@@ -764,6 +777,7 @@ def renumber (s : St) : Event → Event :=
   | .push a => .push (id a)
   | .question a => .question (id a)
   | .verdict a ok nothing => .verdict (id a) ok nothing
+  | .startVerifierAfterVerdict a ok nothing => .startVerifierAfterVerdict (id a) ok nothing
   | .agentEnd a => .agentEnd (id a)
   | .agentDies a => .agentDies (id a)
   | .ci sha ok => .ci (shaRank s sha) ok

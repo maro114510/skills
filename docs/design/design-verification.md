@@ -21,7 +21,7 @@ The model holds one Issue. It keeps what the three known defects, the draft stat
 
 | Kept | Because |
 |---|---|
-| A distinct identity for each agent start, and results that carry the start that produced them | A late verdict counted for a newer Verifier start |
+| A distinct identity for each agent start, and results that carry the start that produced them | An earlier Verifier's verdict can count for a replacement, while an end record still belongs to its own start |
 | The order of events, with "newer than" read from that order and never from a flag set since a start | A re-run request stalled because an older working marker decided first |
 | An answer that asks for no code change | An answer that changes no code led to a dead end |
 | A clock that can differ between the host that writes a marker and GitHub | The marker's start time comes from the host, and the 2-minute grace after an end is about the size of a skew |
@@ -29,6 +29,8 @@ The model holds one Issue. It keeps what the three known defects, the draft stat
 | A merge whose closing reference leaves the Issue open, on a repository that deletes the branch on merge, whether the wait the person answers next is the hold for that merge, and an Owner that pushes after it | A merged PR whose branch GitHub deleted started an Owner on work that had merged |
 
 An agent may outlive its marker and write a result after a later start, so the model lets any ended or outlived start emit its result. At most 2 starts can still write at once; a later start drops the oldest, which then writes nothing, and the build prints this bound. A check can fail whatever the person's view, but only on the first commit an Owner pushes after a repair starts, and a person rerunning a failed check is not modeled.
+
+After a re-run request, one transition covers `oe ready` selecting a replacement, the earlier Verifier writing on the same SHA and ending, and the replacement starting from that selection.
 
 The model keeps at most one unanswered merge that left the Issue open. A replacement PR can open and merge to close the Issue, but a second merge that leaves the Issue open while an earlier merge is unanswered is outside the search.
 
@@ -39,7 +41,7 @@ Each property names the Design Doc text it comes from. The owner approves the li
 | Property | Statement | From `orchestrate-epic.md` |
 |---|---|---|
 | No double start | No agent starts while the working marker is live | Invariants |
-| A result belongs to its start | A push, a question, or a verdict gives a result, or ends a marker, only for the start that produced it | Working marker |
+| Working markers use matching records | An Owner's result and a marker's end record belong to its start. A Verifier's marker takes the counted verdict for its SHA, including a verdict from an earlier start that Counting admits after a re-run request | Working marker, Counting, Re-run request |
 | A person's input takes effect | After an answer or a re-run request, the next read starts the agent it asks for, unless a fact newer than the input, or a fact about the Issue, its dependencies, the PR's state, or CI, decides first | Hold, Re-run request |
 | No dead end | For each view the person can keep, every checked state of an open Issue has some sequence of agent results, CI results, time passing, and actions allowed by that view that ends with the Issue closed as completed. The person merges only a PR that oe marked ready for review. When answering the hold for a merge that left the Issue open, a person who sees no remaining work closes the Issue on GitHub, and a person who sees a defect asks to continue the work. At other waits, either person asks for code if none has been written. A person who sees a defect asks for a change. A person who sees none asks for a re-run where the Issue accepts one, and otherwise answers that no code changes, after which the Owner pushes nothing. States where the person deleted the branch, closed a PR without merging, or is holding a PR as a draft are outside this check | Purpose, Source of Truth |
 | Starts are bounded | Between two inputs from the person, the number of agent starts is bounded | Repair signals, row 8 |
