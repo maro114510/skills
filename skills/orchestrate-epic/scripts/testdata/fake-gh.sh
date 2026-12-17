@@ -235,5 +235,11 @@ if [[ "${call}" == issue ]]; then
   [[ "${selection%%headRef*}" == *"...HeadChecks"* ]] || commit_pages=false
 fi
 
+if [[ "${call}" == issue_branches ]]; then
+  echo "${call}" >>"${OE_GITHUB}.calls"
+else
+  echo "${call} ${arg}" >>"${OE_GITHUB}.calls"
+fi
+
 jq -n --argjson state "$(cat "${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" --argjson commit_pages "${commit_pages}" \
   -f "${here}/fake-github.jq" | jq -r "${filter}"

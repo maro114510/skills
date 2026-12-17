@@ -871,6 +871,30 @@ JSON
   [ "$(action_of 5)" = start-owner ]
 }
 
+@test "an open PR from a fork with the Issue's branch name is not the Issue's PR" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "from_fork": true}]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+  ! grep -q "${pr50}\|^head 50\$" "${OE_GITHUB}.calls"
+}
+
+@test "oe ready finds the Issue's PR head without listing every open PR of the repository" {
+  github <<'JSON'
+{"other_open_pull_requests": 150, "issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"ci": "success"}, "verdicts": ["success"]}]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-merge ]
+  ! grep -q '^pulls ' "${OE_GITHUB}.calls"
+}
+
 # Rows 4 and 5: dependencies
 
 @test "an Issue whose dependency closed as not planned or duplicate is held" {
