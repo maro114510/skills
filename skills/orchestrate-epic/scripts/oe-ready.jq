@@ -152,6 +152,14 @@ def thread_waits($pushed):
   and ((.comments.nodes // []) | last as $last
     | $last != null and ($last | engineer_input) and (($last.createdAt | epoch) > $pushed));
 
+# The number of the merged PR that a hold record names on a hidden line after its marker, or null when it names none.
+def merged_pr:
+  ([(.body // "") | capture("^<!-- oe:hold -->(\\r?\\n<!-- [^\\n]* -->)*?\\r?\\n<!-- pr=(?<n>[1-9][0-9]*) -->") | .n | tonumber] | first);
+
+# Whether a comment is an answer record that has the URL $url on a line of its own, as oe question --answer writes the hold it answers.
+def answers($url):
+  record("answer") and ((.body // "") | gsub("\r"; "") | split("\n") | any(. == $url));
+
 # Reading one Issue
 #
 # issue_state reduces one Issue response to the facts that next_action decides on.
@@ -159,9 +167,14 @@ def thread_waits($pushed):
 # - A wait is a hold or a question record, and an answer is an answer record, or engineer input after the first wait.
 # - A re-run request ends a wait and an older working marker as an answer does, and the head's verdict counts only when newer than it.
 # - The comments are every comment of the Issue, since oe-ready.sh reads those past the last 100 before it classifies.
-# - The PR is the newest pull request opened from the Issue's branch that is open or whose head is the branch's current head.
+# - The PR is the first of these, read from the pull requests opened from the Issue's branch, newest first:
+#   - The newest open PR.
+#   - The newest merged PR that is not released, whether or not its branch still exists.
+#   - The newest PR whose head is the branch's current head, so a PR closed without merging and left from a branch the engineer deleted is never the PR.
 #   - A pull request from a fork never counts.
-#   - A PR left from a branch the engineer deleted is never the PR, so an Owner starts the Issue over.
+#   - A merged PR is released once its head is no longer the branch's head and an answer record answers the hold that names it:
+#     the hold has `<!-- pr=<number> -->` on a hidden line after its marker, as oe hold writes it, and the answer record has the hold's URL on a line of its own.
+#     A plain comment, and an answer to any other hold or question, never release it, because GitHub deletes the branch on merge with no decision of the person's.
 # - A head that moved between the reads leaves only its Issue unreadable, and the read goes on with every other Issue.
 #   - next_action gives that Issue read-again right before the working marker, the first row that needs the head.
 # - The working marker gives its result, stays live, ends with no result, or expires:
@@ -185,7 +198,13 @@ def issue_state:
   | ($r.ref != null) as $branch
   | ($r.ref.target.oid // null) as $branch_head
   | [($r.pullRequests.nodes // error("pull requests unreadable"))[] | select(.isCrossRepository == false)] as $prs
-  | ([$prs[] | select(.state == "OPEN" or ($branch_head != null and .headRefOid == $branch_head))] | first) as $pr
+  | [range(0; $comments | length) as $h | $comments[$h] | select(record("hold")) | {pr: merged_pr, url, h: $h} | select(.pr != null)] as $merge_holds
+  | [$merge_holds[] | . as $m
+      | select(any($comments[$m.h + 1:][]; answers($m.url))) | .pr] as $answered_merges
+  | ([$prs[] | select(.state == "OPEN")] | first
+      // ([$prs[] | select(.state == "MERGED")
+        | select((.number as $number | $answered_merges | any(. == $number)) and ($branch_head == null or .headRefOid != $branch_head) | not)] | first)
+      // ([$prs[] | select($branch_head != null and .headRefOid == $branch_head)] | first)) as $pr
   | ($comments | indexes(record("question") or record("hold"))) as $waits
   | ($waits | first) as $first_wait
   | [range(0; $comments | length) | . as $i

@@ -113,3 +113,35 @@ Answer in the orchestrate-epic session's conversation. The session records the a
   [ "${status}" -eq 1 ]
   [ -z "${output}" ]
 }
+
+@test "a hold for a merged PR names that PR on a hidden line after its marker, which oe ready's reason leaves out" {
+  run --separate-stderr bash "${oe}" hold o/r 5 "PR #50 merged; the Issue is still open"
+
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 1,3p)" = "<!-- oe:hold -->
+<!-- pr=50 -->
+### The orchestrate-epic session holds this Issue for the person" ]
+  run bash "${oe}" ready o/r 1
+  IFS=$'\t' read -r n action reason _ <<<"${lines[0]}"
+  [ "${n} ${action}" = "5 wait-answer" ]
+  [ "${reason}" = 'hold https://github.com/o/r/issues/5#issuecomment-1 has no answer yet:\nPR #50 merged; the Issue is still open' ]
+}
+
+@test "a hold for a merged PR puts the PR's line after the session's" {
+  CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=ses-1 run --separate-stderr bash "${oe}" hold o/r 5 "PR #50 merged; the Issue is still open"
+
+  [ "${status}" -eq 0 ]
+  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 1,4p)" = "<!-- oe:hold -->
+<!-- session=ses-1 harness=claude -->
+<!-- pr=50 -->
+### The orchestrate-epic session holds this Issue for the person" ]
+}
+
+@test "a hold names no PR unless its reason is exactly the merged PR's" {
+  run --separate-stderr bash "${oe}" hold o/r 5 "PR #50 merged; the Issue is still open; PR #51 was closed without merging"
+  [ "${status}" -eq 0 ]
+  run --separate-stderr bash "${oe}" hold o/r 5 "PR #50 was closed without merging"
+  [ "${status}" -eq 0 ]
+
+  [ "$(jq -r '.issues[0].comments[].body' "${OE_GITHUB}" | grep -c '^<!-- pr=')" -eq 0 ]
+}

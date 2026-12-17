@@ -628,21 +628,171 @@ JSON
   [ "$(field_of 5 3)" = "PR #50 merged; the Issue is still open" ]
 }
 
-@test "a merged PR whose branch the engineer deleted is not the PR, so an Owner starts over" {
+# Prints, as a JSON object, the comment oe hold wrote at $2, HH:MM, for the merged PR $1, with the hidden line that names it.
+merge_hold() {
+  jq -n --argjson pr "$1" --arg at "$2" '{by: "OWNER", at: $at,
+    body: "<!-- oe:hold -->\n<!-- pr=\($pr) -->\n### The orchestrate-epic session holds this Issue for the person\n\nPR #\($pr) merged; the Issue is still open\n\n---\nAnswer in the session."}'
+}
+
+# Prints, as a JSON object, the answer record oe question --answer wrote at $2, HH:MM, to the comment at the URL $1.
+answer_to() {
+  jq -n --arg url "$1" --arg at "$2" '{by: "OWNER", at: $at,
+    body: "<!-- oe:answer -->\n### Answer to the question, recorded by the orchestrate-epic session\n\n\($url)\n\nB. Continue the remaining work"}'
+}
+
+# The URL of the $1-th comment on Issue 5, as the fake gives it.
+comment_url() {
+  echo "https://github.com/o/r/issues/5#issuecomment-$1"
+}
+
+@test "a merged PR whose branch GitHub deleted is still the PR, so its Issue is held and no Owner starts over" {
   github <<'JSON'
-{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}
+{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}
 JSON
 
   run bash "${oe}" ready o/r 1
+
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = hold ]
+  [ "$(field_of 5 3)" = "PR #50 merged; the Issue is still open" ]
+  [ "$(field_of 5 4)" = "bash '${oe}' hold o/r 5 'PR #50 merged; the Issue is still open'" ]
+}
 
-  github <<<"$(jq 'del(.issues[0].branch)' "${OE_GITHUB}")"
+@test "the hold of a merged PR whose branch is gone waits for an answer until one is recorded" {
+  github <<JSON
+{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}],
+  "comments": [$(merge_hold 50 07:50)]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-answer ]
+}
+
+@test "an answer to the hold that names the merged PR releases it, so an Owner starts over" {
+  github <<JSON
+{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}],
+  "comments": [$(merge_hold 50 07:50), $(answer_to "$(comment_url 1)" 07:55)]}]}
+JSON
+
   run bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = start-owner ]
   [ "$(field_of 5 3)" = "no PR yet" ]
+}
+
+@test "an answer to the hold releases the merged PR when the branch exists at another head" {
+  github <<JSON
+{"issues": [{"number": 5, "branch": true, "branch_sha": "$(printf 'c%.0s' {1..40})",
+  "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}],
+  "comments": [$(merge_hold 50 07:50), $(answer_to "$(comment_url 1)" 07:55)]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+  [ "$(field_of 5 3)" = "no PR yet" ]
+}
+
+@test "an answer to the hold does not release a merged PR while the branch is still at its head" {
+  github <<JSON
+{"issues": [{"number": 5, "branch": true,
+  "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}],
+  "comments": [$(merge_hold 50 07:50), $(answer_to "$(comment_url 1)" 07:55)]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+  [ "$(field_of 5 3)" = "PR #50 merged; the Issue is still open" ]
+}
+
+@test "a plain comment never releases a merged PR" {
+  github <<JSON
+{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}],
+  "comments": [$(merge_hold 50 07:50), {"by": "OWNER", "at": "07:55", "body": "Please carry on."}]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+  [ "$(field_of 5 3)" = "PR #50 merged; the Issue is still open" ]
+}
+
+@test "an answer to a hold written before the merge never releases a merged PR" {
+  github <<JSON
+{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}],
+  "comments": [
+    {"by": "OWNER", "at": "07:05", "body": "<!-- oe:hold -->\n### The orchestrate-epic session holds this Issue for the person\n\nan earlier hold"},
+    $(answer_to "$(comment_url 1)" 07:06),
+    $(merge_hold 50 07:50),
+    $(answer_to "$(comment_url 1)" 07:55)]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+}
+
+@test "an answer to an Owner's question written after the merge's hold never releases a merged PR" {
+  github <<JSON
+{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}],
+  "comments": [
+    $(merge_hold 50 07:50),
+    {"by": "OWNER", "at": "07:52", "body": "<!-- oe:question -->\nWhich option?"},
+    $(answer_to "$(comment_url 2)" 07:55)]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+  [ "$(field_of 5 3)" = "PR #50 merged; the Issue is still open" ]
+}
+
+@test "an answer to a hold that names another merged PR does not release this one" {
+  github <<JSON
+{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}],
+  "comments": [$(merge_hold 49 07:50), $(answer_to "$(comment_url 1)" 07:55)]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+}
+
+@test "a merged PR that is not released comes before a newer PR closed without merging" {
+  github <<JSON
+{"issues": [{"number": 5, "branch": true, "branch_sha": "$(printf 'b%.0s' {1..38})51", "pull_requests": [
+  {"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"},
+  {"number": 51, "state": "closed", "opened": "07:20"}]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = hold ]
+  [ "$(field_of 5 3)" = "PR #50 merged; the Issue is still open" ]
+}
+
+@test "an open PR opened after the merge is the PR, so its Issue goes on" {
+  github <<JSON
+{"issues": [{"number": 5, "branch": true, "pull_requests": [
+  {"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"},
+  {"number": 51, "opened": "07:45", "checks": {"test": "success"}}]}]}
+JSON
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
 }
 
 @test "a closed PR whose head is not the branch's current head is not the PR" {

@@ -310,7 +310,7 @@ while IFS=$'\t' read -r n sha pr; do
   heads+="${n}"$'\t'"${sha}"$'\t'"${pr}"$'\t'"${verdict}"$'\t'"${verdict_at}"$'\n'
 done <<<"${pulls}"
 
-# A merged or closed PR can still decide an action when its head matches the Issue branch.
+# A merged PR that no answer released, and a closed PR whose head matches the Issue branch, can still decide an action, as oe-ready.jq's issue_state reads them.
 # With no branch snapshot, the full Issue reads below provide the actions and their branch heads.
 branch_refs='{}'
 if [[ -n "${cache}" && -d "${cache}" ]]; then
