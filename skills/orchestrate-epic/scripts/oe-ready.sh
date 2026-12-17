@@ -214,6 +214,7 @@ epic_lines="$(jq -r "$(program epic_lines)" <<<"${epic_response}" 2>"${err}")" |
   fail "Epic read failed: $(head -n1 "${err}")"
 
 issues=()
+closed=" "
 titles=""
 default_name=""
 while IFS=$'\t' read -r kind a b c; do
@@ -222,6 +223,7 @@ while IFS=$'\t' read -r kind a b c; do
   issue)
     [[ "${b}" =~ ^(OPEN|CLOSED)$ ]] || fail "unknown state of Issue #${a}: ${b}"
     issues+=("${a}")
+    [[ "${b}" != CLOSED ]] || closed+="${a} "
     titles+="${a}"$'\t'"${c}"$'\n'
     ;;
   *) fail "unexpected Epic read line: ${kind}" ;;
@@ -328,17 +330,17 @@ fi
 # Prints what an open Issue's action rests on, as one line of JSON, with the light read of its open pull request, read 6, when it has one.
 # It prints the same line while nothing has changed that the action rests on, except a time that decides it.
 facts_of() {
-  local n="$1" sha pr verdict verdict_at light="null" head="null"
+  local n="$1" sha pr verdict verdict_at light="null"
   IFS=$'\t' read -r sha pr verdict verdict_at < <(awk -F '\t' -v n="${n}" '$1 == n { print $2 "\t" $3 "\t" $4 "\t" $5 }' <<<"${heads}")
   if [[ -n "${sha}" ]]; then
     light="$(gh_read api graphql -f query="${head_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" -F number="${pr}" --jq '.data.repository.pullRequest
       | {updatedAt, mergeable, isDraft, threads: [.reviewThreads.nodes[] | [.isResolved, .isOutdated]], checks: .commits.nodes[0].commit.statusCheckRollup.state}' \
       2>"${err}")" || fail "pull request #${pr} read failed: $(head -n1 "${err}")"
-    head="$(jq -cn --arg sha "${sha}" --arg verdict "${verdict}" --arg verdict_at "${verdict_at}" --argjson light "${light}" \
-      '{sha: $sha, verdict: $verdict, verdict_at: $verdict_at, light: $light}')" ||
-      fail "pull request #${pr} unreadable"
   fi
-  jq -cn --argjson epic "$(jq -c --arg n "${n}" '.[$n]' <<<"${epic_facts}")" --argjson head "${head}" '{epic: $epic, head: $head}'
+  # One jq run builds the whole line, since a version manager's shim can make each jq start take a large part of a second.
+  jq -c --arg n "${n}" --arg sha "${sha}" --arg verdict "${verdict}" --arg verdict_at "${verdict_at}" --argjson light "${light}" \
+    '{epic: .[$n], head: (if $sha == "" then null else {sha: $sha, verdict: $verdict, verdict_at: $verdict_at, light: $light} end)}' \
+    <<<"${epic_facts}" || fail "the facts of Issue #${n} are unreadable"
 }
 
 # Read 3 for a Verifier marker's SHA $1 that is no open pull request head, since pr_heads holds no verdict of it and the marker gives its result from that verdict.
@@ -359,7 +361,7 @@ read_marker_sha() {
 # A closed Issue is done without a read, which is what classify gives it.
 out=""
 for n in ${sorted[@]+"${sorted[@]}"}; do
-  if [[ "$(jq -r --arg n "${n}" '.[$n].state' <<<"${epic_facts}")" == CLOSED ]]; then
+  if [[ "${closed}" == *" ${n} "* ]]; then
     out+="${n}"$'\t'done$'\t'closed$'\n'
     continue
   fi
@@ -372,10 +374,10 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
       read_marker_sha "$(jq -r '.facts.marker.sha // empty' "${cache}/${n}.json" 2>/dev/null)"
     fi
     if [[ -f "${cache}/${n}.json" ]] &&
-      line="$(jq -r --argjson facts "$(jq -c --argjson marker "${marker_facts:-null}" '. + {marker: $marker}' <<<"${facts}")" \
+      line="$(jq -r --argjson facts "${facts}" --argjson marker "${marker_facts:-null}" \
         --argjson now "${now}" --arg key "${rules_key}" --arg scope "${cache_scope}" \
         --argjson refs "${branch_refs}" --arg ref "issue_${n}" '
-        select(.key == $key and .scope == $scope and .facts == $facts and (.deadline == null or $now < .deadline)
+        select(.key == $key and .scope == $scope and .facts == ($facts + {marker: $marker}) and (.deadline == null or $now < .deadline)
           and ($refs | has($ref)) and .branch_oid == $refs[$ref].target.oid) | .line' "${cache}/${n}.json" 2>/dev/null)" &&
       [[ -n "${line}" ]]; then
       out+="${line}"$'\n'
