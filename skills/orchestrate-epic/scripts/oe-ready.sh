@@ -214,6 +214,7 @@ epic_lines="$(jq -r "$(program epic_lines)" <<<"${epic_response}" 2>"${err}")" |
   fail "Epic read failed: $(head -n1 "${err}")"
 
 issues=()
+closed=" "
 titles=""
 default_name=""
 while IFS=$'\t' read -r kind a b c; do
@@ -222,6 +223,7 @@ while IFS=$'\t' read -r kind a b c; do
   issue)
     [[ "${b}" =~ ^(OPEN|CLOSED)$ ]] || fail "unknown state of Issue #${a}: ${b}"
     issues+=("${a}")
+    [[ "${b}" != CLOSED ]] || closed+="${a} "
     titles+="${a}"$'\t'"${c}"$'\n'
     ;;
   *) fail "unexpected Epic read line: ${kind}" ;;
@@ -359,7 +361,7 @@ read_marker_sha() {
 # A closed Issue is done without a read, which is what classify gives it.
 out=""
 for n in ${sorted[@]+"${sorted[@]}"}; do
-  if [[ "$(jq -r --arg n "${n}" '.[$n].state' <<<"${epic_facts}")" == CLOSED ]]; then
+  if [[ "${closed}" == *" ${n} "* ]]; then
     out+="${n}"$'\t'done$'\t'closed$'\n'
     continue
   fi
