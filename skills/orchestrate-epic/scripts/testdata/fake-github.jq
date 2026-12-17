@@ -272,7 +272,8 @@ def head_response($n):
 
 def open_pull_requests:
   [.issues[] | .number as $n | .pull_requests[]? | select((.state // "open") == "open")
-    | {number, head: {ref: "feat/issue-\($n)", sha: pr_sha, repo: {full_name: (if .from_fork then "fork/r" else "o/r" end)}}}];
+    | {number, head: {ref: "feat/issue-\($n)", sha: pr_sha, repo: {full_name: (if .from_fork then "fork/r" else "o/r" end)}}}]
+  + [range(.other_open_pull_requests // 0) | {number: (1000 + .), head: {ref: "other-\(.)", sha: ("e" * 40), repo: {full_name: "o/r"}}}];
 
 def statuses($sha):
   [(.written_statuses[]? | select(.sha == $sha) | {context, state, target_url, created_at: ("08:00" | time)}),
