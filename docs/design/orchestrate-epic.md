@@ -174,11 +174,12 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - It counts as an answer for the repair signals, row 8's cap, the failure verdict's once, and what the next Owner reads, never for row 2 or a marker
   - A re-run request, or an answer that no code changes, newer than a request cancels that request, and the session asks the person to confirm before it records either. Refusing such an input instead would leave the person no way to withdraw a request, so the Issue would reach a dead end
 - Re-run request
-  - A record the session writes from the person's reply, separate from an answer, so it starts a Verifier on the same head instead of an Owner, and resets neither cap
-  - oe question accepts it while the Issue waits on the person and the PR's head has no success verdict that verified something, as Counting reads it, or the PR is a draft, so a head held with no verdict, or after an answer that changes no code, can still be judged without an Owner, and a judged head an Owner left unchanged can be marked ready again. An earlier agent that still runs cannot count, because oe start starts no later agent while it runs, as Working marker says
+  - A record the session writes from the person's reply, separate from an answer, that can start a Verifier on the same head and resets neither cap
+  - oe question accepts it while the Issue waits on the person and the PR's head has no success verdict that verified something, as Counting reads it, or the PR is a draft, so a head held with no verdict, or after an answer that changes no code, can still be judged without an Owner, and a judged head an Owner left unchanged can be marked ready again
+  - oe start can start a replacement only after the earlier start's watcher and agent have stopped, as Working marker says. If the earlier Verifier posts a verdict on the same SHA after the request, oe ready can count it under Counting and skip starting a fresh Verifier
   - oe question refuses it while the Issue's PR is merged, because a merged PR's head is never judged again
   - A re-run request newer than the latest answer replaces it, so the answer no longer starts an Owner
-  - It starts a Verifier only when no row above row 11 matches. A failed check or a conflict that came after the hold still starts an Owner at row 8, because judging a head that must change anyway is wasted
+  - Row 11 starts a Verifier only when the head has no verdict newer than the request and no earlier row matches. A failed check or a conflict that came after the hold still starts an Owner at row 8, because judging a head that must change anyway is wasted
   - It may carry a decision, which goes into the decisions section as an answer's does, so an answer that changes no code reaches the Verifier without an Owner start
 - Findings
   - oe verdict replaces one folded block in the PR body, between fixed markers, before it writes the status, so a verdict never exists without its findings
