@@ -188,8 +188,8 @@ JSON
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = start-verifier ]
 
-  # The Epic read, the Issue read, the pull request list, the commit statuses, and the push activity.
-  for read in subIssues "num=5" /pulls /statuses /activity; do
+  # The Epic read, the Issue read, the batched read of the Issue branches, the commit statuses, and the push activity.
+  for read in subIssues "num=5" IssueBranches /statuses /activity; do
     # A cached Issue is not read again, so each run starts without the cache.
     rm -rf "${XDG_CACHE_HOME}"
     GH_FAIL="${read}" run --separate-stderr bash "${oe}" ready o/r 1
@@ -286,7 +286,7 @@ JSON
   read_limit=1
   seconds_for_the_other_reads=3
 
-  for read in subIssues "num=5" /pulls /statuses /activity; do
+  for read in subIssues "num=5" IssueBranches /statuses /activity; do
     started="$(date +%s)"
     GH_HANG="${read}" OE_READ_TIMEOUT="${read_limit}" run --separate-stderr bash "${oe}" ready o/r 1
 

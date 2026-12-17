@@ -86,7 +86,7 @@
 # | conflicting | Whether it conflicts with its base | false |
 # | pushed | When its head was pushed | Same as opened |
 # | no_activity | Whether repository activity lists no push of its head, so a reader falls back to its commit time | false |
-# | pushed_during_read | Whether a new head arrived after the pull request list was read, which the Issue read and the REST read of the pull request see | false |
+# | pushed_during_read | Whether a new head arrived after the pull request list or the batched read of the Issue branches was read, which the Issue read and the REST read of the pull request see | false |
 # | committed | The commit time of its head | Same as opened |
 # | commits | Earlier commits of the pull request, oldest first, each with sha, committed, and optionally checks and verdicts | None |
 # | checks | Check name to result on its head | No checks |
