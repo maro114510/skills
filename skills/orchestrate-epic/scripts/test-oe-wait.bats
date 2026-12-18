@@ -661,6 +661,23 @@ JSON
   [ "$(issue_reads_of 5)" -eq 2 ]
 }
 
+@test "a dependency that completes between two calls makes the next call read the Issue again, with nothing else changed" {
+  github <<'JSON'
+{"issues": [{"number": 5, "blocked_by": [{"number": 4, "state": "open"}]}]}
+JSON
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-dependencies ]
+  jq '.issues[0].blocked_by[0].state = "completed"' "${OE_GITHUB}" >"${OE_GITHUB}.new" &&
+    mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+  [ "$(issue_reads_of 5)" -eq 2 ]
+}
+
 @test "a head that reaches 10 minutes with no checks between two calls makes the next call read the Issue again, with nothing else changed" {
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:55"}]}]}

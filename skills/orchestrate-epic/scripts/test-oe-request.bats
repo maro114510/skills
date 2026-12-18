@@ -401,6 +401,16 @@ $(marker owner 07:20)" '[{"by": "OWNER", "at": "07:30", "body": "<!-- oe:answer 
 
 # oe ready
 
+@test "a request that oe question writes after the push of the PR's head makes oe ready start an Owner" {
+  issue "${criteria_body}" '[]' '[]'
+  [ "$(action_of_5)" = start-verifier ]
+
+  run bash "${oe}" question o/r 5 --request "Rename the flag"
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of_5)" = start-owner ]
+}
+
 @test "oe ready starts an Owner when a request is newer than the push of the PR's head" {
   issue "${criteria_body}" '[{"by": "OWNER", "at": "07:30", "body": "<!-- oe:request -->\nRename the flag"}]' '[]'
 

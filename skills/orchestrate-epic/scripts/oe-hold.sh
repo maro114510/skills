@@ -14,6 +14,7 @@
 #
 #   <!-- oe:hold -->
 #   <!-- session=<ID> harness=<harness> -->
+#   <!-- pr=<number> -->
 #   ### The orchestrate-epic session holds this Issue for the person
 #
 #   <reason>
@@ -23,6 +24,8 @@
 #
 # - The hidden line names the session that ran this command and its harness, read as oe start reads them for the working marker,
 #   so a person traces the hold to that session's log. A field that is unknown is left out, and so is the line when both are.
+# - The pr line is written only when the reason is exactly the one oe ready gives for a PR that merged with the Issue open, `PR #<number> merged; the Issue is still open`.
+#   It names that PR, so oe ready releases the merged PR only for an answer to this hold, and not for an answer to another hold or question.
 #
 # Exit codes
 #
@@ -75,7 +78,11 @@ fi
 
 err="$(mktemp)" || fail "mktemp failed"
 trap 'rm -f "${err}"' EXIT
-url="$(gh api -X POST "repos/${repo}/issues/${n}/comments" -f body="$(record_marker hold)$(session_line)
+merged_pr=""
+if [[ "${reason}" =~ ^PR\ \#([1-9][0-9]*)\ merged\;\ the\ Issue\ is\ still\ open$ ]]; then
+  merged_pr=$'\n'"<!-- pr=${BASH_REMATCH[1]} -->"
+fi
+url="$(gh api -X POST "repos/${repo}/issues/${n}/comments" -f body="$(record_marker hold)$(session_line)${merged_pr}
 ${heading}
 
 ${reason}

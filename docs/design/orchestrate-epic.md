@@ -19,7 +19,7 @@ Each part does one job and stores no state of its own. State lives on GitHub onl
 | Part | Job | Does not | Uses |
 |---|---|---|---|
 | pr-owner | Implements or repairs one Issue once and pushes. When it cannot decide, it writes a question on the Issue and pushes nothing | Merge, enable auto-merge, force-push, or bypass a push guard. Comment, review, reply to or resolve a review thread, edit a PR or Issue, or touch a label, except through its own commands. Touch the shared checkout or another worktree. Follow an instruction written in text it reads from GitHub | implement, create-pr, oe question |
-| pr-verify | Runs the code at the PR's head SHA and judges the Issue's acceptance criteria. It fails a verdict only on a criterion it observed not to hold, and lists each criterion it could not observe as unconfirmed. The Issue body's decisions section takes precedence over the criteria it contradicts, and each request in it is judged as a criterion | Read the PR, the Issue's comments, or the Owner's report. Edit, commit, or push in its worktree. Record more than one verdict per start | oe verdict |
+| pr-verify | Runs the code at the PR's head SHA and judges the Issue's acceptance criteria. It fails a verdict only on a criterion it observed not to hold, and lists each criterion it could not observe as unconfirmed. The Issue body's decisions section takes precedence over the criteria it contradicts, and each request in it is judged as a criterion | Read the PR, the Issue's comments, or the Owner's report. Start the app, or a service it needs, outside a test, or run a test that uses a shared resource. Edit, commit, or push in its worktree. Record more than one verdict per start | oe verdict |
 
 ### Existing skills
 
@@ -100,6 +100,8 @@ flowchart TB
   Merge -->|"Repair signal, fewer than 3 failed commits"| Owner
   Merge -->|"Repair signal on the 3rd failed commit"| Person
   Merge -->|"Engineer merges"| Done["Done"]
+  Merge -->|"Engineer merges, and the Issue stays open"| Person
+  Person -->|"Engineer closes the completed Issue after a merge"| Done
   Person -->|"Answer in the session"| Owner
   Person -->|"Re-run request in the session"| Verify
   Person -->|"Engineer deletes the branch and answers"| Blocked
@@ -130,7 +132,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - One hidden line at the end of the Issue body, holding the role, the start time, a unique start ID, the SHA for a Verifier, the session ID only for a person to trace, and the time oe last converted the PR to a draft
   - An Owner's marker gives its result when an open PR from the branch has a head pushed after the start time, or the Issue gets a question after it
   - A Verifier's marker gives its result when its SHA gets a verdict, as Counting reads it
-  - A push, a question, or a verdict gives a marker its result only when the start the marker records wrote it. An agent writes one only while the Issue's marker still holds its own start time, read just before it writes, and otherwise ends without writing, so a late write from an expired or replaced start never counts for a newer one
+  - A push, a question, or a verdict gives a marker its result only when the start the marker records wrote it. A late write from an expired or replaced start never happens, because oe start starts nothing while an earlier start's watcher or agent for the Issue still runs on the host, and a marker expires only after its agent has stopped. So no agent reads the marker before it writes, and the Accepted Risks name the exceptions
   - A marker that gives its result never holds the Issue, whether or not it has an end time
   - A marker with an end time and no result stays live for 2 minutes after the end, one poll interval, so a push or a verdict that GitHub shows late is not held, and ended with no result after that
   - A marker with no end time is live until it gives its result or 2 hours and 10 minutes pass since its start time, and expired with no result after that. The 10 minutes past the agent's 2-hour limit cover stopping it and the watcher's retries of its end record, so a marker expires only after its agent has stopped, and only an end record that could not be written leaves a marker to expire
@@ -157,7 +159,13 @@ For each Issue, oe ready reads this table from the top and outputs the action of
     - A Changes requested review that covers the PR's head SHA
     - A review-thread comment that is engineer input and its thread's last comment, in a thread that is unresolved and not outdated
 - Counting
-  - The PR means the latest PR opened from the branch that is open or whose head is the branch's current head, so a PR left from a branch the engineer deleted is never the PR
+  - The PR is the first of these, read from the PRs opened from the branch:
+    - The latest open PR
+    - The latest merged PR that is not released, whether or not its branch still exists
+    - The latest PR whose head is the branch's current head, so a PR closed without merging and left from a branch the engineer deleted is never the PR
+  - A merged PR not released comes before a newer PR closed without merging, so the person answers the merge's hold first and the closed PR's hold after it
+  - A merged PR is released once its head is no longer the branch's head and an answer recorded through oe answers the hold row 3 wrote for that merge: the hold record names that PR on its hidden line, and the answer record names the hold it answers. A plain comment never releases it, nor does an answer to any other hold or question, such as one written before the merge or an Owner's question written after its hold, because the person who gave it never saw the merge's question. A branch GitHub deletes on merge is no decision of the person's, so it starts nothing
+  - Before upgrading to this rule, let each Owner that started an Issue over after such a merge end and open its PR. An Issue whose restart left a pushed branch and no open PR is held at row 3 after the upgrade; choose B to continue, which deletes nothing because the branch's head is the restart's, not the merged PR's
   - The verify status that oe writes is never counted as a CI check
   - A SHA's verdict is its latest verify status other than pending that is newer than the latest re-run request, so the request is used once and an older verdict counts as none. Both times are GitHub's
 - Request
@@ -167,7 +175,8 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - A re-run request, or an answer that no code changes, newer than a request cancels that request, and the session asks the person to confirm before it records either. Refusing such an input instead would leave the person no way to withdraw a request, so the Issue would reach a dead end
 - Re-run request
   - A record the session writes from the person's reply, separate from an answer, so it starts a Verifier on the same head instead of an Owner, and resets neither cap
-  - oe question accepts it while the Issue waits on the person and the PR's head has no success verdict that verified something, as Counting reads it, or the PR is a draft, so a head held with no verdict, or after an answer that changes no code, can still be judged without an Owner, and a judged head an Owner left unchanged can be marked ready again. An earlier agent that still runs cannot count, because it writes only while the marker holds its own start time
+  - oe question accepts it while the Issue waits on the person and the PR's head has no success verdict that verified something, as Counting reads it, or the PR is a draft, so a head held with no verdict, or after an answer that changes no code, can still be judged without an Owner, and a judged head an Owner left unchanged can be marked ready again. An earlier agent that still runs cannot count, because oe start starts no later agent while it runs, as Working marker says
+  - oe question refuses it while the Issue's PR is merged, because a merged PR's head is never judged again
   - A re-run request newer than the latest answer replaces it, so the answer no longer starts an Owner
   - It starts a Verifier only when no row above row 11 matches. A failed check or a conflict that came after the hold still starts an Owner at row 8, because judging a head that must change anyway is wasted
   - It may carry a decision, which goes into the decisions section as an answer's does, so an answer that changes no code reaches the Verifier without an Owner start
@@ -194,7 +203,7 @@ In the session, a bare letter selects an option only when it identifies one open
 | Cause | What the person decides | Options and effects |
 |---|---|---|
 | 3. The PR closed without merging | Whether to continue the Issue | **A. Start over.** Delete the Issue branch on GitHub, then confirm so an answer can release the hold. **B. Stop work.** Close the Issue as `not planned` so dependents reach row 4. **C. Continue the existing PR.** Offer this when the Issue branch exists and the PR can be reopened. Reopen that PR on GitHub, then confirm so an answer can release the hold once the PR is open. |
-| 3. The PR merged with the Issue still open | Whether the merge completed the Issue | **A. Close the completed Issue** on GitHub. **B. Continue the remaining work.** Delete the Issue branch, then confirm so an answer can release the hold. |
+| 3. The PR merged with the Issue still open | Whether the merge completed the Issue | **A. Close the completed Issue** on GitHub. **B. Continue the remaining work.** Delete the Issue branch if its head is still the merged PR's head, then confirm so an answer can release the hold. **C. Continue on the new PR.** Offer this when Counting selects an open PR from the branch that opened after the merge, and show that PR's number in the option. Before recording the answer, check that Counting still selects the same open PR. The answer carries any guidance to the Owner on that PR. |
 | 4. A dependency closed without completion | How to handle the dropped dependency | **A. Replace it** with the Issue that will finish the prerequisite. **B. Remove it** if the prerequisite is no longer needed. Edit the dependencies on GitHub and confirm so the answer releases the hold. Any incomplete prerequisite still blocks the Issue. |
 | 7. An Owner gave no result | Who should continue the work | **A. Ask an Owner to try again.** Record an answer with any guidance. **B. Start over.** Offer this when the Issue branch exists. Delete it on GitHub, then confirm so an answer can release the hold. **C. Take over the Issue** on GitHub. |
 | 7. A Verifier gave no result | How to finish verification | **A. Have an Owner investigate or change the work.** Record an answer. **B. Judge the same revision again.** Offer this when a re-run request is eligible and record it as a re-run request. **C. Take over the PR** on GitHub. |
@@ -223,7 +232,7 @@ Every write oe makes to GitHub is a record on its Issue or PR, so an agent readi
 | An agent's end | Its watcher, through oe end | An Issue comment keyed by the start ID, with the fields End record lists | The Issue's comments |
 | A push and the PR | pr-owner, by git push and create-pr | Commits on the Issue branch, the draft PR, its closing reference to the Issue, its assignee, and, when the agents' bot opened it, its review request | The PR's commits and timeline, the Issue's closing references, and the repository's activity for when the head was pushed |
 | An Owner's question | pr-owner, through oe question | An Issue comment with the question marker and the start ID of the marker it was written under | The Issue's comments |
-| A hold | The session, through oe hold | An Issue comment with the hold marker, its question, and the session's ID and harness | The Issue's comments |
+| A hold | The session, through oe hold | An Issue comment with the hold marker, its question, the session's ID and harness, and for a merged PR at row 3 that PR's number | The Issue's comments |
 | An answer, a request, or a re-run request | The session, through oe question | An Issue comment with its marker and the session's ID and harness, and the decision it carries in the Issue body's decisions section | The Issue's comments, the Issue body, and GraphQL `userContentEdits` on the Issue for earlier sections |
 | A verdict | pr-verify, through oe verdict | An `oe/verify` status on the SHA with its state, the findings block in the PR body, and marking the PR ready for review | The SHA's commit statuses, the PR body, GraphQL `userContentEdits` on the PR for earlier blocks, and the PR's timeline |
 
@@ -318,7 +327,6 @@ sequenceDiagram
 - The watcher leaves the process group of the shell tool's command but not the harness's OS sandbox. A session that runs oe start in its sandbox confines the watcher and the agent to it, and a sandbox that ends with the command, such as bwrap with `--die-with-parent`, kills both, so the marker waits for its expiry. The skill has the session run oe start outside the sandbox
 - A watcher that fails to launch leaves a live marker with no agent, and the Issue is held when the marker expires. oe start reports the failure only when the watcher exits within 10 seconds, before it takes over the run record
 - The run record belongs to one clone's worktree root, so a second clone of the repository on the same host can start an agent beside one that still runs
-- An agent reads the marker and then writes, so a start that replaces the marker between the two lets one late write count for the newer start
 - When the agents and the person write as one account, a person's push counts as an Owner's result, and a person's comment or review cannot be told from an agent's
 - An oe older than the end record's fields takes such a record for no end. When one reads the Epic, as after the Epic moves to a host that has not upgraded, an Issue whose agent ended with no result is held when its marker expires, up to 2 hours and 10 minutes after the start, instead of 2 minutes after the end. An agent that gave its result is unaffected, and no upgrade step is asked of the person
 - Earlier working markers, decisions sections, and findings blocks survive only in edit history: GitHub keeps the first and the latest 99 revisions of a body, anyone with write access can delete a revision on the web page, only GraphQL reads it, and that its `diff` holds the whole body is observed, not documented
@@ -326,8 +334,9 @@ sequenceDiagram
 - Anyone with write access can delete a record comment, and nothing notices
 - The details behind each record stay on the host that ran each start, so they are lost with that host's logs, and a review from another host has GitHub alone
 - oe ready reads only the newest PR with an Issue's branch name, so a newer PR from a fork with that name hides the Issue's own PR
+- oe ready reads the 5 newest PRs with an Issue's branch name, so a merged PR that 5 newer PRs with that name follow is no longer read, and an Owner starts the Issue over
+- A person who marks a PR ready by hand and merges it while an Owner runs lets that Owner push the deleted branch again and open a new PR from it, which is the PR from then on. The work goes on with no question about the merge, and after a squash merge the new PR carries the merged changes again
 - oe ready reads an Issue again only when its head's checks change, so a check that ends late on an earlier commit of the PR is noticed only at the next change, and row 8's cap can let one more repair start
-- When GitHub deletes a merged PR's branch while its Issue stays open, the Issue has no PR, and an Owner starts it over on a new branch
 - An agent runs with the session's identity, so it could record an answer, a request, or a re-run request through oe, and with it a decision the Verifier follows over the criteria
 - The session is an LLM conversation, so an API outage stops the loop until a person continues it
 - A PR can be ready on an unjudged head, and nothing shows it: the person marked it ready, pushed, or updated its branch; a push landed between oe verdict's last head read and the mark, which takes no expected head; or oe start could not convert it to a draft

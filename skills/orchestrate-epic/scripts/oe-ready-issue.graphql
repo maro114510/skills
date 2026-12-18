@@ -19,7 +19,7 @@ query($owner: String!, $repo: String!, $num: Int!, $branch: String!, $ref: Strin
     }
     # The head the branch has now picks the PR, as issue_state in oe-ready.jq says.
     ref(qualifiedName: $ref) { name target { oid } }
-    # The PR is the newest one that is open or whose head is the branch's head, so a few newer closed ones may come first.
+    # The PR is the newest one that is open, merged and not released, or whose head is the branch's head, so a few newer closed ones may come first.
     # Each one more costs about one rate-limit point.
     pullRequests(headRefName: $branch, first: 5, orderBy: {field: CREATED_AT, direction: DESC}) {
       totalCount

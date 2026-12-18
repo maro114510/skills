@@ -141,6 +141,81 @@ owner_answers_filter() {
 ### Answer to the question, recorded by the orchestrate-epic session" ]
 }
 
+# Sets Issue 5 to a branch with no PR and one hold by an author with the association $1, and, when $2 and $3 are given, the login $2 and the account type $3.
+hold_by() {
+  jq -n --arg by "$1" --arg login "${2:-}" --arg type "${3:-}" \
+    '{default_branch: {checks: {test: "success"}}, issues: [{number: 5, branch: true, comments: [
+      {by: $by, at: "07:30", body: "<!-- oe:hold -->\nPR #50 was closed without merging"}
+        + (if $login == "" then {} else {login: $login, type: $type} end)]}]}' >"${OE_GITHUB}"
+}
+
+# Prints how many comments on Issue 5 pr-owner's Answers read keeps, with OE_BOT taken from git config as its SKILL.md takes it.
+# Prints nothing when the read cannot be taken from SKILL.md, so a count of none never passes by default.
+owner_kept() {
+  local filter
+  filter="$(owner_answers_filter)" || return 1
+  OE_BOT="$(git config --get skills.bot)" gh api repos/o/r/issues/5/comments --paginate --jq "${filter}" | jq -s length
+}
+
+@test "a hold by an OWNER is trusted by both oe ready and pr-owner's Answers read" {
+  hold_by OWNER
+
+  [ "$(action_of_5)" = wait-answer ]
+  [ "$(owner_kept)" -eq 1 ]
+}
+
+@test "a hold by a MEMBER is trusted by both oe ready and pr-owner's Answers read" {
+  hold_by MEMBER
+
+  [ "$(action_of_5)" = wait-answer ]
+  [ "$(owner_kept)" -eq 1 ]
+}
+
+@test "a hold by a COLLABORATOR is trusted by both oe ready and pr-owner's Answers read" {
+  hold_by COLLABORATOR
+
+  [ "$(action_of_5)" = wait-answer ]
+  [ "$(owner_kept)" -eq 1 ]
+}
+
+@test "a hold by a CONTRIBUTOR is trusted by neither oe ready nor pr-owner's Answers read" {
+  hold_by CONTRIBUTOR
+
+  [ "$(action_of_5)" = start-owner ]
+  [ "$(owner_kept)" -eq 0 ]
+}
+
+@test "a hold by an author with no association is trusted by neither oe ready nor pr-owner's Answers read" {
+  hold_by NONE
+
+  [ "$(action_of_5)" = start-owner ]
+  [ "$(owner_kept)" -eq 0 ]
+}
+
+@test "a hold by the agents' bot is trusted by both oe ready and pr-owner's Answers read" {
+  git config --global skills.bot example
+  hold_by NONE example Bot
+
+  [ "$(action_of_5)" = wait-answer ]
+  [ "$(owner_kept)" -eq 1 ]
+}
+
+@test "a hold by a user whose login is the agents' bot's is trusted by neither oe ready nor pr-owner's Answers read" {
+  git config --global skills.bot example
+  hold_by NONE example User
+
+  [ "$(action_of_5)" = start-owner ]
+  [ "$(owner_kept)" -eq 0 ]
+}
+
+@test "a hold by a bot other than the agents' bot is trusted by neither oe ready nor pr-owner's Answers read" {
+  git config --global skills.bot example
+  hold_by NONE other Bot
+
+  [ "$(action_of_5)" = start-owner ]
+  [ "$(owner_kept)" -eq 0 ]
+}
+
 @test "the person's answer in a clone that opts in writes the decision and comment with the person's token" {
   git init -q
   git config skills.bot 'example[bot]'
@@ -411,4 +486,34 @@ ${decisions_note}
 
   [ "${status}" -eq 0 ]
   [ "$(comment_count)" -eq 2 ]
+}
+
+@test "a merged PR whose branch GitHub deleted is held until the person answers the hold written for that merge, then an Owner starts over" {
+  printf '%s\n' '{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}' >"${OE_GITHUB}"
+
+  run bash "${oe}" ready o/r 1
+  IFS=$'\t' read -r _ action _ command _ <<<"${lines[0]}"
+  [ "${action}" = hold ]
+  eval "${command}" >/dev/null
+  [ "$(action_of_5)" = wait-answer ]
+
+  run --separate-stderr bash "${oe}" question o/r 5 --answer "Continue the remaining work"
+  [ "${status}" -eq 0 ]
+
+  run bash "${oe}" ready o/r 1
+  IFS=$'\t' read -r _ action reason _ <<<"${lines[0]}"
+  [ "${action} ${reason}" = "start-owner no PR yet" ]
+}
+
+@test "a merged PR is held again when the person answers an Owner's question that came after the hold of the merge" {
+  printf '%s\n' '{"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}]}' >"${OE_GITHUB}"
+  bash "${oe}" ready o/r 1 | while IFS=$'\t' read -r _ _ _ command _; do eval "${command}" >/dev/null; done
+  ask
+  run --separate-stderr bash "${oe}" question o/r 5 --answer A
+  [ "${status}" -eq 0 ]
+
+  run bash "${oe}" ready o/r 1
+  IFS=$'\t' read -r _ action reason _ <<<"${lines[0]}"
+
+  [ "${action} ${reason}" = "hold PR #50 merged; the Issue is still open" ]
 }
