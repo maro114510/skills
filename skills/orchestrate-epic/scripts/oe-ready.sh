@@ -55,7 +55,8 @@
 # Reads, in order
 #
 # 1. The Epic read gives the default branch name and the child Issues.
-# 2. The open pull request list gives the head of each Issue branch.
+# 2. One batched read gives the head of each open Issue's branch and each open pull request from it in this repository, with that pull request's head.
+#    It never lists the repository's open pull requests, so it does not grow with their number.
 # 3. Commit statuses give the verdicts on each head, with the time of each.
 # 4. Repository activity gives the push time of each head.
 # 5. One read per open Issue gives everything else, the working marker in its body included.
@@ -64,7 +65,7 @@
 #    If its Verifier marker's SHA is no open pull request head, commit statuses give that SHA's verdicts, as read 3 does for a head.
 # 6. With the cache, one light read of each open pull request gives its update time, whether it conflicts,
 #    whether it is a draft, its review threads, and the state of its head's checks.
-#    One batched read gives the current branch heads of open Issues, including those with no open pull request.
+#    Read 2's branch heads cover open Issues with no open pull request too.
 #    Commit statuses give the verdict of the Verifier marker's SHA that the cached line read apart from the heads.
 #    An open Issue is read again when its update time, its dependencies, its branch, the head of its pull request, that head's verdict or its time,
 #    the verdict or its time on that marker's SHA, or the light read changed,
@@ -270,12 +271,28 @@ if [[ ${#issues[@]} -gt 0 ]]; then
   done < <(printf '%s\n' "${issues[@]}" | sort -n -u)
 fi
 
-# Read 2: the head of each open Issue branch in this repository.
-pulls="$(gh_read api "repos/${repo}/pulls?state=open&per_page=100" --paginate --jq '.[]
-  | select((.head.repo.full_name // "" | ascii_downcase) == ("'"${repo}"'" | ascii_downcase)
-    and (.head.ref | test("^'"${branch_prefix}"'[1-9][0-9]*$")))
-  | "\(.head.ref | ltrimstr("'"${branch_prefix}"'"))\t\(.head.sha)\t\(.number)"' 2>"${err}")" ||
-  fail "pull request list read failed: $(head -n1 "${err}")"
+# Read 2: one batched read of the head of each open Issue branch, with its open pull requests, newest first.
+# It never lists the repository's open pull requests, which would take one page per 100 of them.
+# A merged PR that no answer released, and a closed PR whose head matches the Issue branch, can still decide an action, as oe-ready.jq's issue_state reads them,
+# so the full Issue reads below provide those, and the branch heads here let the cache skip an unchanged Issue.
+branch_refs='{}'
+branch_fields="$(jq -r --arg prefix "refs/heads/${branch_prefix}" '
+  to_entries[] | select(.value.state == "OPEN")
+  | "issue_\(.key): ref(qualifiedName: \"\($prefix)\(.key)\") { target { oid } associatedPullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number headRefOid headRefName headRepository { nameWithOwner } baseRepository { nameWithOwner } } } }"' <<<"${epic_facts}")"
+if [[ -n "${branch_fields}" ]]; then
+  branch_query="$(printf "query IssueBranches(\$owner: String!, \$repo: String!) { repository(owner: \$owner, name: \$repo) {\n%s\n} }" \
+    "${branch_fields}")"
+  branch_refs="$(gh_read api graphql -f query="${branch_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
+    --jq '.data.repository // {}' 2>"${err}")" || fail "branch head read failed: $(head -n1 "${err}")"
+fi
+# A pull request whose branch lives in a fork, or that merges into another repository, is never the Issue's.
+pulls="$(jq -r --arg repo "${repo}" --arg prefix "${branch_prefix}" '
+  to_entries[] | (.key | ltrimstr("issue_")) as $n | .value.associatedPullRequests.nodes[]?
+  | select((.headRepository.nameWithOwner // "" | ascii_downcase) == ($repo | ascii_downcase)
+    and (.baseRepository.nameWithOwner // "" | ascii_downcase) == ($repo | ascii_downcase)
+    and .headRefName == $prefix + $n)
+  | "\($n)\t\(.headRefOid)\t\(.number)"' <<<"${branch_refs}" 2>"${err}")" ||
+  fail "branch head read failed: $(head -n1 "${err}")"
 
 # Read 3 for the commit $1.
 # Statuses come newest first, so the first verdict status that is not pending is the latest verdict.
@@ -311,21 +328,6 @@ while IFS=$'\t' read -r n sha pr; do
   pr_heads+="\"${sha}\": {verdicts: [${verdicts%,}], pushed: ${pushed:-null}},"
   heads+="${n}"$'\t'"${sha}"$'\t'"${pr}"$'\t'"${verdict}"$'\t'"${verdict_at}"$'\n'
 done <<<"${pulls}"
-
-# A merged PR that no answer released, and a closed PR whose head matches the Issue branch, can still decide an action, as oe-ready.jq's issue_state reads them.
-# With no branch snapshot, the full Issue reads below provide the actions and their branch heads.
-branch_refs='{}'
-if [[ -n "${cache}" && -d "${cache}" ]]; then
-  branch_fields="$(jq -r --arg prefix "refs/heads/${branch_prefix}" '
-    to_entries[] | select(.value.state == "OPEN")
-    | "issue_\(.key): ref(qualifiedName: \"\($prefix)\(.key)\") { target { oid } }"' <<<"${epic_facts}")"
-  if [[ -n "${branch_fields}" ]]; then
-    branch_query="$(printf "query IssueBranches(\$owner: String!, \$repo: String!) { repository(owner: \$owner, name: \$repo) {\n%s\n} }" \
-      "${branch_fields}")"
-    branch_refs="$(gh_read api graphql -f query="${branch_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
-      --jq '.data.repository // {}' 2>"${err}")" || fail "branch head read failed: $(head -n1 "${err}")"
-  fi
-fi
 
 # Prints what an open Issue's action rests on, as one line of JSON, with the light read of its open pull request, read 6, when it has one.
 # It prints the same line while nothing has changed that the action rests on, except a time that decides it.

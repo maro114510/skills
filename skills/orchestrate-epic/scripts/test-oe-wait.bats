@@ -191,6 +191,16 @@ JSON
   [ "$(action_of 5)" = start-owner ]
 }
 
+# Saves a state where PR 15 of Issue 5 passed its checks and waits for a Verifier, so oe ready reads its head's statuses through REST.
+pr_15_ready_to_verify() {
+  github <<'JSON'
+{
+  "default_branch": {"checks": {"test": "success"}},
+  "issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "success"}}]}]
+}
+JSON
+}
+
 # Saves a state where Issue 5 has no branch yet and nothing blocks it.
 issue_5_ready_to_claim() {
   github <<'JSON'
@@ -392,24 +402,24 @@ utc_time() {
 }
 
 @test "an exhausted REST bucket alone does not end the wait: it shows the reset time, reads again only after it, and then returns the next actions" {
-  issue_5_ready_to_claim
-  reset_in_two_seconds="$(($(date +%s) + 2))"
+  pr_15_ready_to_verify
+  reset_in_five_seconds="$(($(date +%s) + 5))"
 
-  GH_REST_RATE_LIMIT_UNTIL="${reset_in_two_seconds}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 60
+  GH_REST_RATE_LIMIT_UNTIL="${reset_in_five_seconds}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 60
 
   [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-owner ]
-  [ "$(date +%s)" -ge "${reset_in_two_seconds}" ]
+  [ "$(action_of 5)" = start-verifier ]
+  [ "$(date +%s)" -ge "${reset_in_five_seconds}" ]
   # With no poll interval, a wait that ignored the reset would have read many times before it.
   [ "$(wc -l <"${OE_GITHUB}.polls")" -eq 2 ]
   case "${stderr}" in
-  *"REST rate limit"*"$(utc_time "${reset_in_two_seconds}")"*) ;;
+  *"REST rate limit"*"$(utc_time "${reset_in_five_seconds}")"*) ;;
   *) return 1 ;;
   esac
 }
 
 @test "an exhausted REST bucket that resets after the timeout ends the wait at the timeout with an error and no next actions, after showing the reset time" {
-  issue_5_ready_to_claim
+  pr_15_ready_to_verify
   reset_in_an_hour="$(($(date +%s) + 3600))"
   started="$(date +%s)"
 
@@ -425,7 +435,7 @@ utc_time() {
 }
 
 @test "a failed rate limit read is an ordinary failed read: the wait shows no reset time and reads again at the next poll interval" {
-  issue_5_ready_to_claim
+  pr_15_ready_to_verify
   reset_in_an_hour="$(($(date +%s) + 3600))"
   started="$(date +%s)"
 
