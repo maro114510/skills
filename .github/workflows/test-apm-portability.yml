@@ -36,7 +36,7 @@ jobs:
     name: APM install (${{ matrix.target }})
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: validate-static
+    # The install runs read nothing from the static validator, so waiting for it only added its run to the wait.
     strategy:
       fail-fast: false
       matrix:
