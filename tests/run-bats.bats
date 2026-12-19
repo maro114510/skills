@@ -113,3 +113,71 @@ suite() {
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"ok skills/a/scripts/test-a.bats"* ]] || false
 }
+
+# cases_suite <path> <case name>...: writes a bats file whose case named <case name> appends its own name to $MARKS.
+cases_suite() {
+  local path="$1" name
+  shift
+  printf '#!/usr/bin/env bats\n' >"${repo}/${path}"
+  for name in "$@"; do
+    # shellcheck disable=SC2016 # "${MARKS}" expands in the fixture case, not here.
+    printf '@test "%s" {\n  echo "%s" >> "${MARKS}"\n}\n' "${name}" "${name}" >>"${repo}/${path}"
+  done
+}
+
+@test "run-bats with a shard runs every case across all shards exactly once, naming each file its share holds" {
+  marks="${BATS_TEST_TMPDIR}/marks"
+  mkdir -p "${marks}"
+  cases_suite skills/a/scripts/test-a.bats "a1" "a (b) [c] {d} | e + f*g?" "a3" "a4"
+  cases_suite tests/top.bats "t1" "t1 two"
+  for shard in 1 2; do
+    MARKS="${marks}/${shard}" run bash "${runner}" "${shard}/2"
+    [ "${status}" -eq 0 ]
+    [[ "${output}" == *"ok skills/a/scripts/test-a.bats"* ]] || false
+    [[ "${output}" == *"ok tests/top.bats"* ]] || false
+  done
+  sort "${marks}/1" "${marks}/2" >"${marks}/all"
+  [ "$(wc -l <"${marks}/all" | tr -d ' ')" -eq 6 ]
+  [ -z "$(uniq -d "${marks}/all")" ]
+  [[ "$(cat "${marks}/all")" == *"a (b) [c] {d} | e + f*g?"* ]] || false
+}
+
+@test "run-bats with a shard fails only the shard whose share holds a failing case" {
+  printf '#!/usr/bin/env bats\n@test "p" { true; }\n@test "q" { false; }\n@test "r" { true; }\n' \
+    >"${repo}/skills/a/scripts/test-a.bats"
+  run bash "${runner}" 1/2
+  first_status="${status}"
+  first_output="${output}"
+  run bash "${runner}" 2/2
+  second_status="${status}"
+  second_output="${output}"
+  if [ "${first_status}" -eq 0 ]; then
+    [ "${second_status}" -ne 0 ]
+  else
+    [ "${first_status}" -ne 0 ]
+    [ "${second_status}" -eq 0 ]
+  fi
+  [[ "${first_output}${second_output}" == *"FAIL skills/a/scripts/test-a.bats"* ]] || false
+}
+
+@test "run-bats with a shard starts no bats process for a file that holds none of its cases" {
+  suite skills/a/scripts/test-a.bats true
+  run bash "${runner}" 2/3
+  [ "${status}" -eq 0 ]
+  [[ "${output}" != *"ok skills/a/scripts/test-a.bats"* ]] || false
+  [[ "${output}" != *"FAIL"* ]] || false
+  run bash "${runner}" 1/3
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"ok skills/a/scripts/test-a.bats"* ]] || false
+}
+
+@test "run-bats rejects a malformed or out-of-range shard before running any suite" {
+  marks="${BATS_TEST_TMPDIR}/marks"
+  mkdir -p "${marks}"
+  suite skills/a/scripts/test-a.bats "echo ran >> ${marks}/ran"
+  for bad in 0/2 3/2 1/0 a/2 1/2/3 /2 1/ -1/2 1/-2; do
+    run bash "${runner}" "${bad}"
+    [ "${status}" -eq 2 ]
+    [ ! -e "${marks}/ran" ]
+  done
+}
