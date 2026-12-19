@@ -34,28 +34,41 @@ concurrency:
 
 jobs:
   # Test files are discovered, so adding one needs no workflow change.
+  # The shards split every suite's cases between parallel runners; the shard list length must equal total,
+  # and every shard runs the same command as a local full run with a shard argument, so all of them pass or fail together.
   bats-tests:
-    name: Bats script tests
+    name: Bats script tests (${{ matrix.shard }}/${{ matrix.total }})
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        total: [10]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # tests/bats-version is the one place the version lives; tests/run-bats.sh warns a local run when its bats differs.
-      - name: Install bats
-        run: |
-          version="$(tr -d '[:space:]' < tests/bats-version)"
-          git clone --quiet --depth 1 --branch "v${version}" -c advice.detachedHead=false https://github.com/bats-core/bats-core.git "${RUNNER_TEMP}/bats-core"
-          sudo "${RUNNER_TEMP}/bats-core/install.sh" /usr/local
-          bats --version
-
       # tests/release.bats generates Release notes with the same git-cliff version the release workflow installs.
-      - name: Install git-cliff
-        run: pipx install git-cliff==2.14.2
+      # Both installs run at once because neither reads the other's files, and each shard pays for them.
+      - name: Install bats and git-cliff
+        run: |
+          set -euo pipefail
+          (
+            version="$(tr -d '[:space:]' < tests/bats-version)"
+            git clone --quiet --depth 1 --branch "v${version}" -c advice.detachedHead=false https://github.com/bats-core/bats-core.git "${RUNNER_TEMP}/bats-core"
+            sudo "${RUNNER_TEMP}/bats-core/install.sh" /usr/local
+            bats --version
+          ) &
+          pipx install git-cliff==2.14.2 &
+          wait
 
       # The same command a local run uses, so a green local run predicts this job.
-      - name: Run every skills/**/*.bats and tests/*.bats suite
-        run: tests/run-bats.sh
+      # Eight files at a time on a four-core runner, because a case spends most of its time waiting on the processes it starts.
+      - name: Run this shard's share of every skills/**/*.bats and tests/*.bats suite
+        run: tests/run-bats.sh "${{ matrix.shard }}/${{ matrix.total }}"
+        env:
+          BATS_JOBS: 8
 
   shellcheck:
     name: ShellCheck
