@@ -6,7 +6,8 @@
 # | epic | none | The Epic read |
 # | issue | Issue number | The read of one Issue |
 # | head | Pull request number | The light read of one open pull request: its update time, mergeability, draft state, review threads, and the checks on its head |
-# | pulls | none | The open pull request list |
+# | pulls | none | The open pull request list, with the Issue branches' first and other_open_pull_requests after them |
+# | issue_branches | The IssueBranches query | The head of each Issue branch it names, with every open pull request from that branch, a fork's with the same name included |
 # | statuses | Commit SHA | The commit statuses on that commit, newest first |
 # | activity | Branch name | The pushes to that branch |
 # | repo | none | The repository, naming its default branch |
@@ -42,6 +43,7 @@
 # | default_branch.statuses | Status context to state | No statuses |
 # | issues | The child Issues of the Epic | No Issues |
 # | older_children | How many more child Issues GitHub leaves out of the Epic read | 0 |
+# | other_open_pull_requests | How many open pull requests from branches that are no Issue's the repository holds | 0 |
 # | written_statuses | Commit statuses oe wrote, newest first, each with sha, context, state, description, and target_url | None |
 # | branch_updates | Numbers of the pull requests whose branch a branch update moved, written by the fake, never read | None |
 # | converted_to_draft | Numbers of the pull requests a conversion to a draft changed, written by the fake, never read | None |
@@ -84,7 +86,7 @@
 # | conflicting | Whether it conflicts with its base | false |
 # | pushed | When its head was pushed | Same as opened |
 # | no_activity | Whether repository activity lists no push of its head, so a reader falls back to its commit time | false |
-# | pushed_during_read | Whether a new head arrived after the pull request list was read, which the Issue read and the REST read of the pull request see | false |
+# | pushed_during_read | Whether a new head arrived after the pull request list or the batched read of the Issue branches was read, which the Issue read and the REST read of the pull request see | false |
 # | committed | The commit time of its head | Same as opened |
 # | commits | Earlier commits of the pull request, oldest first, each with sha, committed, and optionally checks and verdicts | None |
 # | checks | Check name to result on its head | No checks |
@@ -217,10 +219,20 @@ def issue_ref:
     {name: "feat/issue-\(.number)", target: {oid: (.branch_sha // ([.pull_requests[]?] | sort_by(.opened) | last | select(. != null) | read_sha) // default_sha)}}
   else null end;
 
+# The batched read of one Issue branch: its head, and its open pull requests newest first, as the query orders them.
+def issue_branch:
+  .number as $i
+  | [.pull_requests[]? | select((.state // "open") == "open")] as $open
+  | issue_ref
+  | if . == null then null
+    else . + {associatedPullRequests: {nodes: [$open | sort_by(.opened) | reverse | .[]
+      | {number, headRefOid: pr_sha, headRefName: "feat/issue-\($i)",
+        headRepository: {nameWithOwner: (if .from_fork then "fork/r" else "o/r" end)}, baseRepository: {nameWithOwner: "o/r"}}]}} end;
+
 def issue_branches_response($query):
   .issues as $issues
   | {data: {repository: ([$query | scan("issue_([1-9][0-9]*): ref\\(qualifiedName: \"refs/heads/feat/issue-\\1\"\\)") | .[0] as $n
-    | {key: "issue_\($n)", value: ($issues[] | select(.number == ($n | tonumber)) | issue_ref)}] | from_entries)}};
+    | {key: "issue_\($n)", value: ($issues[] | select(.number == ($n | tonumber)) | issue_branch)}] | from_entries)}};
 
 def issue_response($n):
   (.issues[] | select(.number == $n)) as $i
@@ -260,7 +272,8 @@ def head_response($n):
 
 def open_pull_requests:
   [.issues[] | .number as $n | .pull_requests[]? | select((.state // "open") == "open")
-    | {number, head: {ref: "feat/issue-\($n)", sha: pr_sha, repo: {full_name: (if .from_fork then "fork/r" else "o/r" end)}}}];
+    | {number, head: {ref: "feat/issue-\($n)", sha: pr_sha, repo: {full_name: (if .from_fork then "fork/r" else "o/r" end)}}}]
+  + [range(.other_open_pull_requests // 0) | {number: (1000 + .), head: {ref: "other-\(.)", sha: ("e" * 40), repo: {full_name: "o/r"}}}];
 
 def statuses($sha):
   [(.written_statuses[]? | select(.sha == $sha) | {context, state, target_url, created_at: ("08:00" | time)}),
