@@ -335,6 +335,24 @@ expect() {
   expect "$(field '.local')" "[{\"path\":\"$(canonical "${BATS_TEST_TMPDIR}/dirty")\",\"branch\":\"feat/issue-90-gone\",\"dirty\":true}]"
 }
 
+@test "a worktree whose directory was deleted without git worktree remove is skipped, and the pick still prints" {
+  issue 95 "Stale worktree"
+  worktree_on feat/issue-95-stale "${BATS_TEST_TMPDIR}/stale"
+  rm -rf "${BATS_TEST_TMPDIR}/stale"
+  run bash "${target}"
+  expect "${status}" 0
+  expect "$(field '.next[0].worktrees')" '[]'
+  expect "$(field '.local')" '[]'
+}
+
+@test "a worktree that exists but whose status cannot be read exits 1 naming its path" {
+  worktree_on feat/broken "${BATS_TEST_TMPDIR}/broken"
+  echo "gitdir: ${BATS_TEST_TMPDIR}/nowhere" >"${BATS_TEST_TMPDIR}/broken/.git"
+  run bash "${target}"
+  expect "${status}" 1
+  expect "$(grep -c 'cannot read the status of .*/broken$' <<<"${output}")" 1
+}
+
 @test "the limit cuts next and blocked and reports how many each group holds" {
   issue 1 "A"
   issue 2 "B"
