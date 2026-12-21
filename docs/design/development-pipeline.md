@@ -210,8 +210,8 @@ flowchart LR
 | Lead time part | Runs from, to | Traced to |
 |---|---|---|
 | Agent running | A start's working marker to its end record, or to its expiry when none landed | That start's run version |
-| oe latency | The first `oe ready` output in the coordinating session that printed the start's line, to that start's working marker | That start's run version, when the session's earlier starts carry the same one. Otherwise it is listed as mixed |
-| Waiting for a person | A question, a hold, or a success verdict to the answer, the re-run request, or the merge | No run version |
+| oe latency | The first `oe ready` output that printed the start's line in the current uninterrupted period of that line, to that start's working marker. A period ends at a start of the Ticket and at a change of the Ticket's waiting action, so a later start never counts the wait that came before it | That start's run version, when the session's earlier starts carry the same one. Otherwise it is listed as mixed |
+| Waiting for a person | A question, a hold, or a success verdict to the answer, the re-run request, a repair signal that changes the Ticket's next action, or the merge | No run version |
 | Waiting for checks | A push to the last check run on that head finishing | No run version |
 | Detection | The latest GitHub event before an `oe ready` output that printed a start's line, to that output | No run version |
 | The rest | Any time in none of the parts above, such as no Coordinator running | No run version |
@@ -224,7 +224,7 @@ Lead time runs from the Ticket's first working marker to the merge of the pull r
 | Why a start started is the reason `oe ready` gave, which begins with fixed names, as the oe ready row in `orchestrate-epic.md` says: for an Owner, one per repair signal present; for a Verifier, whether a re-run request started it | The rest of the reason quotes check names and pull request numbers and is no contract, so starts could not be counted by it |
 | A start with no run version is shown with the reason it has none, and never counted for a run version. Starts of one coordinating session that carry different run versions are listed as such. No install procedure is required of the owner | Installs happen several times a day. A start that did not run one install from start to exit must not count for either version, and a Coordinator keeps the skill it loaded while oe changes on disk |
 | The measures carry no threshold or verdict | The owner reads them case by case. At one person's volume, about 6 starts per role a day, a fixed threshold would almost always read "cannot tell" |
-| The measuring script only reads, and it is not an oe command. A person runs it on the host that ran the starts, and it writes nothing to GitHub. It records its own commit and the inputs it read, and reads the run version only from the stamp line. A start with no run log on this host is listed as such | A number must be computable again, a date says nothing about what was installed, and tokens and transcripts stay on the host |
+| The measuring script only reads, and it is not an oe command. A person runs it on the host that ran the starts, and it writes nothing to GitHub. It records its own commit and the inputs it read, and reads the run version only from the stamp line of a run log whose post-run check line says the install still matched. A start whose run log has no such check line is listed with the reason that the check did not complete. A start with no run log on this host is listed as such | A number must be computable again, a date says nothing about what was installed, and tokens and transcripts stay on the host |
 
 ## Invariants
 
