@@ -58,13 +58,13 @@ run_one() {
     if bats --filter "${filter}" "$1" >"${log}" 2>&1; then
       echo "ok $1"
     else
-      echo "$1" >>"${BATS_RUN_LOGS}/failed"
+      printf '%s\0' "$1" >>"${BATS_RUN_LOGS}/failed"
     fi
   else
     if bats "$1" >"${log}" 2>&1; then
       echo "ok $1"
     else
-      echo "$1" >>"${BATS_RUN_LOGS}/failed"
+      printf '%s\0' "$1" >>"${BATS_RUN_LOGS}/failed"
     fi
   fi
 }
@@ -78,7 +78,7 @@ else
   : >"${logs}/files"
   # Each suite's cases take ordinals in file order, the way a serial run reads them, and shard k takes every nth.
   # A case title is an extended regular expression to bats --filter, so every metacharacter is escaped and anchored.
-  # A @test line this cannot read stops the run instead of silently leaving its case out of every shard.
+  # Sharding supports double-quoted @test titles and rejects other declaration forms before running a suite.
   # shellcheck disable=SC2016 # $0 and $1 inside the awk program expand in awk, not here.
   find skills tests -name '*.bats' -print0 | sort -z | xargs -0 awk -v shard="${mine}" -v total="${total}" \
     -v list="${logs}/files" -v filters="${logs}/filters" '
@@ -92,16 +92,21 @@ else
       return out
     }
     FNR == 1 { order[++nf] = FILENAME }
-    /^@test/ {
-      if ($0 !~ /^@test "[^"]+"/) {
-        printf "error: cannot read the test declaration in %s: %s\n", FILENAME, $0 > "/dev/stderr"
+    { gsub(/\r/, "") }
+    /^[[:blank:]]*@test([[:blank:]]|$)/ || /\{[[:blank:]]+#[[:blank:]]*@test[[:blank:]]*$/ {
+      # Bats takes the title up to the last opening brace preceded by whitespace.
+      match($0, /^[[:blank:]]*@test[[:blank:]]+.*[^[:blank:]][[:blank:]]+\{/)
+      declaration = substr($0, 1, RLENGTH)
+      if (declaration !~ /^[[:blank:]]*@test[[:blank:]]+".+"[[:blank:]]+\{$/) {
+        printf "error: unsupported test declaration for sharding in %s:%d: %s\n", FILENAME, FNR, $0 > "/dev/stderr"
         bad = 1
         exit 1
       }
-      match($0, /^@test "[^"]+"/)
+      sub(/^[^"]*"/, "", declaration)
+      sub(/"[[:blank:]]+\{$/, "", declaration)
       n++
       if ((n - 1) % total == shard - 1) {
-        filter[FILENAME] = (filter[FILENAME] == "" ? "" : filter[FILENAME] "|") esc(substr($0, 8, RLENGTH - 8))
+        filter[FILENAME] = (filter[FILENAME] == "" ? "" : filter[FILENAME] "|") esc(declaration)
         held[FILENAME]++
       }
     }
@@ -125,7 +130,7 @@ else
         }
       }
       for (i = 1; i <= m; i++) {
-        print file[i] > list
+        printf "%s%c", file[i], 0 > list
         name = file[i]
         gsub(/\//, "_", name)
         print "^(" filter[file[i]] ")$" > (filters "/" name)
@@ -135,13 +140,15 @@ else
   # GNU xargs runs the command once even on an empty list, so a shard whose share holds no file would run bats with no file.
   if [[ -s "${logs}/files" ]]; then
     # shellcheck disable=SC2016 # $1 expands in the bash -c child, not here.
-    xargs -n 1 -P "${jobs}" bash -c 'run_one "$1"' _ <"${logs}/files"
+    xargs -0 -n 1 -P "${jobs}" bash -c 'run_one "$1"' _ <"${logs}/files"
   fi
 fi
 
 [[ -s "${logs}/failed" ]] || exit 0
-while IFS= read -r file; do
+while IFS= read -r -d '' file; do
   cat "${logs}/$(printf '%s' "${file}" | tr / _).log"
 done <"${logs}/failed"
-sort "${logs}/failed" | sed 's/^/FAIL /'
+sort -z "${logs}/failed" | while IFS= read -r -d '' file; do
+  printf 'FAIL %s\n' "${file}"
+done
 exit 1

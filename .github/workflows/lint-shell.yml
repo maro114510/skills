@@ -60,8 +60,13 @@ jobs:
             sudo "${RUNNER_TEMP}/bats-core/install.sh" /usr/local
             bats --version
           ) &
+          bats_pid=$!
           pipx install git-cliff==2.14.2 &
-          wait
+          git_cliff_pid=$!
+          install_status=0
+          wait "${bats_pid}" || install_status=$?
+          wait "${git_cliff_pid}" || install_status=$?
+          exit "${install_status}"
 
       # The same command a local run uses, so a green local run predicts this job.
       # Eight files at a time on a four-core runner, because a case spends most of its time waiting on the processes it starts.
