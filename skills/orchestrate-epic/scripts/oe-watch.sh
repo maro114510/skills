@@ -6,11 +6,11 @@
 #
 # Usage
 #
-#   oe-watch.sh <owner/repo> <issue-number> <start-time> <start-id> <worktree> <harness> <run-record> <start-epoch>
+#   oe-watch.sh <owner/repo> <issue-number> <start-time> <start-id> <worktree> <harness> <run-record> <start-epoch> <role>
 #
 # - oe start runs it in a process session of its own, from the shared checkout, with stdout and stderr appended to the run log.
 # - The prompt is the file prompt in the run record. The agent runs in the worktree, in a process group of its own,
-#   with the harness's non-interactive command from agent_command in oe-config.sh and the prompt as its last argument.
+#   with the harness's non-interactive command for the role from agent_command in oe-config.sh and the prompt as its last argument.
 # - The agent gets none of the variables a harness sets for the sessions and tools it runs, because it is a harness
 #   session of its own and must not pass for the session that started it. It keeps the CLAUDE_CODE_ variables that
 #   authenticate or configure Claude Code, and loses every other one.
@@ -46,11 +46,11 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR
 source "${dir}/oe-config.sh"
 
-[[ $# -eq 8 && "$8" =~ ^[0-9]+$ ]] || {
-  echo "Usage: oe-watch.sh <owner/repo> <issue-number> <start-time> <start-id> <worktree> <harness> <run-record> <start-epoch>" >&2
+[[ $# -eq 9 && "$8" =~ ^[0-9]+$ ]] || {
+  echo "Usage: oe-watch.sh <owner/repo> <issue-number> <start-time> <start-id> <worktree> <harness> <run-record> <start-epoch> <role>" >&2
   exit 2
 }
-repo="$1" n="$2" at="$3" start_id="$4" worktree="$5" harness="$6" record="$7" started="$8"
+repo="$1" n="$2" at="$3" start_id="$4" worktree="$5" harness="$6" record="$7" started="$8" role="$9"
 limit="${OE_AGENT_LIMIT:-${agent_limit}}"
 interval="${OE_WATCH_INTERVAL:-${watch_interval}}"
 grace="${OE_KILL_GRACE:-${kill_grace}}"
@@ -65,7 +65,7 @@ now() {
   date -u +%s
 }
 
-agent_command "${harness}" || {
+agent_command "${harness}" "${role}" || {
   say "unknown harness ${harness}, so no agent runs"
   agent_argv=()
 }
