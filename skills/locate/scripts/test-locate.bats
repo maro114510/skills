@@ -107,6 +107,27 @@ canonical() {
   expect "$(field '[.worktrees[].path]')" "[\"$(canonical "${BATS_TEST_TMPDIR}/first")\",\"$(canonical "${BATS_TEST_TMPDIR}/second")\"]"
 }
 
+@test "a PR whose only worktree directory was deleted without git worktree remove reports no match" {
+  worktree_on feat/x "${BATS_TEST_TMPDIR}/stale"
+  rm -rf "${BATS_TEST_TMPDIR}/stale"
+  pr_state OPEN feat/x
+  run bash "${target}" https://github.com/o/r/pull/7
+  expect "${status}" 0
+  expect "$(field .match)" none
+  expect "$(field .worktrees)" '[]'
+}
+
+@test "a PR whose branch has a live worktree and a deleted one reports only the live one" {
+  worktree_on feat/x "${BATS_TEST_TMPDIR}/stale"
+  git -C "${repo}" worktree add -q --force "${BATS_TEST_TMPDIR}/live" feat/x
+  rm -rf "${BATS_TEST_TMPDIR}/stale"
+  pr_state OPEN feat/x
+  run bash "${target}" https://github.com/o/r/pull/7
+  expect "${status}" 0
+  expect "$(field .match)" one
+  expect "$(field '[.worktrees[].path]')" "[\"$(canonical "${BATS_TEST_TMPDIR}/live")\"]"
+}
+
 @test "a merged PR reports its state as MERGED" {
   worktree_on feat/x "${BATS_TEST_TMPDIR}/wt"
   pr_state MERGED feat/x

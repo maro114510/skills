@@ -219,6 +219,26 @@ origin_head_of() {
   [[ "${output}" != *"worktree="* ]]
 }
 
+@test "names no worktree when the only one holding the branch had its directory deleted without git worktree remove" {
+  branch_on_origin
+  git -C "${repo}" worktree add -q "${work}/wt" -b feat/issue-7 main
+  rm -rf "${work}/wt"
+  run bash "${target}" 7 main
+  [ "${status}" -eq 20 ]
+  [[ "${output}" == *"branch=feat/issue-7"* ]]
+  [[ "${output}" != *"worktree="* ]]
+}
+
+@test "names the live worktree when another one holding the branch had its directory deleted" {
+  branch_on_origin
+  git -C "${repo}" worktree add -q "${work}/deleted" -b feat/issue-7 main
+  git -C "${repo}" worktree add -q --force "${work}/live" feat/issue-7
+  rm -rf "${work}/deleted"
+  run bash "${target}" 7 main
+  [ "${status}" -eq 20 ]
+  [[ "${output}" == *"worktree=$(cd "${work}/live" && pwd -P)"* ]]
+}
+
 @test "returns the merged signal when the branch's pull request merged and the Issue is open" {
   branch_on_origin
   echo "[$(merged_pull_at "$(origin_head_of feat/issue-7)")]" >"${gh_dir}/pulls.1.json"
