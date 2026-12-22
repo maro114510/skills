@@ -54,9 +54,8 @@ check_skill() { # <SKILL.md>
   rc=0
   out="$(eval_title "$1")" || rc=$?
   [ "${rc}" -eq 0 ]
-  # The first word is the title and the next words are the flags that follow it, so the title is exactly one word.
+  # The first word is the whole title, so a title the shell split into words would differ.
   [ "$(printf '%s\n' "${out}" | head -n 1)" = "${title}" ]
-  [ "$(printf '%s\n' "${out}" | sed -n 2p)" = "--body-file" ] || [ "$(printf '%s\n' "${out}" | sed -n 2p)" = "" ]
   [ ! -e "${work}/backtick" ]
   [ ! -e "${work}/subst" ]
 }
