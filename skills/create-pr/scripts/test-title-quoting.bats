@@ -32,11 +32,13 @@ title_commands() { # <SKILL.md>
 # Prints the number of words the title came to, then each word of the title's command as one line.
 # The command's own line continuation and heredoc are cut, because only the words before them are the command line.
 eval_title() { # <SKILL.md>
-  local line cmd written
+  local line cmd written q
   line="$(title_commands "$1" | head -n 1)"
   [ -n "${line}" ] || { echo "no --title in a command block of $1" >&2; return 1; }
   [[ "${line}" == *"<title>"* ]] || { echo "no <title> in the --title word of $1" >&2; return 1; }
-  written="${title//\'/\'\\\'\'}"
+  # The replacement sits in a variable, because bash 3.2 mangles it written inline in the expansion.
+  q="'\\''"
+  written="${title//\'/${q}}"
   cmd="${line//<title>/${written}}"
   cmd="${cmd%%<<*}"
   cmd="${cmd%\\ }"
