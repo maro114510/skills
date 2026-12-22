@@ -73,9 +73,12 @@ else
 fi
 
 # Every worktree of this clone, as <branch>\t<path>; a detached worktree has no branch line and never matches.
-all_worktrees="$(git worktree list --porcelain | awk '
-  /^worktree / { path = substr($0, 10) }
-  /^branch refs\/heads\// { print substr($0, 19) "\t" path }')"
+# A block git marks prunable, whose directory was deleted without git worktree remove, is skipped: no cd reaches it.
+all_worktrees="$(git worktree list --porcelain | awk 'function emit() { if (branch != "" && !prunable) print branch "\t" path }
+  /^worktree / { emit(); path = substr($0, 10); branch = ""; prunable = 0 }
+  /^branch refs\/heads\// { branch = substr($0, 19) }
+  /^prunable/ { prunable = 1 }
+  END { emit() }')"
 # A branch can be checked out in several worktrees (git worktree add --force), and each one is a candidate.
 worktrees="$(while IFS= read -r b; do
   [[ -n "${b}" ]] || continue

@@ -40,9 +40,12 @@ head_sha="$(git ls-remote --heads origin "${ref}" 2>/dev/null | cut -f1)" || die
 [[ -n "${head_sha}" ]] || die "Creating ${branch} on origin failed"
 
 echo "branch=${branch}"
-worktree="$(git worktree list --porcelain | awk -v ref="${ref}" '
-  $1 == "worktree" { path = substr($0, 10) }
-  $1 == "branch" && $2 == ref { print path; exit }')"
+# A block git marks prunable, whose directory was deleted without git worktree remove, holds no work and is skipped.
+worktree="$(git worktree list --porcelain | awk -v ref="${ref}" 'function emit() { if (branch == ref && !prunable) { print path; found = 1; exit } }
+  $1 == "worktree" { emit(); path = substr($0, 10); branch = ""; prunable = 0 }
+  $1 == "branch" { branch = $2 }
+  $1 == "prunable" { prunable = 1 }
+  END { if (!found) emit() }')"
 [[ -z "${worktree}" ]] || echo "worktree=${worktree}"
 
 # A merged pull request ends the unit only when it merged the branch as it stands now: GitHub keeps a merged pull
