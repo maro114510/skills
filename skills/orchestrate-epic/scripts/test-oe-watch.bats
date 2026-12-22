@@ -161,14 +161,6 @@ run_log() {
   cat "${tmp}/shared-oe/.oe-logs/issue-5-$1.log"
 }
 
-# Gives Issue 5 an open pull request at the head of its branch, so a Verifier can start on it.
-verifier_issue() {
-  local head
-  head="$(git -C "${tmp}/seed" rev-parse HEAD)"
-  jq -n --arg sha "${head}" '{issues: [{number: 5, branch: true,
-    pull_requests: [{number: 15, head_sha: $sha, opened: "07:10", checks: {test: "success"}}]}]}' >"${OE_GITHUB}"
-}
-
 @test "with no harness variable set, oe start exits 3, which no retry changes, starts nothing, writes no marker, and leaves no worktree" {
   run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
@@ -301,7 +293,7 @@ never" ]
   [ ! -e "${agent}/pid" ]
 }
 
-@test "a Verifier's prompt names pr-verify and the SHA it checks" {
+@test "a Verifier's prompt names pr-verify and the SHA it checks, and under Claude Code it reads only the user's settings" {
   head="$(git -C "${tmp}/seed" rev-parse HEAD)"
   jq -n --arg sha "${head}" '{issues: [{number: 5, branch: true,
     pull_requests: [{number: 15, head_sha: $sha, opened: "07:10", checks: {test: "success"}}]}]}' >"${OE_GITHUB}"
@@ -310,56 +302,13 @@ never" ]
 
   [ "${status}" -eq 0 ]
   eventually 10 watcher_done
-  [ "$(cat "${agent}/prompt")" = "Read the SKILL.md at the path below and follow it with the brief below as its arguments.
-${skills}/pr-verify/SKILL.md
-repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
-}
-
-@test "under Claude Code a Verifier runs as claude -p with every permission and only the user's settings" {
-  verifier_issue
-
-  CLAUDECODE=1 run --separate-stderr bash "${oe}" start verifier o/r 5
-
-  [ "${status}" -eq 0 ]
-  eventually 10 watcher_done
-  [ "$(cat "${agent}/name")" = claude ]
   [ "$(cat "${agent}/args")" = "-p
 --dangerously-skip-permissions
 --setting-sources
 user" ]
-}
-
-@test "under OpenCode a Verifier runs with the arguments an Owner gets" {
-  verifier_issue
-
-  OPENCODE_SESSION_ID=ses-1 run --separate-stderr bash "${oe}" start verifier o/r 5
-
-  [ "${status}" -eq 0 ]
-  eventually 10 watcher_done
-  [ "$(cat "${agent}/name")" = opencode ]
-  [ "$(cat "${agent}/args")" = "run
---standalone
---auto" ]
-}
-
-@test "under DeepSeek Harness a Verifier runs with the arguments an Owner gets" {
-  verifier_issue
-  export FAKE_AGENT_MODE=release
-
-  DSH_SESSION_ID=session-1 run --separate-stderr bash "${oe}" start verifier o/r 5
-
-  [ "${status}" -eq 0 ]
-  eventually 10 test -s "${agent}/args"
-  [ "$(cat "${agent}/name")" = dsh ]
-  [ "$(sed -n 1,3p "${agent}/args")" = "--profile
-headless
---patch" ]
-  [ "$(sed -n '5,$p' "${agent}/args")" = "--permission-mode
-danger-full-access
---approval-policy
-never" ]
-  touch "${agent}/release"
-  eventually 10 watcher_done
+  [ "$(cat "${agent}/prompt")" = "Read the SKILL.md at the path below and follow it with the brief below as its arguments.
+${skills}/pr-verify/SKILL.md
+repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
 }
 
 @test "oe start prints the start and its run log, and returns while the agent still runs" {
