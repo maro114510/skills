@@ -123,12 +123,14 @@ Choose metadata from Step 1's output, without running any other command or askin
 
 **6.1 Run one command**
 
-Run this as one call. Never run `gh pr create` directly, and never stop after showing the command. Paste Step 1's `== create flags` line verbatim as `<create flags>`. The push has no `-u`, because `-u` writes `.git/config`:
+Run this as one call. Never run `gh pr create` directly, and never stop after showing the command. Paste Step 1's `== create flags` line verbatim as `<create flags>`. The push has no `-u`, because `-u` writes `.git/config`.
+
+Pass the title in single quotes, so the shell expands nothing in it, such as a backtick-quoted name or `$(cmd)`; write a `'` inside the title as `'\''`:
 
 ```bash
 git push origin <current-branch> &&
   bash <skill-dir>/scripts/create-linked-pr.sh \
-    --title "<title>" \
+    --title '<title>' \
     --body-file - \
     <create flags> \
     --web <<'EOF'
