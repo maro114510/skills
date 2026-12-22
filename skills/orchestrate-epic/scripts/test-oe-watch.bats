@@ -181,16 +181,14 @@ run_log() {
   [ ! -e "${agent}/pid" ]
 }
 
-@test "under Claude Code the agent runs as claude -p with every permission and only the user's settings in its worktree with the prompt, outside the session's harness" {
+@test "under Claude Code an Owner runs as claude -p with every permission and the repository's settings in its worktree with the prompt, outside the session's harness" {
   CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=parent run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
   [ "${status}" -eq 0 ]
   eventually 10 watcher_done
   [ "$(cat "${agent}/name")" = claude ]
   [ "$(cat "${agent}/args")" = "-p
---dangerously-skip-permissions
---setting-sources
-user" ]
+--dangerously-skip-permissions" ]
   [ "$(cat "${agent}/cwd")" = "${wt}" ]
   [ "$(cat "${agent}/prompt")" = "Read the SKILL.md at the path below and follow it with the brief below as its arguments.
 ${skills}/pr-owner/SKILL.md
@@ -295,7 +293,7 @@ never" ]
   [ ! -e "${agent}/pid" ]
 }
 
-@test "a Verifier's prompt names pr-verify and the SHA it checks" {
+@test "a Verifier's prompt names pr-verify and the SHA it checks, and under Claude Code it reads only the user's settings" {
   head="$(git -C "${tmp}/seed" rev-parse HEAD)"
   jq -n --arg sha "${head}" '{issues: [{number: 5, branch: true,
     pull_requests: [{number: 15, head_sha: $sha, opened: "07:10", checks: {test: "success"}}]}]}' >"${OE_GITHUB}"
@@ -304,6 +302,10 @@ never" ]
 
   [ "${status}" -eq 0 ]
   eventually 10 watcher_done
+  [ "$(cat "${agent}/args")" = "-p
+--dangerously-skip-permissions
+--setting-sources
+user" ]
   [ "$(cat "${agent}/prompt")" = "Read the SKILL.md at the path below and follow it with the brief below as its arguments.
 ${skills}/pr-verify/SKILL.md
 repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
@@ -815,7 +817,7 @@ SH
   mkdir -p "${record}"
   : >"${record}/prompt"
 
-  run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-watch.sh" o/r 5 "${at}" "${start_id}" "${wt}" unknown "${record}" "$(date -u +%s)"
+  run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-watch.sh" o/r 5 "${at}" "${start_id}" "${wt}" unknown "${record}" "$(date -u +%s)" owner
 
   [ "${status}" -eq 0 ]
   [ ! -e "${agent}/pid" ]
