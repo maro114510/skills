@@ -199,4 +199,4 @@ gh project item-add <project number> --owner <owner> --url "<Issue URL>" --forma
 
 ## Step 6: Completion report
 
-See the "Step 6: Completion Report" template in `references/templates.<LANG>.md`, for example `templates.ja.md` for `ja`.
+See the "Step 6: Completion Report" template in `references/templates.md`.
