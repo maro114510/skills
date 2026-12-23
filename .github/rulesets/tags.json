@@ -15,5 +15,5 @@
       "exclude": []
     }
   },
-  "rules": [{ "type": "creation" }]
+  "rules": [{ "type": "creation" }, { "type": "update" }, { "type": "deletion" }]
 }
