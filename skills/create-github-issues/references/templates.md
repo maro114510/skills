@@ -29,7 +29,7 @@ Two things are not translated freely:
 
 ## Step 1.5: Clarification Question Format
 
-Write each question as `references/question.md` says, and start its decision line with the label of its unclear axis: `[Granularity]`, `[Acceptance criteria]`, `[Specification]`, or `[Premise]`.
+Write each question as `references/question.md` says, and start its decision line with the label of its unclear axis, translated for `ja`: `[Granularity]`, `[Acceptance criteria]`, `[Specification]`, or `[Premise]`.
 
 End the message with these lines:
 
