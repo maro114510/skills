@@ -35,7 +35,7 @@ jobs:
     name: Test plugin installation
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: validate
+    # It installs the checkout and checks the installed copy itself, so it reads nothing from validate and runs beside it.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

@@ -8,7 +8,7 @@
 # also discussions and discussionsTotal. pick.jq holds every rule that groups and orders them.
 # Reads, in order: every open Issue (pick-issues.graphql), every open pull request (pick-prs.graphql), with
 # --discussions every open Discussion (pick-discussions.graphql), and git worktree list with git status of each
-# worktree. A detached worktree has no branch and is skipped.
+# worktree. A detached worktree has no branch and is skipped, and so is one git marks prunable: its directory is gone.
 # Exit: 0 printed, 1 GitHub or a worktree could not be read, or an Issue has more relations or a pull request more
 #   closing Issues than one read returns,
 #   2 usage error or an origin not on GitHub.
@@ -73,8 +73,11 @@ if [[ "${discussions}" == true ]]; then
 fi
 
 list="$(git worktree list --porcelain)" || fail "cannot list worktrees"
-worktrees="$(awk '/^worktree / { path = substr($0, 10) }
-  /^branch refs\/heads\// { print substr($0, 19) "\t" path }' <<<"${list}" |
+worktrees="$(awk 'function emit() { if (branch != "" && !prunable) print branch "\t" path }
+  /^worktree / { emit(); path = substr($0, 10); branch = ""; prunable = 0 }
+  /^branch refs\/heads\// { branch = substr($0, 19) }
+  /^prunable/ { prunable = 1 }
+  END { emit() }' <<<"${list}" |
   while IFS=$'\t' read -r branch path; do
     changes="$(git -C "${path}" status --porcelain 2>/dev/null)" || fail "cannot read the status of ${path}"
     path="$(cd "${path}" && pwd -P)"

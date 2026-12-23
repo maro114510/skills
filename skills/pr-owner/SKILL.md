@@ -115,11 +115,11 @@ If any of the first four is missing, end without changing anything and say which
    ```
 
    If the push is rejected, end without retrying.
-9. For a new task, open the PR. Have a fresh session write its title and body, as `<skills-root>/create-pr/SKILL.md` Step 3 says, and never write them yourself; take its metadata from Steps 1 to 5, in the language its `Arguments:` line resolves, running Step 1 as `bash <skills-root>/create-pr/scripts/pr-context.sh base <base>` in the worktree and ending on its non-zero exit. Check no box that needs a human, as its Step 3.2 says. Put each `Unsatisfied:` line Built listed in the note, so the body lists every unsatisfied criterion with its reason for the Verifier. Then run in the worktree, pasting Step 1's `== create flags` line verbatim as `<create flags>`, which carries `--base`, `--draft`, and `--assignee @me`:
+9. For a new task, open the PR. Have a fresh session write its title and body, as `<skills-root>/create-pr/SKILL.md` Step 3 says, and never write them yourself; take its metadata from Steps 1 to 5, in the language its `Arguments:` line resolves, running Step 1 as `bash <skills-root>/create-pr/scripts/pr-context.sh base <base>` in the worktree and ending on its non-zero exit. Check no box that needs a human, as its Step 3.2 says. Put each `Unsatisfied:` line Built listed in the note, so the body lists every unsatisfied criterion with its reason for the Verifier. Then run in the worktree, pasting Step 1's `== create flags` line verbatim as `<create flags>`, which carries `--base`, `--draft`, and `--assignee @me`. Pass the title in single quotes, with a `'` inside it written as `'\''`, as `<skills-root>/create-pr/SKILL.md` Step 6.1 says:
 
    ```bash
    bash <skills-root>/create-pr/scripts/create-linked-pr.sh --repo <repo> --head <branch> <create flags> \
-     --title "<title>" --body-file - <<'EOF'
+     --title '<title>' --body-file - <<'EOF'
    <body>
    EOF
    ```

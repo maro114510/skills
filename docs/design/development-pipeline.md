@@ -27,7 +27,7 @@ flowchart LR
 | Starting the agents that implement and verify each Ticket, waiting for GitHub to change between starts, and bounding them | Deploying or releasing |
 | Showing every state that needs a person, with the action the person must take, in one place | Deciding what work is worth doing |
 | Measuring the attention each mergeable pull request cost | Judging skill changes, which `skill-evaluation.md` covers |
-| Naming the commit each agent start ran, and reading the pipeline's measures per run version and per release | Defining each measure, which [the measurement Discussion](https://github.com/maro114510/skills/discussions/1116) holds |
+| Naming the commit each agent start ran, and tracing each start's measures back to it, so the owner can find afterwards how each run version behaved | Judging a run version from its measures, which the owner does. Defining measures beyond those under Tracing Measures to a Run Version, which [the measurement Discussion](https://github.com/maro114510/skills/discussions/1116) holds |
 
 This document designs the stages and gates around the Coordinator. `orchestrate-epic.md` designs the Coordinator and what it drives, the Owner, the Verifier, the next-action table, the working marker, and the merge rules.
 
@@ -72,8 +72,7 @@ flowchart TB
 | Board | The Coordinator's conversation, the one view that shows every Ticket in a Wait state with the action the person must take, until the person replies or the Coordinator stops. A healthy state takes no space |
 | Mergeable | A pull request whose head has a success verdict and no repair signal, as `orchestrate-epic.md` row 13 defines |
 | Attention | The pipeline's measure. Messages and answers people wrote for a pull request, from Session logs and GitHub comments, per mergeable pull request. Read with the rate of reverts and of changes requested after review |
-| Run version | The commit of this repository that an agent start ran: the commit the install record resolved for the skills tree oe runs from, named in a stamp line the harness log keeps, as `orchestrate-epic.md` says. A start whose tree differs from that commit's, or that no record entry owns, has no run version, and its stamp says so |
-| Release period | The run versions whose commits lie in one release's Release range, as `release-flow.md` defines it. A Back-merge PR's commit, which that range leaves out, counts in the period of its first parent |
+| Run version | The commit of this repository that an agent start ran: the resolved commit of the install record for the skills tree oe runs from, read from the start's lines in the version log, as Run version under Decisions in `orchestrate-epic.md` defines it. A start that rule gives no run version is shown with the reason that rule names |
 
 | Wait state | `oe ready` action | Person's action |
 |---|---|---|
@@ -188,22 +187,30 @@ sequenceDiagram
     R->>O: Start a new Owner with the Ticket and the answer
 ```
 
-## Reading Measures per Release
+## Tracing Measures to a Run Version
 
-Breakage is read per run version, against the run version the owner ran before it, so the commits between the two name the suspects. Cost and time are read per release period, against the release period before it, because the owner installs several times a day and no single run version gathers enough starts. The first stamped run version and release period have nothing to compare with, and a release period stays open until the owner cuts its release, so cost and time read "cannot tell" until then.
+The owner installs `main` several times a day, so a change shows first in what runs on it. Every oe command a session or an agent runs leaves its time and run version in the version log, so the owner finds afterwards which run version made agents run longer or started agents that were not needed. The pipeline reports the measures and judges nothing from them.
 
-Report the observed shifts in cost and time. Use a shift to decide whether to keep or revert a pipeline change only when the work is comparable in kind and scope across periods or independent evidence links the shift to that change. A period with mostly new implementations can cost more per Owner start than one with mostly small pull request repairs. If the difference in work can explain the shift and no independent evidence links it to the change, the decision reads "cannot tell". When a reading cannot tell, the change is kept.
+```mermaid
+flowchart LR
+  E[End record on GitHub] -->|start ID| V[Version log on the host]
+  S[Coordinator session] -->|session ID| V
+  V --> RV[Run version]
+  RV --> C[Commits of this repository]
+  E -->|start ID| L[Run log and harness transcript]
+```
+
+| Measure | Read from |
+|---|---|
+| Per agent start: the Ticket, the role, the start ID, the run version or why it has none, the harness and model, the reason oe ready gave, how the agent ended, how long it ran, its tokens by class, and its result | The version log, the end record and the Ticket's records on GitHub, the run log, and the agent's transcript in its harness's session store |
+| Per Ticket: the starts by role and by reason, the agents' running time, the time from the line that first printed each start to its oe start line, and the Ticket's lead time | The rows above, the version log, and timestamps on GitHub |
 
 | Rule | Reason |
 |---|---|
-| A measure of the agents' work is read per agent start and per role, on the same harness and model. Attention stays per mergeable pull request, counted for a period only when every start for that pull request fell in it; the others are listed | An Epic's lead time ranged from 1.4 to 286 hours, and agents ran in 11% of weekday daytime, so a per-Epic number shows no change's effect |
-| Epic lead time and waiting time are never read as a change's effect | They are mostly people's waits and other people's reviews |
-| Breakage is listed and read case by case, per run version | Rare events give no usable rate at one person's volume |
-| A cost or time shift can inform a decision only at 2 times or more, with at least 50 starts per role on each side of the comparison. Below either threshold, the answer is "cannot tell" | The owner chose 2 times in [the Issue that names the version each run used](https://github.com/maro114510/skills/issues/1223) and 50 starts in [the measurement Discussion](https://github.com/maro114510/skills/discussions/1116), because tokens per start spread widely and about 6 starts per role run a day, so a smaller shift does not stand out within a week |
-| Commits on a Ticket's branch made outside any oe start are counted beside the measures | A release that leaves work to people would otherwise look cheaper |
-| Before installing, the owner stops new starts, lets running agents finish, and ends the old Coordinator sessions. After installing, the owner resumes each ongoing Epic in a fresh Coordinator session from the new install. Eligible starts from the ended sessions still count under their stamped run versions | Each Coordinator session uses one install, so a planned cutover preserves the starts on both sides |
-| A start with no run version, or whose Coordinator session spans two run versions, is listed and left out of the comparison | Listing exclusions shows how often version attribution failed. Left out silently, long repaired pull requests would drop out most and bias the rest |
-| The measuring script records its own version and the inputs it read, and reads the run version only from the stamp line | A number must be computable again, and a date says nothing about what was installed |
+| A start and its running time are traced to the start's run version, and the time from the line that first printed it to the start, to the version on that line. That line is the first oe ready or oe wait line of the same session that printed the start's action for its Issue, for a Verifier with a reason naming the head it judged, after the Issue's previous oe start line and after any line of the session that printed another action for it, so a wait for a person between two starts with the same reason never counts as oe's. The Ticket's lead time is shown with no run version | Lead time is mostly people's waits and other people's reviews, which no run version causes, while the time until oe starts an agent it printed is oe's own |
+| A start with no run version is shown with the reason it has none, and never counted for a run version. No install procedure is required of the owner | Installs happen several times a day, and a start that did not run one install from start to end must not count for either version |
+| The measures carry no threshold or verdict | The owner reads them case by case. At one person's volume, about 6 starts per role a day, a fixed threshold would almost always read "cannot tell" |
+| The measuring script only reads, and it is not an oe command. A person runs it on the host that ran the starts, it reads the version log of each repository it is given, and it writes nothing to GitHub. It records its own commit and the inputs it read. How it classifies reasons and computes each measure is in its own header | A number must be computable again, tokens and transcripts stay on the host, and the arithmetic is the script's, not a boundary |
 
 ## Invariants
 
@@ -219,5 +226,4 @@ Report the observed shifts in cost and time. Use a shift to decide whether to ke
 
 - `orchestrate-epic.md` for the Coordinator, the Owner, the Verifier, the next-action table, the working marker, and the accepted risks
 - `skill-evaluation.md` for how a change to a skill is judged
-- `release-flow.md` for the releases whose ranges make the release periods
 - `../adr/pipeline-control-plane.md` for why orchestrate-epic and oe are the only control plane for the implementation stage
