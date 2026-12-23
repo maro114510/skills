@@ -1,4 +1,31 @@
-# Templates (en)
+# Templates
+
+## Output Language
+
+The templates below are in English. For `en`, use their wording as written.
+For `ja`, write every template line the owner or an Issue reader sees in natural Japanese, fixed sentences, labels, and suggested replies included.
+Translate only the wording: keep every section, field, and line a template shows, in its order, and drop nothing it says, such as "can start in parallel" on a wave.
+Two things are not translated freely:
+
+- Write each Issue body heading and the confirmation tag exactly as this table gives it, because `pr-verify` finds the verification section by its heading.
+- Keep the word `Wave`, Mermaid syntax, `{{Tn}}` tokens, `(creation failed)`, and the `created-by` marker as they are.
+
+| `en` | `ja` |
+|---|---|
+| Background | 背景 |
+| Purpose | 目的 |
+| Scope | スコープ |
+| Not included | 含まれないもの |
+| Dependencies & Parallel Execution Plan | 依存関係と並列実行計画 |
+| Dependencies & Execution Plan | 依存関係と実行計画 |
+| Requirements | 要件 |
+| Specs | 仕様 |
+| Dependencies | 依存関係 |
+| Acceptance Criteria | 受け入れ条件 |
+| Target State | 理想状態 |
+| Verification | 検証方法 |
+| What to do | やること |
+| [NEEDS CONFIRMATION] | [要確認] |
 
 ## Step 1.5: Clarification Question Format
 
