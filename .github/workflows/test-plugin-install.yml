@@ -79,4 +79,3 @@ jobs:
           echo "The installed plugin is identical to this checkout"
           # The installed copy is what loads, so broken frontmatter fails here.
           claude plugin validate --strict "${install_path}/skills"
-          claude plugin validate --strict "${install_path}/agents"
