@@ -1,2 +1,5 @@
-* @maro114510
-/.github/workflows/ @maro114510
+# The paths only a person merges. The main ruleset requires the owner's approval on them.
+/.github/ @maro114510
+/docs/adr/ @maro114510
+/docs/design/ @maro114510
+/formal/ @maro114510

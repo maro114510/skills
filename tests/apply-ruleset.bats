@@ -74,20 +74,20 @@ STUB
   [ "${status}" -eq 0 ]
 }
 
-@test "the tag ruleset lets only repository admins create a v tag" {
+@test "the tag ruleset lets only repository admins create, move, or delete a v tag" {
   run jq -e '.target == "tag" and .enforcement == "active"
     and .conditions.ref_name.include == ["refs/tags/v*"]
-    and any(.rules[]; .type == "creation")
+    and ([.rules[].type] | sort) == ["creation", "deletion", "update"]
     and (.bypass_actors | length) == 1
     and any(.bypass_actors[]; .actor_type == "RepositoryRole" and .actor_id == 5 and .bypass_mode == "always")' "${tags}"
   [ "${status}" -eq 0 ]
 }
 
-@test "the ruleset requires a pull request but no approval" {
-  # One person owns this repository and cannot approve their own pull request, so an approval
-  # requirement would only turn every merge into a bypass.
+@test "the ruleset requires a pull request, and an approval only from a code owner" {
+  # An app approves and merges pull requests here, so only the paths CODEOWNERS lists wait for the owner.
+  # An approval on every pull request would turn each merge of the owner's own into a bypass.
   run jq -e 'any(.rules[]; .type == "pull_request" and .parameters.required_approving_review_count == 0
-    and .parameters.require_code_owner_review == false)' "${ruleset}"
+    and .parameters.require_code_owner_review == true)' "${ruleset}"
   [ "${status}" -eq 0 ]
 }
 
@@ -119,8 +119,12 @@ STUB
   done
 }
 
-@test "CODEOWNERS names the repository owner for workflows on a line of its own" {
-  # The ruleset gates nothing on this line, but it still asks the owner to review a workflow change.
-  run grep -E '^/\.github/workflows/ +@maro114510$' "${root}/.github/CODEOWNERS"
+@test "CODEOWNERS names the repository owner for exactly the paths a person merges" {
+  # A `*` line would hold every pull request for the owner, and a missing line would let an app merge that path.
+  run grep -vE '^(#|$)' "${root}/.github/CODEOWNERS"
   [ "${status}" -eq 0 ]
+  [ "${output}" = "/.github/ @maro114510
+/docs/adr/ @maro114510
+/docs/design/ @maro114510
+/formal/ @maro114510" ]
 }
