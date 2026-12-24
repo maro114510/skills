@@ -82,6 +82,12 @@ Each run of oe ready, oe start, oe end, oe question, oe hold, and oe verdict, an
 
 The secret-scan safety condition is handled as an accepted risk.
 
+## Merge Policy for This Repository
+
+Pull requests to `main` that change `.github/`, `docs/adr/`, `docs/design/`, or `formal/` require the repository owner's approval as code owner. Pull requests outside those paths are eligible for the repository's existing automated merges once they meet the other rules on `main`. The Epic Coordinator and its agents hand verified pull requests to the engineer for merge.
+
+The Repository admin can use GitHub's bypass to merge the owner's own pull requests on covered paths because the owner cannot approve their own pull requests.
+
 ## Source of Truth
 
 An Issue moves through the phases in this diagram.
@@ -314,7 +320,7 @@ sequenceDiagram
 - A concurrent edit of the PR body, such as a review bot's summary or create-pr's link step, can drop the block, and the Owner then asks
 - A repository whose squash message uses the PR description keeps the block in its history
 - When a commit lands on the base branch after verification, nothing is verified again
-- Workflows the AI changed run with the repository's secrets on the PR branch before the engineer reviews them, and nothing gates their merge on that review: one person owns this repository and cannot approve their own pull request, and GitHub offers a push ruleset's path restriction only for private and internal repositories
+- Workflows an agent changes can run with the repository's secrets on the PR branch before the engineer reviews them. Code-owner approval gates the merge. GitHub offers push rulesets with path restrictions only for private and internal repositories
 - oe does not scan for secrets
 - A comment the AI forgot to mark is read as engineer input
 - Writing the working marker is not atomic, so two sessions on the same Epic can start two agents on one Issue. One host runs an Epic at a time
@@ -324,7 +330,7 @@ sequenceDiagram
 - An agent that needs more than 2 hours is stopped, and its unpushed work is lost. Of 370 measured runs that gave a result, 2 ran longer than 2 hours
 - Agents are harness sessions of their own: they do not appear under the session in the harness, do not inherit its model choice, and are billed apart from it
 - Agents run with every permission their harness can grant without a person, so nothing stops a command an agent runs, in its worktree or anywhere else the host's user can reach. The owner chose this over managing each harness's settings
-- An agent can use the person's GitHub token and the Bot's token, so "The AI never merges and never enables auto-merge", and leaving every other repository of the account alone, rest on the agents' prompts only. Requiring an approval on `main` would stop only the Bot's token and would turn the owner's own merges into bypasses, so it is not used
+- An agent using the owner's GitHub token has the same admin bypass as the owner. The agents' prompts govern their use of the owner's authority, including the Epic's merge restrictions and the limits on acting in the account's other repositories
 - An agent runs in its worktree, so OpenCode and DeepSeek Harness load the branch's own project configuration, such as its hooks, plugins, and environment, without a trust prompt, and the code under work configures its own Owner and Verifier. Claude Code starts an Owner with every setting source, so the Owner follows the repository's instructions and also loads the branch's own hooks, environment, and MCP servers. It starts a Verifier with only the user's settings, so the code under test never configures its Verifier, and the Verifier works without the repository's CLAUDE.md, CLAUDE.local.md, `.claude/rules`, and project skills, commands, and subagents, and no skill it follows reads the repository's CLAUDE.md or AGENTS.md in their place
 - The watcher leaves the process group of the shell tool's command but not the harness's OS sandbox. A session that runs oe start in its sandbox confines the watcher and the agent to it, and a sandbox that ends with the command, such as bwrap with `--die-with-parent`, kills both, so the marker waits for its expiry. The skill has the session run oe start outside the sandbox
 - A watcher that fails to launch leaves a live marker with no agent, and the Issue is held when the marker expires. oe start reports the failure only when the watcher exits within 10 seconds, before it takes over the run record
