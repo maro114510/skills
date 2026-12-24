@@ -39,7 +39,7 @@ oe starts each agent only through oe start, edits no code, never merges a PR, an
 | oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and starts the agent as Agent process under Source of Truth says. It starts nothing while an earlier start for the Issue still runs on the host. Its line in the version log names the run version, as Run version under Decisions says | The working marker in the Issue body, the PR's draft state as Draft state under Source of Truth says, and the start's run log on the host |
 | oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | oe ready's local cache |
 | oe hold | Records the hold question supplied by oe ready, with the session's ID and harness as Tracing says | An Issue comment |
-| oe brief | Builds the brief handed to an Owner or a Verifier | Nothing for an Owner. For a Verifier, a pending verify status on its SHA, which oe ready never counts |
+| oe brief | Builds the brief handed to an Owner or a Verifier. Writes no status, because a merge gate that waits for every status on the head would wait for the Verifier | Nothing |
 | oe end | Run by an agent's watcher once the agent has stopped. Records that the agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record is keyed by the ID, takes its time from GitHub, and states the run's facts as End record under Tracing says. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
 | oe worktree | Creates an agent's worktree outside the shared checkout, on the Issue branch for an Owner and detached at its head for a Verifier, and removes it after the agent ends. When origin has no Issue branch, it creates the branch locally from the base branch, and the Owner's first push creates it on origin | A local worktree and branch |
 | oe question | Writes an Owner's question in a fixed format, and records the person's answer, request, or re-run request from the session's conversation. A question carries the Owner's start ID, and each other record the session's ID and harness, as Tracing says | An Issue comment for each record, and the decision each record but a question carries, in the Issue body's decisions section |
@@ -230,7 +230,6 @@ Every write oe makes to GitHub is a record on its Issue or PR, so an agent readi
 |---|---|---|---|
 | A start | oe start | The working marker at the end of the Issue body, which the next start replaces | The Issue body, and GraphQL `userContentEdits` on the Issue for earlier markers |
 | Converting the PR to a draft at an Owner start | oe start | The PR's timeline, naming its actor, and the conversion time in the marker | GraphQL `timelineItems` on the PR |
-| A Verifier start | oe brief | A pending `oe/verify` status on the SHA, written before the marker, so a start that failed after it leaves one too | The SHA's commit statuses |
 | An agent's end | Its watcher, through oe end | An Issue comment keyed by the start ID, with the fields End record lists | The Issue's comments |
 | A push and the PR | pr-owner, by git push and create-pr | Commits on the Issue branch, the draft PR, its closing reference to the Issue, its assignee, and, when the agents' bot opened it, its review request | The PR's commits and timeline, the Issue's closing references, and the repository's activity for when the head was pushed |
 | An Owner's question | pr-owner, through oe question | An Issue comment with the question marker and the start ID of the marker it was written under | The Issue's comments |
@@ -342,6 +341,7 @@ sequenceDiagram
 - An agent runs with the session's identity, so it could record an answer, a request, or a re-run request through oe, and with it a decision the Verifier follows over the criteria
 - The session is an LLM conversation, so an API outage stops the loop until a person continues it
 - A PR can be ready on an unjudged head, and nothing shows it: the person marked it ready, pushed, or updated its branch; a push landed between oe verdict's last head read and the mark, which takes no expected head; or oe start could not convert it to a draft
+- A verdict that an earlier Verifier writes after a re-run request, before the replacement starts, counts for that request until the replacement writes its own. It is on the same SHA, but its Verifier never read a decision the request carries
 - A read between oe verdict's success and its mark holds the Issue, and the person replies though the PR then becomes ready
 - Marking ready requests the code owners' reviews when a verdict succeeds, and reruns CI or review automation that runs on ready for review, whose failure starts a repair Owner. Whether marking ready again after a repair requests the code owners again is unconfirmed
 
