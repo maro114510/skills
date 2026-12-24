@@ -75,18 +75,3 @@ gh skill install maro114510/skills --all --agent claude-code --scope user
 
 `shared` is not a skill; `skills/shared` holds files that several skills use.
 
-## Agents
-
-APM deploys `agents/` to multiple harnesses.
-
-| Agent | Started by | Job |
-|---|---|---|
-| `pr-owner` | Nothing: `oe start` of `orchestrate-epic` runs the `pr-owner` skill in a non-interactive harness session instead | Implement or repair one Issue's PR, or ask a question on the Issue |
-| `pr-verify` | Nothing: `oe start` of `orchestrate-epic` runs the `pr-verify` skill in a non-interactive harness session instead | Check one PR head SHA against its Issue's acceptance criteria and record the verdict |
-
-| Rule | Detail |
-|---|---|
-| Allowed frontmatter | `name`, `description`, `mode` |
-| Forbidden frontmatter | `model`, `tools`, permissions, `color`, skill preload fields |
-| Runtime policy | Invoking skill or harness configuration |
-| Before committing | Run `make validate` |
