@@ -345,6 +345,17 @@ expect() {
   expect "$(field '.local')" '[]'
 }
 
+@test "a locked worktree whose directory was deleted is skipped, and the pick still prints" {
+  issue 96 "Stale locked worktree"
+  worktree_on feat/issue-96-stale-locked "${BATS_TEST_TMPDIR}/stale-locked"
+  git -C "${repo}" worktree lock "${BATS_TEST_TMPDIR}/stale-locked"
+  rm -rf "${BATS_TEST_TMPDIR}/stale-locked"
+  run bash "${target}"
+  expect "${status}" 0
+  expect "$(field '.next[0].worktrees')" '[]'
+  expect "$(field '.local')" '[]'
+}
+
 @test "a worktree that exists but whose status cannot be read exits 1 naming its path" {
   worktree_on feat/broken "${BATS_TEST_TMPDIR}/broken"
   echo "gitdir: ${BATS_TEST_TMPDIR}/nowhere" >"${BATS_TEST_TMPDIR}/broken/.git"
