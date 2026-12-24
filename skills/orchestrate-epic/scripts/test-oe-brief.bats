@@ -56,15 +56,6 @@ verify_statuses_on() {
   jq -r --arg sha "$1" '.written_statuses[]? | select(.sha == $sha and .context == "oe/verify") | .state' "${OE_GITHUB}"
 }
 
-# Prints the action that oe ready gave the Issue numbered $1.
-action_of() {
-  printf '%s\n' "${lines[@]}" | while IFS=$'\t' read -r n action _; do
-    if [ "${n}" = "$1" ]; then
-      echo "${action}"
-    fi
-  done
-}
-
 @test "a Verifier brief names the worktree head and writes nothing" {
   detached_worktree
   pr_15_passed_checks_at "${head}"
@@ -75,20 +66,6 @@ action_of() {
   [ "${status}" -eq 0 ]
   [ "${output}" = "repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
   [ "$(cat "${OE_GITHUB}")" = "${before}" ]
-}
-
-@test "a third Verifier brief on the same head is not refused, and oe ready still starts a Verifier on it" {
-  detached_worktree
-  pr_15_passed_checks_at "${head}"
-  bash "${oe}" brief verifier o/r 5 "${wt}" >/dev/null
-  bash "${oe}" brief verifier o/r 5 "${wt}" >/dev/null
-
-  run --separate-stderr bash "${oe}" brief verifier o/r 5 "${wt}"
-
-  [ "${status}" -eq 0 ]
-  [ "$(verify_statuses_on "${head}" | wc -l | tr -d ' ')" -eq 3 ]
-  run bash "${oe}" ready o/r 1
-  [ "$(action_of 5)" = start-verifier ]
 }
 
 @test "a Verifier brief whose worktree head is not the PR head is refused and writes nothing" {
@@ -110,17 +87,6 @@ action_of() {
   run --separate-stderr bash "${oe}" brief verifier o/r 5 "${wt}"
 
   [ "${status}" -eq 2 ]
-  [ -z "${output}" ]
-  [ -z "$(verify_statuses_on "${head}")" ]
-}
-
-@test "a Verifier brief whose status write fails prints no brief" {
-  detached_worktree
-  pr_15_passed_checks_at "${head}"
-
-  GH_FAIL="/statuses/${head}" run --separate-stderr bash "${oe}" brief verifier o/r 5 "${wt}"
-
-  [ "${status}" -eq 1 ]
   [ -z "${output}" ]
   [ -z "$(verify_statuses_on "${head}")" ]
 }
