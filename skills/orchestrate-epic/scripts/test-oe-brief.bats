@@ -65,15 +65,16 @@ action_of() {
   done
 }
 
-@test "a Verifier brief names the worktree head and writes one pending verify status on it" {
+@test "a Verifier brief names the worktree head and writes nothing" {
   detached_worktree
   pr_15_passed_checks_at "${head}"
+  before="$(cat "${OE_GITHUB}")"
 
   run --separate-stderr bash "${oe}" brief verifier o/r 5 "${wt}"
 
   [ "${status}" -eq 0 ]
   [ "${output}" = "repo o/r issue 5 sha ${head} base main worktree ${wt}" ]
-  [ "$(verify_statuses_on "${head}")" = pending ]
+  [ "$(cat "${OE_GITHUB}")" = "${before}" ]
 }
 
 @test "a third Verifier brief on the same head is not refused, and oe ready still starts a Verifier on it" {
