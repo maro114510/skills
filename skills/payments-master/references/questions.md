@@ -24,6 +24,9 @@ The last column names the index file in this directory that leads to the answer.
 | D14 | Are points, discounts, fees per payment method, and campaign wording within the premium and display rules? | Whether a campaign or a fee needs redesign | `consumer-terms.md` |
 | D15 | Are buyers, sellers, or card issuers outside Japan, and in which currency is each charged and settled? | Which law and which regional scheme rules apply | `scheme-rules.md`, `funds-regulation.md` |
 | D16 | Who may commit the company to a payment method, a provider, and an accepted level of fraud, and which figure reaches management? | Whether the design needs an approval step and an owned indicator | None. A `Proposal` at most |
+| D17 | For our site, app, and admin console: which vulnerability measures does the security guideline require even when we hold no card data, card testing included, and which are not in place? | Which controls and recurring tests are launch requirements, and who owns them | `merchant-duties.md`, `card-data-security.md` |
+| D18 | At member registration, login, and a change of address or contact details: which measure against unauthorized login is in place at each, and which team owns it? | Whether the account system carries a payment compliance requirement | `merchant-duties.md` |
+| D19 | What must we declare to the acquirer or the provider about our security and fraud measures, when, and what evidence backs each line? | Whether an undecided measure blocks the merchant contract or its review | `card-data-security.md`, `merchant-duties.md` |
 
 ## Contract and liability
 
