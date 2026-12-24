@@ -9,6 +9,10 @@ A ruleset is a repository setting, so a pull request cannot create it: the repos
 
 ## Apply
 
+Land the merge policy in the Design Doc on `main` before merging the ruleset changes. [Merge policy](../../docs/design/orchestrate-epic.md#merge-policy-for-this-repository)
+
+Run the script from an up-to-date checkout of `main` after the scoped `.github/CODEOWNERS` file lands there. GitHub reads `CODEOWNERS` from the pull request's base branch, so applying the ruleset while `main` still has the old `*` entry would require owner approval on every pull request. [GitHub's CODEOWNERS documentation](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners#codeowners-file-location)
+
 ```bash
 bash .github/rulesets/apply.sh maro114510/skills
 ```
