@@ -8,7 +8,8 @@
 # also discussions and discussionsTotal. pick.jq holds every rule that groups and orders them.
 # Reads, in order: every open Issue (pick-issues.graphql), every open pull request (pick-prs.graphql), with
 # --discussions every open Discussion (pick-discussions.graphql), and git worktree list with git status of each
-# worktree. A detached worktree has no branch and is skipped, and so is one git marks prunable: its directory is gone.
+# worktree. A detached worktree has no branch and is skipped, and so is one whose directory is gone, whether git marks
+# it prunable or, when it is locked, does not.
 # Exit: 0 printed, 1 GitHub or a worktree could not be read, or an Issue has more relations or a pull request more
 #   closing Issues than one read returns,
 #   2 usage error or an origin not on GitHub.
@@ -79,6 +80,8 @@ worktrees="$(awk 'function emit() { if (branch != "" && !prunable) print branch 
   /^prunable/ { prunable = 1 }
   END { emit() }' <<<"${list}" |
   while IFS=$'\t' read -r branch path; do
+    # git prints no prunable line for a locked worktree, so a locked entry whose directory is gone is caught here.
+    [[ -d "${path}" ]] || continue
     changes="$(git -C "${path}" status --porcelain 2>/dev/null)" || fail "cannot read the status of ${path}"
     path="$(cd "${path}" && pwd -P)"
     jq -nc --arg path "${path}" --arg branch "${branch}" --argjson dirty "$([[ -n "${changes}" ]] && echo true || echo false)" \

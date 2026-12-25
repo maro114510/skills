@@ -17,7 +17,7 @@ Paths below are relative to this skill's directory. Read each reference file whe
 ## Step 0: Determine Output Language
 
 Before anything else, run `bash <skills-root>/create-pr/scripts/lang.sh [<value after lang in $ARGUMENTS>]`, where `<skills-root>` is the parent of this skill's directory, and on a non-zero exit show its output and stop.
-Otherwise show `Language: ` and its whole output line, such as `Language: en (git config)`, then write everything in this run in its first word, `LANG`, reading only `references/templates.<LANG>.md`.
+Otherwise show `Language: ` and its whole output line, such as `Language: en (git config)`, then write everything in this run in its first word, `LANG`, as `references/templates.md` § Output Language says.
 
 ## Step 1: Identify Repository
 
@@ -38,7 +38,7 @@ Judge whether the context is clear on each axis:
 Judge each axis on its own: a checked premise does not make any other axis clear.
 
 - All clear: go to Step 2 without asking.
-- Any unclear: read `references/question.md` in full, then ask with **AskUserQuestion** in the "Step 1.5: Clarification Question Format" of `references/templates.<LANG>.md`, one question per unclear item on the unclear axes only, in one call of up to 4 questions, in the order `references/question.md` sets. **Stop after calling AskUserQuestion; do not proceed to Step 2 until the user responds.**
+- Any unclear: read `references/question.md` in full, then ask with **AskUserQuestion** in the "Step 1.5: Clarification Question Format" of `references/templates.md`, one question per unclear item on the unclear axes only, in one call of up to 4 questions, in the order `references/question.md` sets. **Stop after calling AskUserQuestion; do not proceed to Step 2 until the user responds.**
 - The user says to proceed with items unresolved: output the "Step 1.5: Warning Format" and mark those sections with its confirmation tag.
 - An answer changes a merged Design Doc or implementation plan that the Issues cite: create no Issue. Say which document and change must merge first, then stop; the owner runs this skill again after it has.
 
@@ -52,14 +52,14 @@ From the context, extract the Epic, if any (title, purpose, scope), and child ta
 
 ## Step 3: Show Summary and Get Approval
 
-Use the "Step 3: Summary Format" in `references/templates.<LANG>.md`. Per task, or once for tasks that differ only in one value as the template allows, show its `Tn` id, title, wave/dependency, one-line background, requirement bullets, spec bullets, one-line target state, the full verification list, and any point-option pointer; for the Epic, if any, its background, any out-of-scope items, target state, and verification; each person Issue with its title, the Issues it waits for, and its What to do items; and, with an Epic, a dependency preview keyed by `Tn`; with no Epic, say so and why, and show no preview — Mermaid for 12 or fewer tasks, the wave table for more, the same form Step 4 renders. Step 4.5 is skipped by default, so approving this summary must be equivalent to approving the final bodies.
+Use the "Step 3: Summary Format" in `references/templates.md`. Per task, or once for tasks that differ only in one value as the template allows, show its `Tn` id, title, wave/dependency, one-line background, requirement bullets, spec bullets, one-line target state, the full verification list, and any point-option pointer; for the Epic, if any, its background, any out-of-scope items, target state, and verification; each person Issue with its title, the Issues it waits for, and its What to do items; and, with an Epic, a dependency preview keyed by `Tn`; with no Epic, say so and why, and show no preview — Mermaid for 12 or fewer tasks, the wave table for more, the same form Step 4 renders. Step 4.5 is skipped by default, so approving this summary must be equivalent to approving the final bodies.
 
 **End your response here and wait for the user's reply. Do not proceed to Step 4 until approval is received.**
 On requested changes, update the summary, including the graph and waves, and show it again.
 
 ## Step 4: Generate Issue Bodies
 
-Read `references/bodies.md` in full first. Write the Epic, child, and person Issue bodies from the templates in `references/templates.<LANG>.md`, using only the content approved in Step 3, without adding, softening, or elaborating it.
+Read `references/bodies.md` in full first. Write the Epic, child, and person Issue bodies from the templates in `references/templates.md`, using only the content approved in Step 3, without adding, softening, or elaborating it.
 
 ## Step 4.5: Full Draft Review (only if requested)
 
@@ -81,4 +81,4 @@ Follow `references/commands.md`, including its failure rules. Every command star
 
 ## Step 6: Report Completion
 
-Use the "Step 6: Completion Report" template in `references/templates.<LANG>.md`, including every person Issue, failed creates, and dropped edges.
+Use the "Step 6: Completion Report" template in `references/templates.md`, including every person Issue, failed creates, and dropped edges.

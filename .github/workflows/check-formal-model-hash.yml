@@ -38,7 +38,7 @@ jobs:
       # Building OrchestrateEpic.HashCheck compiles the model and runs only the hash check.
       # No cache: a restored .lake could stand in for a check this commit never ran.
       - name: Check the hash of the checked text
-        uses: leanprover/lean-action@ba3fdfe5c4476c925da13bf11a005ddb47e47aee # v1.7.1
+        uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
         with:
           lake-package-directory: formal/orchestrate-epic
           auto-config: 'false'
