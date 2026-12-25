@@ -49,7 +49,7 @@ fail() {
 }
 
 refuse() {
-  echo "oe brief: $1" >&2
+  echo "oe brief: $1, so nothing was written" >&2
   exit 4
 }
 
