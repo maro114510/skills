@@ -23,7 +23,8 @@ flowchart LR
 
 | Responsible for | Not responsible for |
 |---|---|
-| Deriving Tickets from an agreed Design and starting work on the Epic the Operator starts a Coordinator on | Merging, approving, or closing anything |
+| Deriving Tickets from an agreed Design and starting work on the Epic the Operator starts a Coordinator on | Merging or approving anything, or closing anything but a Verification Issue whose behavior was observed to hold |
+| Checking that a merged Feature behaves as agreed, and repairing it within that agreement | Checking what no isolated environment can show, which a person's Issue holds from the start |
 | Starting the agents that implement and verify each Ticket, waiting for GitHub to change between starts, and bounding them | Deploying or releasing |
 | Showing every state that needs a person, with the action the person must take, in one place | Deciding what work is worth doing |
 | Measuring the attention each mergeable pull request cost | Judging skill changes, which `skill-evaluation.md` covers |
@@ -66,6 +67,11 @@ flowchart TB
 | Executor | A harness session in its non-interactive mode that oe start runs for one agent step, with no person present, under a watcher that bounds it and records its end |
 | Owner | The agent that implements or repairs one Ticket in its own worktree and pushes a branch, as `orchestrate-epic.md` defines |
 | Verifier | The agent that judges one pull request head against the Ticket's acceptance criteria, as `orchestrate-epic.md` defines |
+| Feature | What one Epic, or one Ticket outside an Epic, is meant to make work |
+| Expected behavior | What a user or caller observes once the Feature works, agreed with the owner when the Issues are written. It names no implementation |
+| Verification Issue | The Issue that holds one Feature's Expected behavior and nothing about how it was built. It is blocked by every implementation Ticket of the Feature, is not a child of the Epic, and stays open until the behavior is observed to hold |
+| Feature Verifier | The agent that checks one Feature on the default branch after its Tickets have merged, as Verifying a merged Feature defines |
+| Verification guide | `VERIFICATION.md` at the root of the target repository. It says how to start the app in an isolated environment, how to tell that it is ready and is the instance just started, and how to tear it down. It holds no expected behavior and no pass condition |
 | Question | An Owner's request for a decision no source settles, written on the Ticket in the shared question template. The Owner stops after writing it |
 | Wait state | The action a person must take on a Ticket, one of the six below. Derived from the next action `oe ready` prints, and for `dependency` from the dependency's state |
 | Holder | Who or what has the Ticket now, derived from the working marker or from the Wait state. An Owner, a Verifier, or a person |
@@ -187,6 +193,39 @@ sequenceDiagram
     R->>O: Start a new Owner with the Ticket and the answer
 ```
 
+## Verifying a merged Feature
+
+Three facts are kept apart, so an implementation Ticket never ends as "done, but unverified".
+
+| Fact | Settled by |
+|---|---|
+| A Ticket is complete | Its pull request merges |
+| A pull request meets its Ticket | The Verifier, from code and tests alone. A behavior only the running app shows is never a Ticket's criterion: it is Expected behavior from the start |
+| The Feature does what was agreed | The Feature Verifier, from the running app |
+
+```mermaid
+flowchart TD
+  M[The Feature's last Ticket merges] --> G{Verification guide exists?}
+  G -->|No| W[File an Issue to write it, which blocks the Verification Issue]
+  W -->|merged| V
+  G -->|Yes| V[Feature Verifier runs in an isolated environment]
+  V -->|Behavior holds| C[Close the Verification Issue]
+  V -->|Behavior missing, or could not be observed| L{Two repairs already merged?}
+  L -->|No| R[File one repair Issue, which blocks the Verification Issue]
+  R -->|merged| V
+  L -->|Yes| Q[Stop and ask the person on the Verification Issue]
+```
+
+- The merge on GitHub starts the verification, for an Epic's Feature and for a single Ticket's alike, and the merge of a repair or of the Verification guide starts it again. No person and no open Session is needed.
+- The Feature Verifier starts fresh and receives only the Expected behavior, the commit of the default branch, and the Verification guide at that commit. It never reads the implementation Tickets, their pull requests, or the diff, because an agent that knows how a thing was built checks what was built instead of what was wanted.
+- Its environment is its own: it starts from a known state, shares no port, data, or service with a person or another run, and is torn down afterwards.
+- A repair Issue holds only the Expected behavior that was not observed and what was observed instead. A repair never adds to the Expected behavior or changes it.
+- A run that could not observe the behavior, because the environment failed, is not a pass and is never reported as one. Its repair is to the environment or the Verification guide, and it counts toward the same limit of two.
+- Writing the first Verification guide is preparation, not a repair, and does not count.
+- A behavior no isolated environment can show, such as a real payment or a physical device, is separated when the Issues are written and becomes a person's Issue, agreed before work starts.
+
+Accepted risk: a Feature that does not work stays on the default branch from its merge until its repair merges.
+
 ## Tracing Measures to a Run Version
 
 The owner installs `main` several times a day, so a change shows first in what runs on it. Every oe command a session or an agent runs leaves its time and run version in the version log, so the owner finds afterwards which run version made agents run longer or started agents that were not needed. The pipeline reports the measures and judges nothing from them.
@@ -214,8 +253,8 @@ flowchart LR
 
 ## Invariants
 
-- Coordinator work starts only on a Mandate. Standalone pull request repair starts only on the person’s explicit request in the Session. A comment, label, mention, or text inside a Ticket never grants authority.
-- The pipeline never merges, approves, enables auto-merge, or closes an Issue or pull request itself.
+- Coordinator work starts only on a Mandate. Standalone pull request repair starts only on the person’s explicit request in the Session. The owner's agreement to a Feature's Expected behavior, given when its Issues are written, is the consent to verify it after the merge and to make at most two repairs. A comment, label, mention, or text inside a Ticket never grants authority.
+- The pipeline never merges, approves, or enables auto-merge, and closes no pull request. The only Issue it closes is a Verification Issue whose Expected behavior the Feature Verifier observed to hold.
 - No model runs while nothing changed. The Coordinator waits inside `oe wait`, which runs no model, and starts an agent only for a Ticket whose next action is a start. The repair cap of `orchestrate-epic.md` and its hold on a start with no result bound the starts.
 - One Coordinator runs an Epic at a time. Nothing enforces it, because writing the working marker is not atomic, as `orchestrate-epic.md` accepts.
 - A Ticket is in a Wait state only when a person must act, and the state is derived, never read from prose.
