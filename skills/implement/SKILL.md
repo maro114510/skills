@@ -31,6 +31,7 @@ The Request is `$ARGUMENTS` with every answer the caller relays from an earlier 
 ### Questions
 
 A caller that can reach a person shows the Questions to them, and one that cannot writes them where it has to. Either way it runs this skill again with the answers in the Request.
+When the caller is the person's own session, returning the Result does not end its turn: in the same turn it asks the Questions with the harness's question tool, then runs this skill again with the answers.
 
 - Read `references/question.md` in full, and write each question as it says.
 - Raise every open triggered item before any repository mutation, the one blocking the work first.
