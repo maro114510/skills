@@ -125,19 +125,19 @@ Choose metadata from Step 1's output, without running any other command or askin
 
 Run this as one call. Never run `gh pr create` directly, and never stop after showing the command. Paste Step 1's `== create flags` line verbatim as `<create flags>`. The push has no `-u`, because `-u` writes `.git/config`.
 
+Write the description with your file-writing tool into a unique temporary file outside the worktree, from `mktemp`. Never put it in shell command text, including a heredoc, `echo`, or `printf`, because a line in it can end the command and run the rest.
+
 Pass the title in single quotes, so the shell expands nothing in it, such as a backtick-quoted name or `$(cmd)`; write a `'` inside the title as `'\''`:
 
 ```bash
 git push origin <current-branch> &&
   bash <skill-dir>/scripts/create-linked-pr.sh \
     --title '<title>' \
-    --body-file - \
+    --body-file "<description file>" \
     <create flags> \
-    --web <<'EOF'
-<description>
-EOF
+    --web
 ```
 
 **6.2 Handle the result**
 
-After the 6.1 command exits, read `<skill-dir>/references/result.md` in full and act on its exit code as it says.
+After the 6.1 command exits, read `<skill-dir>/references/result.md` in full and act on its exit code as it says. Remove the description file after the last run, whatever the result, because a rerun of the 6.1 command reads it again.

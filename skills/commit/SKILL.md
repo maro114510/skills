@@ -76,15 +76,20 @@ A failing-test-only change is committed as `test:`.
 
 ## Step 6. Commit
 
-```bash
-git commit -m "$(cat <<'EOF'
+Write the whole message with your file-writing tool into a unique temporary file outside the worktree, from `mktemp`:
+
+```text
 <type>(<scope>): <subject>
 
 <body>
 
 <footer>
-EOF
-)"
+```
+
+Never put the message in shell command text, including a heredoc, `echo`, or `printf`, because a line in it can end the command and run the rest. Pass the file, then remove it, whether the commit succeeded or failed:
+
+```bash
+git commit -F "<message file>"
 ```
 
 Never pass `--no-verify`.

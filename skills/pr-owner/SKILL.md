@@ -95,12 +95,10 @@ If any of the first four is missing, end without changing anything and say which
    - Neither Result, because implement stopped before committing its work: push nothing and end.
    - Built: go to step 7, even when Built lists `Unsatisfied:` lines, because an unsatisfied criterion is no reason to end without pushing: the Verifier judges it.
 
-   Write a Question this way:
+   Write a Question with your file-writing tool into a unique temporary file outside `<worktree>`, from `mktemp`, and remove the file after the last run, whatever the result. Never put it in shell command text, including a heredoc, `echo`, or `printf`, because a line in it can end the command and run the rest:
 
    ```bash
-   (cd <worktree> && bash <skills-root>/orchestrate-epic/scripts/oe question <repo> <issue>) <<'EOF'
-   <the question>
-   EOF
+   (cd <worktree> && bash <skills-root>/orchestrate-epic/scripts/oe question <repo> <issue>) < "<question file>"
    ```
 
    - Write only the Question blocking the work first, as `<skills-root>/implement/references/question.md` writes it, in the language `bash <skills-root>/create-pr/scripts/lang.sh` prints. The next Owner returns the rest once it is answered, because implement runs again with the answer.
@@ -115,13 +113,11 @@ If any of the first four is missing, end without changing anything and say which
    ```
 
    If the push is rejected, end without retrying.
-9. For a new task, open the PR. Have a fresh session write its title and body, as `<skills-root>/create-pr/SKILL.md` Step 3 says, and never write them yourself; take its metadata from Steps 1 to 5, in the language its `Arguments:` line resolves, running Step 1 as `bash <skills-root>/create-pr/scripts/pr-context.sh base <base>` in the worktree and ending on its non-zero exit. Check no box that needs a human, as its Step 3.2 says. Put each `Unsatisfied:` line Built listed in the note, so the body lists every unsatisfied criterion with its reason for the Verifier. Then run in the worktree, pasting Step 1's `== create flags` line verbatim as `<create flags>`, which carries `--base`, `--draft`, and `--assignee @me`. Pass the title in single quotes, with a `'` inside it written as `'\''`, as `<skills-root>/create-pr/SKILL.md` Step 6.1 says:
+9. For a new task, open the PR. Have a fresh session write its title and body, as `<skills-root>/create-pr/SKILL.md` Step 3 says, and never write them yourself; take its metadata from Steps 1 to 5, in the language its `Arguments:` line resolves, running Step 1 as `bash <skills-root>/create-pr/scripts/pr-context.sh base <base>` in the worktree and ending on its non-zero exit. Check no box that needs a human, as its Step 3.2 says. Put each `Unsatisfied:` line Built listed in the note, so the body lists every unsatisfied criterion with its reason for the Verifier. Then run in the worktree, pasting Step 1's `== create flags` line verbatim as `<create flags>`, which carries `--base`, `--draft`, and `--assignee @me`. Pass the title in single quotes, with a `'` inside it written as `'\''`, as `<skills-root>/create-pr/SKILL.md` Step 6.1 says. Pass the body as a file, written and removed as step 6 does for a Question:
 
    ```bash
    bash <skills-root>/create-pr/scripts/create-linked-pr.sh --repo <repo> --head <branch> <create flags> \
-     --title '<title>' --body-file - <<'EOF'
-   <body>
-   EOF
+     --title '<title>' --body-file "<body file>"
    ```
 
    Exit 3 means a link is missing: run it once more with `--repo <repo> --link <url>`. A second exit 3 is not rerun: continue to the Output, whose `RESULT: pr` line carries each Issue still unlinked. Any other non-zero exit ends the run.

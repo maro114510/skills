@@ -52,7 +52,7 @@ Do not use any `{{Tn}}` or `{{Tn.m}}` token in a leaf body (a non-container `Tn`
 
 ## Pre-Creation Checks
 
-Check the generated bodies mechanically, by re-reading each one against every check below, since no tool but `gh` is allowed; there is no need to show them to the user unless a check fails:
+Check the generated bodies mechanically, by re-reading each one against every check below, since no command but `gh` is allowed; there is no need to show them to the user unless a check fails:
 
 - Every leaf Issue's (non-container `Tn`, or any `Tn.m`) Requirements / Specs / Verification bullet lists stay within the 5-item cap. The three Step 2 options — split (default), compress (rejected), point (doc-owned) — agree here: an Issue using point still passes this check, because the pointer is a prose line after the bullets, not a bullet, so the Verification list stays at 5 items.
 - Every leaf Issue's Verification is one list with no subheading, and no item in it needs a person, another machine, a real device, or an environment, or is a deployment or other operational step.
