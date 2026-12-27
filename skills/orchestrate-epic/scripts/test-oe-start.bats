@@ -461,6 +461,17 @@ JSON
   [ ! -e "${tmp}/shared-oe" ]
 }
 
+@test "an OE_START_WAIT that is not whole seconds above 0 exits 2 and starts nothing" {
+  for bad in 0 -1 1.5 abc '1 + 1' 01; do
+    OE_START_WAIT="${bad}" CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+
+    [ "${status}" -eq 2 ]
+    [ "${stderr_lines[0]}" = 'OE_START_WAIT must be whole seconds above 0' ]
+  done
+  [ -z "$(marker_start_id)" ]
+  [ ! -e "${tmp}/shared-oe" ]
+}
+
 @test "each oe ready line names the start command for its action, and leaves it empty for a wait" {
   jq -n --arg sha "${head}" '{
     issues: [

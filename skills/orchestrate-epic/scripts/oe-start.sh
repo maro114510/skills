@@ -35,6 +35,7 @@
 # - The marker is written after every other step that can fail, and the watcher starts right after it, so a failed start leaves no marker.
 # - The watcher, oe-watch.sh, runs in a process session of its own, so stopping the session stops neither it nor the agent.
 #   It runs the agent with the prompt, and records the agent's end through oe end.
+# - OE_START_WAIT replaces start_wait, the seconds oe start waits for the watcher to take over the run record, for tests.
 # - Under DeepSeek Harness, the run record also holds session-store.yml, the overlay that moves the agent's sessions
 #   to issue-<n>-<start ID>.sessions beside the run log. Nothing removes that store, as nothing removes the run log.
 # - The first step that fails ends the run with its exit code, and removes the worktree and the run record this run created.
@@ -94,6 +95,8 @@ verifier)
 esac
 now="${OE_NOW:-$(date -u +%s)}"
 [[ "${now}" =~ ^[0-9]+$ ]] || usage "OE_NOW must be epoch seconds"
+[[ -z "${OE_START_WAIT:-}" || "${OE_START_WAIT}" =~ ^[1-9][0-9]*$ ]] || usage "OE_START_WAIT must be whole seconds above 0"
+start_wait="${OE_START_WAIT:-${start_wait}}"
 start_id="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" || fail "cannot generate a start ID"
 [[ "${start_id}" =~ ^[0-9a-f]{32}$ ]] || fail "cannot generate a start ID"
 
@@ -296,7 +299,7 @@ echo "${watcher}" >"${record}/watcher"
 # The watcher removes owner from the record once it runs. A watcher that exits before that never started the
 # agent, so the start fails instead of reporting an agent that does not run. One that is only slow is left to run.
 waited=0
-while [[ -e "${record}/owner" ]] && ((waited < 100)); do
+while [[ -e "${record}/owner" ]] && ((waited < start_wait * 10)); do
   kill -0 "${watcher}" 2>/dev/null ||
     fail "the watcher did not start, so no agent runs, and the working marker on Issue #${n} stays live until it expires; ${log} may say why"
   sleep 0.1
