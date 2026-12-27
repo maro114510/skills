@@ -173,6 +173,14 @@ expect_first_holds() {
   done
 }
 
+@test "a code block indented less than the behavior's text stands outside it, so its unindented lines stay code" {
+  blocker 3 COMPLETED
+  block=$'  ```\n# comment\n- code\n  ```'
+  body=$'## Expected behavior\n\n1. first\n'"${block}"$'\n2. second\n\n## Notes\n\n- not a behavior'
+  next_step
+  expect_first_holds "${block}"
+}
+
 @test "unindented text after a behavior's code block that holds another fence stops the run" {
   blocker 3 COMPLETED
   body=$'## Expected behavior\n\n- first\n  ```\n  ~~~\n  ```\n- second\n\nAll of the above apply only when logged out.'
