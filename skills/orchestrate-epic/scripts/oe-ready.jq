@@ -306,6 +306,8 @@ def decision:
   elif .head.verdict == "success" then act("wait-merge"; "success verdict on \(.head.sha)")
   else act("start-verifier"; "checks passed on \(.head.sha)") end;
 def action_line($number): "\($number)\t\(.action)\t\(.reason)";
+
+# The decision as a line: the Issue's number, the action, and the reason, separated by tabs.
 def next_action: .number as $number | decision | action_line($number);
 
 # What the command of the decision $d takes beside the reason, as fixed words, numbers, and SHAs only, or an empty string.
@@ -336,4 +338,4 @@ def next_deadline:
 # A closed Issue is done before anything else is read, so a busy closed Issue never fails the read.
 def classify:
   if .data.repository.issue.state == "CLOSED" then .data.repository.issue.number as $number | act("done"; "closed") | action_line($number)
-  else issue_state | decision as $d | .number as $number | ($d | action_line($number)) + "\t" + command_arguments($d) end;
+  else issue_state | next_action + "\t" + command_arguments(decision) end;

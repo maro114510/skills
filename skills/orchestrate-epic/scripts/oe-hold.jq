@@ -2,6 +2,7 @@
 # oe hold writes a question from this table, oe ready says which options hold and shows the question again, and oe question records the option chosen,
 # so an option's letter and meaning are the same everywhere, and no text read from GitHub becomes an option.
 # A subcommand puts this file in front of its own jq program, after oe-marker.jq, oe-facts.jq, and a definition of verify_context.
+# oe hold, which only writes a question, defines verify_context and the epoch and dropped of those files as stubs instead.
 #
 # | Cause | next-action row | Fact the hold keeps |
 # |---|---|---|
