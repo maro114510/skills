@@ -9,6 +9,7 @@
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
 load testdata/watch-helpers
+load testdata/version-helpers
 
 # Prints the PATH $1 with every directory that holds a claude, opencode, or dsh replaced by a directory under $2
 # that links everything in it except those, so a launch that skips a harness it cannot execute never reaches a real one.
@@ -56,6 +57,7 @@ setup() {
   git config --global init.defaultBranch main
   unset OE_WORKTREE_ROOT OE_SESSION_ID CODEX_THREAD_ID
   fake_harness
+  fake_version_commands "${tmp}/bin"
   agent="${FAKE_AGENT_DIR}"
 
   git init -q --bare "${tmp}/origin.git"
@@ -670,24 +672,45 @@ SH
 }
 
 @test "oe start starts nothing while an earlier start's watcher is still being launched" {
-  export FAKE_AGENT_MODE=release
+  export FAKE_AGENT_MODE=release OE_START_WAIT=1
   real_perl="$(command -v perl)"
-  # A perl that takes 12 seconds before it runs the watcher outlasts oe start's wait for the watcher, so oe start
-  # exits before the watcher writes its own record.
-  printf '#!/usr/bin/env bash\n[[ "$*" != *oe-watch.sh* ]] || sleep 12\nexec "%s" "$@"\n' "${real_perl}" >"${tmp}/bin/perl"
+  gate="${tmp}/launch-gate"
+  # This perl does not run the watcher until the test opens the gate, so the watcher is still being launched however
+  # loaded the host is. It gives up once bats removes the test directory, so a failed test leaves no loop behind.
+  cat >"${tmp}/bin/perl" <<SH
+#!/usr/bin/env bash
+if [[ "\$*" == *oe-watch.sh* ]]; then
+  date +%s >"${tmp}/launched-at"
+  while [ ! -e "${gate}" ]; do
+    [ -d "${tmp}" ] || exit 1
+    sleep 0.05
+  done
+fi
+exec "${real_perl}" "\$@"
+SH
   chmod +x "${tmp}/bin/perl"
+  started="$(date +%s)"
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+  returned="$(date +%s)"
   [ "${status}" -eq 0 ]
+  [ "$((returned - started))" -ge 1 ]
+  # Counted from the watcher's launch, so oe start's earlier steps on a loaded host do not count. The default wait
+  # takes 10 seconds or more, so a shorter one shows that the setting replaced it.
+  [ "$((returned - $(cat "${tmp}/launched-at")))" -lt 10 ]
   first="$(marker_start_id)"
   rm "${tmp}/bin/perl"
+  # The record still names oe start as its owner, so the watcher has not taken the record over yet.
+  [ -s "${record}/owner" ]
 
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
   [ "${status}" -eq 5 ]
   [ "$(marker_start_id)" = "${first}" ]
+  touch "${gate}"
   eventually 20 test -f "${agent}/pid"
   touch "${agent}/release"
   eventually 15 watcher_done
+  ended_as "${first}" exit:0
 }
 
 @test "the agent keeps a GitHub token the session had, and the watcher records its start ID" {
