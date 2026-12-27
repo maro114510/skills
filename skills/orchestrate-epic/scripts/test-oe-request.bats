@@ -399,6 +399,35 @@ $(marker owner 07:20)" '[{"by": "OWNER", "at": "07:30", "body": "<!-- oe:answer 
   [ "${status}" -eq 0 ]
 }
 
+# Agreeing with oe ready
+
+@test "oe ready and oe question read the same Issues alike: waiting on the person, held by a live marker, or free after its result" {
+  # A Verifier's marker started after the re-run request in Issue 9, whose only verdict is older than that request.
+  jq -n --arg owner "$(marker owner 07:40)" --arg judged "$(marker verifier 07:15 "${pr50%50}80")" --arg rejudging "$(marker verifier 07:45 "${pr50%50}90")" \
+    --argjson hold "${hold_comment}" '
+    def pr($number; $verdicts): [{number: $number, opened: "07:10", checks: {test: "success"}, verdicts: $verdicts}];
+    {issues: [
+      {number: 5, branch: true, comments: [$hold]},
+      {number: 6, branch: true, body: $owner, pull_requests: pr(60; [])},
+      {number: 7, branch: true, body: $owner, comments: [$hold, {by: "OWNER", at: "07:35", body: "Try again"}],
+        pull_requests: [pr(70; [])[0] + {committed: "07:50", no_activity: true}]},
+      {number: 8, branch: true, body: $judged, pull_requests: pr(80; ["success"])},
+      {number: 9, branch: true, body: $rejudging, comments: [$hold, {by: "OWNER", at: "07:40", body: "<!-- oe:rerun -->\nAgain"}],
+        pull_requests: pr(90; ["failure"])}
+    ]}' >"${OE_GITHUB}"
+
+  actions="$(bash "${oe}" ready o/r 1 | cut -f 1,2)"
+  requests="$(for n in 5 6 7 8 9; do
+    code=0
+    bash "${oe}" question o/r "${n}" --request "Rename the flag" >/dev/null 2>&1 || code=$?
+    printf '%s\t%s\n' "${n}" "${code}"
+  done)"
+
+  # Exit 5 refuses a request because the Issue waits on the person, 6 because its marker is live, and 0 accepts it.
+  [ "${actions}" = $'5\twait-answer\n6\twait-agent\n7\tstart-verifier\n8\twait-merge\n9\twait-agent' ]
+  [ "${requests}" = $'5\t5\n6\t6\n7\t0\n8\t0\n9\t6' ]
+}
+
 # oe ready
 
 @test "a request that oe question writes after the push of the PR's head makes oe ready start an Owner" {
