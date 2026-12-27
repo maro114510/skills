@@ -15,7 +15,7 @@
 # - The subcommand is sourced, so it keeps this process, its stdin, its output, and the way a signal ends it.
 # - The line is written when the subcommand calls exit in its main shell or ends. A command that a signal kills, or
 #   that Bash itself aborts, leaves no line, because its exit status is not known while it still runs.
-# - A run whose arguments are invalid leaves its line only when the directory already exists, because it creates nothing.
+# - oe start with invalid arguments creates nothing, so it leaves its line only when the log's directory already exists.
 # - Nothing here changes the subcommand's output or exit status. Whatever fails is named in failed, and a line that
 #   cannot be written is dropped.
 # - Reading the install record and the harness's version starts with the subcommand and runs beside it, so a
@@ -204,8 +204,8 @@ version_append() {
   *) ;;
   esac
   [[ -z "${version_harness}" ]] || instructions="$(instruction_hash "${version_harness}")"
-  # A run whose arguments are refused creates nothing, not even the directory on a host where no oe command ran yet.
-  (($1 == 2)) || mkdir -p "${version_log%/*}" || return 0
+  # oe start with invalid arguments creates nothing on the host, not even this directory.
+  [[ "${version_command}" == start && "$1" == 2 ]] || mkdir -p "${version_log%/*}" || return 0
   # Bash and jq split a long line over several writes, and two commands can append at once, so perl writes it.
   jq -nc --arg command "${version_command}" --argjson status "$1" --arg repo "${repo}" --arg epic "${epic}" --arg n "${n}" \
     --arg start "${start}" --arg role "${role}" --arg reason "${reason}" --arg ended "${ended}" --arg printed "${printed}" \
