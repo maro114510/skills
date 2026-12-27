@@ -228,6 +228,40 @@ The posted question asks the person to reply in the session. How a person answer
 
 A hold written before this format has no question. `oe ready` shows its reason as before, and the person replies in their own words.
 
+## Progress in Timeline
+
+DeepSeek Harness ships [Timeline](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/experimental/timeline/README.md), an optional plugin that draws a session's task tree and a progress bar. Where the session has Timeline's tools, it shows the Epic there as one tree with one task per child Issue. Without the tools, which is every other harness and DeepSeek Harness with Timeline off, the session does nothing of this section and works the same otherwise.
+
+Timeline is display only. No next step is decided from it: oe ready alone decides, GitHub stays the only state, and the session overwrites the tree from oe ready's output and never reads a next step back. Holds and questions are still shown in the conversation as Hold Questions says, and an answer counts only there or on GitHub.
+
+The session writes the tree once per pass, after the pass's starts and before it waits, and once more when the Epic is done. Writing it before the starts would show an Issue whose agent just started as not started until the wait returns. Each write gives every Issue of the output its status:
+
+| oe ready's action | Timeline status | Why |
+|---|---|---|
+| `done` | `done` | The Issue is closed |
+| `wait-answer` | `blocked` | It waits on the person's answer |
+| `hold` | `blocked` | It waits on the person as soon as oe hold records it |
+| `wait-merge` | `blocked` | It waits on the person's merge |
+| `wait-agent` | `active` | An agent runs |
+| `wait-ci` | `active` | Checks run on the pushed work |
+| `wait-dependencies` | `pending` | It waits on another Issue, not on the person |
+| `start-owner`, `start-verifier` | `pending` | It waits for a free agent slot. In a pass whose oe start for it succeeded it is `active`, and in one whose oe start failed for a cause that no retry fixes it is `blocked` |
+| `read-again` | `pending` | The next pass classifies it |
+
+- `blocked` means only that the Issue waits on the person, although Timeline also offers it for a dependency, so the person finds every Issue that needs them by that status alone
+- An Issue that left the Epic is `retired`
+- When oe ready prints nothing because a read failed, the tree stays as it is
+- A Timeline call that fails changes nothing else, and the next pass writes the tree again
+- The tree belongs to its session. One that stopped leaves its last tree behind, and a later session starts its own
+
+Timeline's own instructions and controls give way to the loop:
+
+| Timeline | In this session |
+|---|---|
+| It tells the session to continue eligible work before a final answer | A `pending` or `active` task is never eligible work, because only an oe ready line names work. Ending the turn while oe wait runs is the yield that Timeline itself asks for when waiting for workers, not a final answer, so the session does not look for work in Timeline first |
+| The person can pause, continue, prioritize, or discuss a task there | None of these changes a next step. The session replies there to each request that reaches it that the tree is display only and that a request belongs in the conversation, and records nothing through oe |
+| It shows a progress percentage | Every Issue has the same weight, so it is the share of child Issues that are closed. It does not measure effort, and an Issue that waits for its merge counts as not done. A weight per Issue is out, because the session would have to guess it and nothing on GitHub would back it |
+
 ## Tracing
 
 Every write oe makes to GitHub is a record on its Issue or PR, so an agent reading GitHub through the API can reconstruct a run, and the records lead to the detail kept on the host that ran each start. A write that fails or that oe skips leaves no record, and its reason is only in the run log or the coordinating session's log. oe deletes no comment or status it wrote. In a body it replaces the working marker, appends to the decisions section, and replaces or removes the findings block, and each earlier version stays in that body's edit history. When git config `skills.bot` is set, the agents' bot writes every record and pushes every commit, so a person's own actions on GitHub stay apart from oe's. Without it they do not, as Accepted Risks says.
