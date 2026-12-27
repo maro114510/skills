@@ -78,6 +78,34 @@ jobs:
         env:
           BATS_JOBS: 8
 
+  # The skills' scripts run on users' Macs, whose system bash is 3.2, while the Ubuntu runner has bash 5.
+  bats-tests-macos:
+    name: Bats script tests (macOS, bash 3.2)
+    needs: decide
+    if: needs.decide.outputs.needed == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install bats and git-cliff
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < tests/bats-version)"
+          git clone --quiet --depth 1 --branch "v${version}" -c advice.detachedHead=false https://github.com/bats-core/bats-core.git "${RUNNER_TEMP}/bats-core"
+          sudo "${RUNNER_TEMP}/bats-core/install.sh" /usr/local
+          pipx install git-cliff==2.14.2
+
+      # The suites and bats start bash by name, so the system one comes first on PATH, ahead of any that Homebrew installs.
+      - name: Run every skills/**/*.bats and tests/*.bats suite
+        run: |
+          set -euo pipefail
+          mkdir "${RUNNER_TEMP}/system-bash"
+          ln -s /bin/bash "${RUNNER_TEMP}/system-bash/bash"
+          export PATH="${RUNNER_TEMP}/system-bash:${PATH}"
+          bash --version
+          tests/run-bats.sh
+
   shellcheck:
     name: ShellCheck
     needs: decide
@@ -112,7 +140,7 @@ jobs:
   # The one required check of this workflow. GitHub counts a skipped job as passed, so the checks themselves cannot be required.
   gate:
     name: Shell test gate
-    needs: [decide, bats-tests, shellcheck, semgrep]
+    needs: [decide, bats-tests, bats-tests-macos, shellcheck, semgrep]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
