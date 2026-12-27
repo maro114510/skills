@@ -91,7 +91,7 @@ Each run gets its own worktree and its own agent. The second run's prompt is the
    git worktree remove --force <worktree>
    ```
 
-An agent that never started or gave no answer observed nothing about the product. Repeat that run once in a new worktree, and if it gives no answer again, end with the cause and write nothing.
+An agent that started and gave no answer observed nothing, so every behavior is `unobserved`. When no agent can be started at all, such as for a missing login, end with the cause and write nothing.
 
 ## Close
 
@@ -168,7 +168,7 @@ Two repairs merged and the behavior still does not hold, so the owner decides. F
 
 Read `references/question.md` in full. Write one question as it says, asking how to go on with the behavior in `failed`. Its options are things the owner can do, such as filing a further fix as an Issue that blocks this one, correcting the Expected behavior, or closing this Issue as not planned and accepting the gap.
 
-Comment it on the Verification Issue, starting with `@<mention>` and followed by the commit, what both runs observed, and the links in `repairs`:
+Comment it on the Verification Issue. The comment starts with `@<mention>` and the question, and the commit, what both runs observed, and the links in `repairs` come after it:
 
 ```bash
 gh issue comment <issue> --body-file <file>
