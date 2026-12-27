@@ -28,7 +28,7 @@ flowchart LR
 | Starting the agents that implement and verify each Ticket, waiting for GitHub to change between starts, and bounding them | Deploying or releasing |
 | Showing every state of an Epic's Tickets that needs a person, with the action the person must take, in one place, and mentioning the owner on a Verification Issue that needs an answer | Deciding what work is worth doing |
 | Measuring the attention each mergeable pull request cost | Judging skill changes, which `skill-evaluation.md` covers |
-| Naming the commit each agent start ran, and tracing each start's measures back to it, so the owner can find afterwards how each run version behaved | Judging a run version from its measures, which the owner does. Defining measures beyond those under Tracing Measures to a Run Version, which [the measurement Discussion](https://github.com/maro114510/skills/discussions/1116) holds |
+| Naming the commit each agent start ran, so the owner can find afterwards which version a start used | Measuring or comparing versions, which [the measurement Discussion](https://github.com/maro114510/skills/discussions/1116) holds |
 
 This document designs the stages and gates around the Coordinator. `orchestrate-epic.md` designs the Coordinator and what it drives, the Owner, the Verifier, the next-action table, the working marker, and the merge rules.
 
@@ -245,31 +245,6 @@ flowchart TD
 - A behavior no isolated environment can show, such as a real payment or a physical device, is separated when the Issues are written and becomes a person's Issue, agreed before work starts.
 
 Accepted risk: a Feature that does not work stays on the default branch from its merge until its repair merges.
-
-## Tracing Measures to a Run Version
-
-The owner installs `main` several times a day, so a change shows first in what runs on it. Every oe command a session or an agent runs leaves its time and run version in the version log, so the owner finds afterwards which run version made agents run longer or started agents that were not needed. The pipeline reports the measures and judges nothing from them.
-
-```mermaid
-flowchart LR
-  E[End record on GitHub] -->|start ID| V[Version log on the host]
-  S[Coordinator session] -->|session ID| V
-  V --> RV[Run version]
-  RV --> C[Commits of this repository]
-  E -->|start ID| L[Run log and harness transcript]
-```
-
-| Measure | Read from |
-|---|---|
-| Per agent start: the Ticket, the role, the start ID, the run version or why it has none, the harness and model, the reason oe ready gave, how the agent ended, how long it ran, its tokens by class, and its result | The version log, the end record and the Ticket's records on GitHub, the run log, and the agent's transcript in its harness's session store |
-| Per Ticket: the starts by role and by reason, the agents' running time, the time from the line that first printed each start to its oe start line, and the Ticket's lead time | The rows above, the version log, and timestamps on GitHub |
-
-| Rule | Reason |
-|---|---|
-| A start and its running time are traced to the start's run version, and the time from the line that first printed it to the start, to the version on that line. That line is the first oe ready or oe wait line of the same session that printed the start's action for its Issue, for a Verifier with a reason naming the head it judged, after the Issue's previous oe start line and after any line of the session that printed another action for it, so a wait for a person between two starts with the same reason never counts as oe's. The Ticket's lead time is shown with no run version | Lead time is mostly people's waits and other people's reviews, which no run version causes, while the time until oe starts an agent it printed is oe's own |
-| A start with no run version is shown with the reason it has none, and never counted for a run version. No install procedure is required of the owner | Installs happen several times a day, and a start that did not run one install from start to end must not count for either version |
-| The measures carry no threshold or verdict | The owner reads them case by case. At one person's volume, about 6 starts per role a day, a fixed threshold would almost always read "cannot tell" |
-| The measuring script only reads, and it is not an oe command. A person runs it on the host that ran the starts, it reads the version log of each repository it is given, and it writes nothing to GitHub. It records its own commit and the inputs it read. How it classifies reasons and computes each measure is in its own header | A number must be computable again, tokens and transcripts stay on the host, and the arithmetic is the script's, not a boundary |
 
 ## Invariants
 
