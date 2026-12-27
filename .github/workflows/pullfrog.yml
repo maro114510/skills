@@ -22,12 +22,13 @@ jobs:
       contents: read
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
       - name: Run agent
-        uses: pullfrog/pullfrog@v0
+        # /pinned runs only the release of this commit. Without it, even a pinned action installs the newest release from npm.
+        uses: pullfrog/pullfrog/pinned@a1ace03557303474d30e000ea935257c1af367c3 # v0.1.207
         with:
           prompt: ${{ inputs.prompt }}
         env:
