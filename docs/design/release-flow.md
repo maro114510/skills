@@ -29,9 +29,10 @@ Distribution stays harness-neutral: the documented installs go through package m
 | Route | Role | Documented install resolves | Without a version |
 |---|---|---|---|
 | APM | Recommended package manager | The newest Release tag within the current major version, through a `#^<major>.0.0` range | `main` |
-| GitHub CLI | Package manager | The latest release, its default | The latest release |
 | npx skills | Package manager | The exact Release tag, `#v<version>` | `main` |
 | Claude Code plugin | Supplementary, Claude Code only | The Release tag that the marketplace entry's `ref` on `main` names, so it moves when the Back-merge PR merges | The same; this route has no early-access track |
+
+Every route has to deliver a file that a skill reads through a link to `skills/shared/`. `gh skill` is no documented route, because it writes such a link as a file that holds only the link's path.
 
 ## Scenarios
 

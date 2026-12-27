@@ -208,33 +208,39 @@ post() {
   printf '%s\t%s\n' "$2" "${url}"
 }
 
-# Prints, as one JSON object, whether the Issue waits on the person, from its comments $1 in the shape issue_comments prints
-# and the jq definition of oe_bot in $bot, which the caller sets with bot_def:
+# Sets facts to the jq program that oe-facts.jq needs in front of a filter, with the clock $1 when it is given.
+load_facts() {
+  local bot
+  bot="$(bot_def)" || usage "Invalid git config skills.bot"
+  facts="${bot}"$'\n'"$(marker_jq_prelude "$@")"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")"$'\n'"$(<"${dir}/oe-facts.jq")"$'\n' ||
+    fail "cannot read oe-records.jq, oe-marker.jq, or oe-facts.jq"
+}
+
+# Prints, as one JSON object, whether the Issue waits on the person, from its comments $1 in the shape issue_comments prints:
 # wait and decision are the URL and the Decision line of the hold or question it waits on, or null when it waits on none,
-# and answered_at and rerun_at are the time of the latest answer and of the latest re-run request, or null.
-# The wait is open when a hold or a question is newer than every answer and every re-run request, as oe ready's row 2 reads it.
-wait_state() {
-  local trust
-  trust="$(<"${dir}/oe-records.jq")" || fail "cannot read oe-records.jq"
-  jq -c "${bot}"$'\n'"${trust}"$'\n'"${rules}"$'\n''
+# and answered_at and rerun_at are the epoch seconds of the latest answer and of the latest re-run request, or null.
+open_wait() {
+  jq -c "${facts}${rules}"$'\n''
     . as $c
-    | [range(0; length) | select($c[.] | record("question") or record("hold"))] as $waits
-    | [range(0; length) | select(. as $i | $c[$i] | record("answer") or ($waits[0] != null and $i > $waits[0] and engineer_input))] as $answers
-    | [range(0; length) | select($c[.] | record("rerun"))] as $reruns
-    | ($waits | last) as $wait
-    | ($wait != null and $wait > ([$answers[-1], $reruns[-1]] | map(. // -1) | max)) as $waiting
-    | {wait: (if $waiting then $c[$wait].url else null end), decision: (if $waiting then $c[$wait].body | decision_line else null end),
-        answered_at: (if ($answers | length) > 0 then $c[$answers[-1]].createdAt else null end),
-        rerun_at: (if ($reruns | length) > 0 then $c[$reruns[-1]].createdAt else null end)}' <<<"$1" 2>"${err}" ||
+    | wait_state
+    | {wait: (if .wait == null then null else $c[.wait].url end), decision: (if .wait == null then null else $c[.wait].body | decision_line end),
+        answered_at, rerun_at}' <<<"$1" 2>"${err}" ||
     fail "the comments of Issue #${n} are unreadable: $(head -n1 "${err}")"
+}
+
+# Prints the verify statuses of the commit $1 as the JSON array that latest_verdict in oe-facts.jq reads.
+statuses_of() {
+  local lines
+  lines="$(verify_statuses gh "${repo}" "$1" 2>"${err}")" || return 1
+  jq -Rnc '[inputs | select(. != "") | split("\t") | {state: .[0], at: .[1], verified: (.[2] == "true")}]' <<<"${lines}" 2>"${err}"
 }
 
 if [[ "${3-}" == --rerun ]]; then
   decision="${4-}"
   [[ $# -eq 3 || "${decision}" =~ [^[:space:]] ]] || usage "The decision is empty"
-  bot="$(bot_def)" || usage "Invalid git config skills.bot"
+  load_facts
   comments="$(issue_comments)" || exit 1
-  open="$(wait_state "${comments}")" || exit 1
+  open="$(open_wait "${comments}")" || exit 1
   url="$(jq -r '.wait // empty' <<<"${open}")"
   if [[ -z "${url}" ]]; then
     echo "oe question: Issue #${n} does not wait on the person, so no re-run request was written" >&2
@@ -247,15 +253,11 @@ if [[ "${3-}" == --rerun ]]; then
   fi
   pr="${found%%$'\t'*}"
   sha="${found#*$'\t'}"
-  # Statuses come newest first, so the first one other than pending that is newer than the latest re-run request is the verdict.
-  # A success whose description says nothing was verified, as oe verdict writes it, is no success that verified something.
-  verdict="$(gh api "repos/${repo}/commits/${sha}/statuses?per_page=100" --paginate \
-    --jq '.[] | select(.context == "'"${verify_context}"'" and .state != "pending")
-      | {at: .created_at, state, verified: (.state == "success" and ((.description // "") | contains("nothing was verified") | not))}' 2>"${err}" |
-    jq -rs --argjson open "${open}" 'def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
-      map(select($open.rerun_at == null or (.at | epoch) > ($open.rerun_at | epoch)))
-      | first | if . == null then "none" elif .verified then "verified" else .state end' 2>>"${err}")" ||
+  if ! statuses="$(statuses_of "${sha}")" ||
+    ! verdict="$(jq -r --argjson open "${open}" "${facts}"'latest_verdict($open.rerun_at)
+      | if . == null then "none" elif .verified then "verified" else .state end' <<<"${statuses}" 2>"${err}")"; then
     fail "status read for ${sha} failed: $(head -n1 "${err}")"
+  fi
   if [[ "${verdict}" == verified ]]; then
     draft="$(gh api "repos/${repo}/pulls/${pr}" --jq '.draft' 2>"${err}")" || fail "pull request read for #${pr} failed: $(head -n1 "${err}")"
     if [[ "${draft}" != true ]]; then
@@ -291,62 +293,51 @@ fi
 if [[ "${3-}" == --request ]]; then
   change="${4-}"
   [[ "${change}" =~ [^[:space:]] ]] || usage "The request is empty"
-  bot="$(bot_def)" || usage "Invalid git config skills.bot"
+  load_facts
   comments="$(issue_comments)" || exit 1
-  open="$(wait_state "${comments}")" || exit 1
+  open="$(open_wait "${comments}")" || exit 1
   url="$(jq -r '.wait // empty' <<<"${open}")"
   if [[ -n "${url}" ]]; then
     echo "oe question: Issue #${n} waits on the person at ${url}, so no request was written; answer it instead" >&2
     exit 5
   fi
-  # The marker is live as oe ready reads it, with oe-marker.jq's rules and the result the agent's role gives.
   now="$(oe_now)" || usage "OE_NOW must be epoch seconds"
-  marker_rules="$(marker_jq_prelude "${now}")"$'\n'"$(<"${dir}/oe-records.jq")"$'\n'"$(<"${dir}/oe-marker.jq")" ||
-    fail "cannot read oe-marker.jq"
+  load_facts "${now}"
   body="$(gh api "repos/${repo}/issues/${n}" --jq '.body // ""' 2>"${err}")" ||
     fail "reading the body of Issue #${n} failed: $(head -n1 "${err}")"
-  working="$(jq -nc --arg body "${body}" "${marker_rules}"$'\n''$body | working_marker' 2>"${err}")" ||
+  working="$(jq -nc --arg body "${body}" "${facts}"'$body | working_marker' 2>"${err}")" ||
     fail "the working marker of Issue #${n} is unreadable: $(head -n1 "${err}")"
   pushed=null
   statuses='[]'
+  # Only the reads that marker_result needs for the marker's role are made.
   case "$(jq -r '.role // empty' <<<"${working}")" in
   owner)
-    # The Owner's result is a push of the PR's head after its start, as oe ready reads it from repository activity.
-    # A push that activity does not list is taken at the head's commit time, as oe ready takes it, so both read the same result.
     found="$(open_pr_head "${repo}" "${branch_prefix}${n}" 2>"${err}")" || fail "$(head -n1 "${err}")"
     if [[ -n "${found}" ]]; then
-      pushed="$(gh api "repos/${repo}/activity?ref=refs/heads/${branch_prefix}${n}&per_page=100" \
-        --jq '[.[] | select(.after == "'"${found#*$'\t'}"'")] | first | .timestamp // empty | sub("\\.[0-9]+"; "") | fromdateiso8601' 2>"${err}")" ||
+      sha="${found#*$'\t'}"
+      pushed="$(pushed_at gh "${repo}" "${branch_prefix}${n}" "${sha}" 2>"${err}")" ||
         fail "activity read for ${branch_prefix}${n} failed: $(head -n1 "${err}")"
       if [[ -z "${pushed}" ]]; then
-        pushed="$(gh api "repos/${repo}/commits/${found#*$'\t'}" \
-          --jq '.commit.committer.date | sub("\\.[0-9]+"; "") | fromdateiso8601' 2>"${err}")" ||
-          fail "commit read for ${found#*$'\t'} failed: $(head -n1 "${err}")"
+        if ! committed_at="$(gh api "repos/${repo}/commits/${sha}" --jq '.commit.committer.date' 2>"${err}")" ||
+          ! pushed="$(jq -n --arg committed_at "${committed_at}" "${facts}"'push_time(null; $committed_at)' 2>"${err}")"; then
+          fail "commit read for ${sha} failed: $(head -n1 "${err}")"
+        fi
       fi
     fi
     ;;
   verifier)
-    # The Verifier's result is a verdict on its SHA, as oe ready reads it from the statuses.
-    statuses="$(gh api "repos/${repo}/commits/$(jq -r .sha <<<"${working}")/statuses?per_page=100" --paginate \
-      --jq '.[] | select(.context == "'"${verify_context}"'" and .state != "pending") | {at: .created_at, state}' 2>"${err}" | jq -cs . 2>>"${err}")" ||
+    statuses="$(statuses_of "$(jq -r .sha <<<"${working}")")" ||
       fail "status read for the marker's SHA failed: $(head -n1 "${err}")"
     ;;
   *) ;;
   esac
-  live="$(jq -nr --arg body "${body}" --argjson comments "${comments}" --argjson open "${open}" --argjson pushed "${pushed}" --argjson statuses "${statuses}" \
-    "${bot}"$'\n'"${marker_rules}"$'\n''
-    ($body | working_marker) as $marker
-    | if $marker == null then empty else
-        ($marker.at | epoch) as $started
-        | (if $open.rerun_at == null then null else $open.rerun_at | epoch end) as $rerun_at
-        | (if $open.answered_at == null then null else $open.answered_at | epoch end) as $answered_at
-        | (if $marker.role == "owner" then
-             ($pushed != null and $pushed > $started)
-             or any($comments[]; record("question") and (.createdAt | epoch) > $started)
-           else any($statuses[]; $rerun_at == null or (.at | epoch) > $rerun_at) end) as $result
-        | working_state($marker; $comments; $result; $answered_at; $rerun_at)
-        | select(.state == "live") | "\(.role) started at \(.at)"
-      end' 2>"${err}")" || fail "the working marker of Issue #${n} is unreadable: $(head -n1 "${err}")"
+  live="$(jq -nr --argjson marker "${working}" --argjson comments "${comments}" --argjson open "${open}" \
+    --argjson pushed "${pushed}" --argjson statuses "${statuses}" "${facts}"'
+    if $marker == null then empty else
+      marker_result($marker; $comments; $pushed; $statuses; $open.rerun_at) as $result
+      | working_state($marker; $comments; $result; $open.answered_at; $open.rerun_at)
+      | select(.state == "live") | "\(.role) started at \(.at)"
+    end' 2>"${err}")" || fail "the working marker of Issue #${n} is unreadable: $(head -n1 "${err}")"
   if [[ -n "${live}" ]]; then
     echo "oe question: the working marker of Issue #${n} is live (${live}), so no request was written; ask again once it is no longer live" >&2
     exit 6

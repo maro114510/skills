@@ -40,14 +40,6 @@ It installs the exact release tag named below.
 npx --yes skills add 'maro114510/skills#v1.2.0' --agent claude-code --skill '*' --global --yes
 ```
 
-### GitHub CLI
-
-It installs the latest release.
-
-```sh
-gh skill install maro114510/skills --all --agent claude-code --scope user
-```
-
 ## Skills
 
 | Skill | Goal |
@@ -64,6 +56,7 @@ gh skill install maro114510/skills --all --agent claude-code --scope user
 | `implement` | Implement a change with quality first: ground it in the repository, test it, and self-review it before push. |
 | `locate` | Find the local worktree, branch, and current state for a pull request or Issue URL before working on it. |
 | `logistics-master` | Question a logistics or warehousing requirement or design from the shipper side, and route each open point to the source that settles it. |
+| `make-slides` | Write or review the slides of a talk: the argument first, then only what it needs, then a source for every fact. |
 | `manage-design-documents` | Decide whether a change needs a Design Doc, an ADR, both, or neither, and keep them small and free of metadata Git already holds. |
 | `orchestrate-epic` | Turn an Epic's child Issues into verified PRs in dependency order, leaving every merge to a human. |
 | `payments-master` | Question an e-commerce payment requirement or design from the merchant side, and route each open point to the source or counterparty that settles it. |

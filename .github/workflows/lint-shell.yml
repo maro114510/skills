@@ -3,41 +3,44 @@ name: Lint Shell Scripts
 on:
   push:
     branches: [main]
-    paths:
-      - '**.sh'
-      - '**.bats'
-      - 'skills/*/scripts/**'
-      - 'tests/**'
-      - 'Makefile'
-      - '.github/workflows/release.yml'
-      - 'cliff.toml'
-      - '.shellcheckrc'
-      - '.github/workflows/lint-shell.yml'
   pull_request:
-    paths:
-      - '**.sh'
-      - '**.bats'
-      - 'skills/*/scripts/**'
-      - 'tests/**'
-      - 'Makefile'
-      - '.github/workflows/release.yml'
-      - 'cliff.toml'
-      - '.shellcheckrc'
-      - '.github/workflows/lint-shell.yml'
 
 permissions:
   contents: read
 
+# Each push to main has its own group, because a documentation push that cancelled the run before it would then skip that push's tests.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
+  # A path filter on the workflow would leave the required gate pending forever, so this job decides instead.
+  decide:
+    name: Decide whether the shell checks run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      needed: ${{ steps.decide.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # A pull request is checked out as its merge commit, whose first parent is the base.
+      # One stacked on another branch is compared with main, because a later change of its base to main starts no new run.
+      - name: Decide from the changed files
+        id: decide
+        run: .github/scripts/shell-gate.sh decide "${BASE}" HEAD >> "${GITHUB_OUTPUT}"
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before || github.base_ref == 'main' && 'HEAD^1' || 'origin/main' }}
+
   # Test files are discovered, so adding one needs no workflow change.
   # The shards split every suite's cases between parallel runners; the shard list runs from 1 to total, as tests/run-bats.bats checks,
   # and every shard runs the same command as a local full run with a shard argument, so all of them pass or fail together.
   bats-tests:
     name: Bats script tests (${{ matrix.shard }}/${{ matrix.total }})
+    needs: decide
+    if: needs.decide.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -77,6 +80,8 @@ jobs:
 
   shellcheck:
     name: ShellCheck
+    needs: decide
+    if: needs.decide.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -91,6 +96,8 @@ jobs:
 
   semgrep:
     name: Semgrep
+    needs: decide
+    if: needs.decide.outputs.needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -101,3 +108,18 @@ jobs:
 
       - name: Run Semgrep
         run: semgrep --config p/security-audit --config p/secrets --error .
+
+  # The one required check of this workflow. GitHub counts a skipped job as passed, so the checks themselves cannot be required.
+  gate:
+    name: Shell test gate
+    needs: [decide, bats-tests, shellcheck, semgrep]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Judge the results of the jobs above
+        run: .github/scripts/shell-gate.sh gate
+        env:
+          NEEDS: ${{ toJSON(needs) }}
