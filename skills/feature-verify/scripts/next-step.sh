@@ -84,10 +84,12 @@ def marked($kind): (.body // "") | split("\n") | any(sub("\\s+$"; "") == "<!-- f
 # The top-level items of the list under the heading, each with its nested lines, and in stray whether the section holds
 # a subheading or unindented text outside the items, which can be a condition of an item. level is that of the heading, or 0 outside.
 # fence is the opening run of the code block the line is in, with its indentation. As on GitHub, a bare run of the same character and at
-# least that length closes it, backticks followed by another backtick open none, and an unindented line ends the indented block of an item.
+# least that length closes it, backticks followed by another backtick open none, and an unindented line ends the block of an item, which is
+# one indented at least to column, where the text of the latest item starts.
 def behaviors:
-  reduce ((. // "") | split("\n")[] | sub("\\s+$"; "")) as $line ({level: 0, fence: "", stray: false, items: []};
-    if (.items | length) > 0 and (.fence | test("^\\s")) and ($line | test("^\\S")) then .fence = "" else . end
+  reduce ((. // "") | split("\n")[] | sub("\\s+$"; "")) as $line ({level: 0, fence: "", column: 0, stray: false, items: []};
+    .column as $column
+    | if $column > 0 and (.fence | test("^\\s{\($column)}")) and ($line | test("^\\S")) then .fence = "" else . end
     | (.fence != "") as $code
     | ($line | [match("^\\s*(```+(?=[^`]*$)|~~~+)").string][0] // "") as $run
     | if ($code | not) and ($line | test("^#{1,6}\\s")) then
@@ -97,7 +99,8 @@ def behaviors:
           else .stray = true end
       elif .level == 0 then .
       elif ($code | not) and ($line | test("^([-*+]|[0-9]+[.)])\\s+\\S")) then
-        .items += [$line | sub("^([-*+]|[0-9]+[.)])\\s+"; "")]
+        .column = ($line | match("^([-*+]|[0-9]+[.)])\\s+").length)
+        | .items += [$line[.column:]]
       elif $line == "" and (.items | length) == 0 or (($code | not) and ($line | test("^\\s*<!--.*-->$"))) then .
       elif (.items | length) == 0 or ((($code or $run != "") | not) and ($line | test("^\\S"))) then .stray = true
       else .items[-1] += "\n" + $line
