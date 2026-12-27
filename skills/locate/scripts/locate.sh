@@ -79,7 +79,8 @@ all_worktrees="$(git worktree list --porcelain | awk '
 # A branch can be checked out in several worktrees (git worktree add --force), and each one is a candidate.
 worktrees="$(while IFS= read -r b; do
   [[ -n "${b}" ]] || continue
-  awk -F '\t' -v b="${b}" '$1 == b { print $2 }' <<<"${all_worktrees}" | while IFS= read -r path; do
+  # Joined with "", because awk compares names that look like numbers as numbers, so 1.10 would match 1.1.
+  awk -F '\t' -v b="${b}" '$1 "" == b "" { print $2 }' <<<"${all_worktrees}" | while IFS= read -r path; do
     path="$(cd "${path}" 2>/dev/null && pwd -P || printf '%s' "${path}")"
     jq -nc --arg path "${path}" --arg branch "${b}" '{path: $path, branch: $branch}'
   done
