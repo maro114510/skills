@@ -115,11 +115,15 @@ field() { jq -r "$1" <<<"${output}"; }
   [ "$(field '.behaviors[1].text')" = $'second\n  - detail' ]
 }
 
-@test "a behavior under a subheading of the section is not left out" {
-  body=$'# Expected behavior\n\n- first\n\n## Errors\n\n- second\n\n# Notes\n\n- not a behavior'
+@test "a subheading or text before the list, which could hold a condition no verifier would get, stops the run" {
   blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n\n### When offline\n\n- second'
   next_step
-  [ "$(field '.behaviors | map(.text) | join("|")')" = 'first|second' ]
+  [ "$(field .step)" = stop ]
+  [[ "$(field .reason)" == *"outside its list"* ]] || return 1
+  body=$'## Expected behavior\n\nRun `logout` first.\n\n- first'
+  next_step
+  [ "$(field .step)" = stop ]
 }
 
 @test "an open implementation Issue stops the run and is named" {
