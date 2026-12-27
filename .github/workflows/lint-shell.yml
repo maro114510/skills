@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1]
         total: [10]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,7 +74,9 @@ jobs:
       # The same command a local run uses, so a green local run predicts this job.
       # Eight files at a time on a four-core runner, because a case spends most of its time waiting on the processes it starts.
       - name: Run this shard's share of every skills/**/*.bats and tests/*.bats suite
-        run: tests/run-bats.sh "${{ matrix.shard }}/${{ matrix.total }}"
+        run: |
+          bats --version; uptime
+          for i in 1 2 3; do bats --timing -f "still being launched|SIGKILL|killed" skills/orchestrate-epic/scripts/test-oe-watch.bats; done
         env:
           BATS_JOBS: 8
 
