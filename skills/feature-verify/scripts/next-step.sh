@@ -83,22 +83,31 @@ def marked($kind): (.body // "") | split("\n") | any(sub("\\s+$"; "") == "<!-- f
 
 # The top-level items of the list under the heading, each with its nested lines, and in stray whether the section holds
 # a subheading or unindented text outside the items, which can be a condition of an item. level is that of the heading, or 0 outside.
+# fence is the opening run of the code block the line is in, with its indentation. As on GitHub, a bare run of the same character and at
+# least that length closes it, backticks followed by another backtick open none, and an unindented line ends the block of an item, which is
+# one indented at least to column, where the text of the latest item starts.
 def behaviors:
-  reduce ((. // "") | split("\n")[] | sub("\\s+$"; "")) as $line ({level: 0, fence: false, stray: false, items: []};
-    ($line | test("^\\s*(```|~~~)")) as $mark
-    | if (.fence | not) and ($line | test("^#{1,6}\\s")) then
+  reduce ((. // "") | split("\n")[] | sub("\\s+$"; "")) as $line ({level: 0, fence: "", column: 0, stray: false, items: []};
+    .column as $column
+    | if $column > 0 and (.fence | test("^\\s{\($column)}")) and ($line | test("^\\S")) then .fence = "" else . end
+    | (.fence != "") as $code
+    | ($line | [match("^\\s*(```+(?=[^`]*$)|~~~+)").string][0] // "") as $run
+    | if ($code | not) and ($line | test("^#{1,6}\\s")) then
         ($line | capture("^(?<marks>#+)").marks | length) as $level
         | if $line | test("^#+\\s+(expected behavior|期待する動作)[\\s#]*$"; "i") then .level = $level
           elif .level == 0 or $level <= .level then .level = 0
           else .stray = true end
       elif .level == 0 then .
-      elif (.fence | not) and ($line | test("^([-*+]|[0-9]+[.)])\\s+\\S")) then
-        .items += [$line | sub("^([-*+]|[0-9]+[.)])\\s+"; "")]
-      elif $line == "" and (.items | length) == 0 or ((.fence | not) and ($line | test("^\\s*<!--.*-->$"))) then .
-      elif (.items | length) == 0 or ((.fence or $mark | not) and ($line | test("^\\S"))) then .stray = true
+      elif ($code | not) and ($line | test("^([-*+]|[0-9]+[.)])\\s+\\S")) then
+        .column = ($line | match("^([-*+]|[0-9]+[.)])\\s+").length)
+        | .items += [$line[.column:]]
+      elif $line == "" and (.items | length) == 0 or (($code | not) and ($line | test("^\\s*<!--.*-->$"))) then .
+      elif (.items | length) == 0 or ((($code or $run != "") | not) and ($line | test("^\\S"))) then .stray = true
       else .items[-1] += "\n" + $line
       end
-    | if $mark then .fence |= not else . end)
+    | (.fence | sub("^\\s+"; "")) as $open
+    | if $code | not then .fence = $run
+      elif $line | sub("^\\s+"; "") | startswith($open) and test("^(`+|~+)$") then .fence = "" else . end)
   | .items |= map(sub("\\s+$"; ""));
 
 .data.repository as $r | $r.issue as $issue

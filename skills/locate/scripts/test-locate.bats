@@ -107,6 +107,16 @@ canonical() {
   expect "$(field '[.worktrees[].path]')" "[\"$(canonical "${BATS_TEST_TMPDIR}/first")\",\"$(canonical "${BATS_TEST_TMPDIR}/second")\"]"
 }
 
+@test "a PR whose head branch is 1.10 does not match a worktree on branch 1.1, which is the same number" {
+  worktree_on 1.1 "${BATS_TEST_TMPDIR}/wt"
+  pr_state OPEN 1.10
+  run bash "${target}" https://github.com/o/r/pull/7
+  expect "${status}" 0
+  expect "$(field .match)" none
+  expect "$(field .worktrees)" '[]'
+  expect "$(field .branches)" '["1.10"]'
+}
+
 @test "a merged PR reports its state as MERGED" {
   worktree_on feat/x "${BATS_TEST_TMPDIR}/wt"
   pr_state MERGED feat/x

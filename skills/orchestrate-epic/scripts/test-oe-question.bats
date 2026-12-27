@@ -362,6 +362,21 @@ draft_pr() {
   [ "$(comment_count)" -eq 2 ]
 }
 
+@test "a re-run request is accepted after oe verdict wrote a success that verified nothing, so question reads the caveat verdict writes" {
+  issue_with_pr "" "${hold_on_failure}" '[]'
+  head_of_pr_50=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb50
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_50}" success <<<"criterion 1 -> manual: needs a person to look at the screen"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'verdict\tsuccess\t'"${head_of_pr_50}" ]
+
+  run bash "${oe}" question o/r 5 --rerun
+
+  [ "${status}" -eq 0 ]
+  [ "$(comment_count)" -eq 2 ]
+  [ "$(last_comment | sed -n 1p)" = "<!-- oe:rerun -->" ]
+}
+
 @test "a re-run request is accepted when the head has no verdict" {
   issue_with_pr "" "${hold_on_failure}" '[]'
 

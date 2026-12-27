@@ -24,7 +24,7 @@ $ARGUMENTS
 | `base <branch>` | Use `<branch>` as the base |
 | `lang <ja\|en>` | Output language, stored as `LANG` |
 
-Combine in any order, e.g. `ready base develop lang en`. Step 1's script parses them: show its `Arguments:` line to the user verbatim, in English whatever `LANG` is, so a misread is visible before anything is pushed.
+Combine in any order, e.g. `ready base develop lang en`. Step 1's script parses them.
 
 This skill is the whole PR procedure. Do not read or follow the repository's own PR instructions, except the PR template Step 1 prints.
 
@@ -40,7 +40,7 @@ It fetches `origin/<base>` and prints everything later steps use. Do not read th
 
 | Section | Holds | Used in |
 |---|---|---|
-| `Arguments:` line | Resolved `lang` with its source, `draft`, and `base`: the argument, then `branch.<branch>.gh-merge-base`, then the default branch | Arguments, 3.1 |
+| `Arguments:` line | Resolved `lang` with its source, `draft`, and `base`: the argument, then `branch.<branch>.gh-merge-base`, then the default branch | 3.1 |
 | `== create flags` | `--base`, `--draft`, and `--assignee` | 6.1 |
 | `== branch`, `== base` | The current branch, and the fetched `origin/<base>` every comparison uses, shell-quoted | 2 |
 | `== commits` | Every commit message in `origin/<base>..HEAD`, oldest first | 2 |
@@ -98,7 +98,7 @@ Do not write the title or description yourself, even when you know how: a fresh 
 
 Write the PR title, description, and user-facing status messages in `LANG`: Japanese for `ja`, English for `en`. Never auto-detect another language from previous PRs or commit messages.
 
-These stay in English regardless of `LANG`: the Conventional Commits type and scope in the title, the `Closes #NNN` / `Related #NNN` lines, code identifiers, commands, and paths, and script output shown verbatim, such as the `Arguments:` line.
+These stay in English regardless of `LANG`: the Conventional Commits type and scope in the title, the `Closes #NNN` / `Related #NNN` lines, code identifiers, commands, and paths, and script output shown verbatim.
 
 ### 3.2 Checkboxes
 

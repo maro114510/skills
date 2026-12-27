@@ -1,7 +1,7 @@
 ---
 name: tear-down
 description: >
-  Tear down the plan, design, or conclusion on the table instead of defending or polishing it: a blank-slate red-team pass that discards premises surviving only because "we already decided." Use to stress-test for fatal flaws. Not for why-man or pr-doc-review-pe.
+  Tear down the plan, design, or conclusion on the table instead of defending or polishing it: a blank-slate red-team pass that discards premises surviving only because "we already decided." Use to stress-test for fatal flaws, 「別コンテキストで敵対的にレビューして」. Not for why-man or pr-doc-review-pe.
 argument-hint: "[optional: file path | PR number | issue URL]"
 ---
 

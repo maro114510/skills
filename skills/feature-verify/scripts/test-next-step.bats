@@ -115,6 +115,80 @@ field() { jq -r "$1" <<<"${output}"; }
   [ "$(field '.behaviors[1].text')" = $'second\n  - detail' ]
 }
 
+# Sets the body to two behaviors and a Notes section, where the first behavior holds the indented lines $1.
+first_behavior_holds() {
+  body=$'## Expected behavior\n\n- first\n'"$1"$'\n- second\n\n## Notes\n\n- not a behavior'
+}
+
+# Fails unless the step is to verify two behaviors, the first with the lines $1 and the second alone.
+expect_first_holds() {
+  [ "$(field .step)" = verify ] || return 1
+  [ "$(field '.behaviors | length')" -eq 2 ] || return 1
+  [ "$(field '.behaviors[0].text')" = $'first\n'"$1" ] || return 1
+  [ "$(field '.behaviors[1].text')" = second ] || return 1
+}
+
+@test "a fence of the other character inside a behavior's code block does not swallow the next behavior" {
+  blocker 3 COMPLETED
+  block=$'  ```\n  ~~~\n  ```'
+  first_behavior_holds "${block}"
+  next_step
+  expect_first_holds "${block}"
+}
+
+@test "a shorter fence inside a behavior's longer code block does not swallow the next behavior" {
+  blocker 3 COMPLETED
+  block=$'  ````\n  ```\n  ````'
+  first_behavior_holds "${block}"
+  next_step
+  expect_first_holds "${block}"
+}
+
+@test "a line of code that starts and ends with three backticks does not swallow the next behavior" {
+  blocker 3 COMPLETED
+  block=$'  ```\n  ```greet Ann```\n  ```'
+  first_behavior_holds "${block}"
+  next_step
+  expect_first_holds "${block}"
+  block=$'  ```greet Ann```'
+  first_behavior_holds "${block}"
+  next_step
+  expect_first_holds "${block}"
+}
+
+@test "a behavior's code block that is never closed ends at the next behavior" {
+  blocker 3 COMPLETED
+  block=$'  ```\n  greet Ann'
+  first_behavior_holds "${block}"
+  next_step
+  expect_first_holds "${block}"
+}
+
+@test "an unindented code block that holds another fence keeps its lines out of the list" {
+  blocker 3 COMPLETED
+  for block in $'```\n~~~\n- code\n```' $'````\n```\n- code\n````' $'```\n```greet Ann```\n- code\n```' $'```\n```sh\n- code\n```'; do
+    first_behavior_holds "${block}"
+    next_step
+    expect_first_holds "${block}"
+  done
+}
+
+@test "a code block indented less than the behavior's text stands outside it, so its unindented lines stay code" {
+  blocker 3 COMPLETED
+  block=$'  ```\n# comment\n- code\n  ```'
+  body=$'## Expected behavior\n\n1. first\n'"${block}"$'\n2. second\n\n## Notes\n\n- not a behavior'
+  next_step
+  expect_first_holds "${block}"
+}
+
+@test "unindented text after a behavior's code block that holds another fence stops the run" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n  ```\n  ~~~\n  ```\n- second\n\nAll of the above apply only when logged out.'
+  next_step
+  [ "$(field .step)" = stop ]
+  [[ "$(field .reason)" == *"outside its list"* ]] || return 1
+}
+
 @test "a subheading or text before the list, which could hold a condition no verifier would get, stops the run" {
   blocker 3 COMPLETED
   body=$'## Expected behavior\n\n- first\n\n### When offline\n\n- second'
