@@ -10,10 +10,36 @@ setup() {
   root="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   origin="${BATS_TEST_TMPDIR}/origin.git"
   repo="${BATS_TEST_TMPDIR}/repo"
+  releases="${BATS_TEST_TMPDIR}/releases.json"
+  stub_gh
+}
+
+# stub_gh puts a gh on PATH that answers only `gh release list`, from ${releases} through the caller's own --jq filter,
+# and fails as an unreadable GitHub does while that file is absent. No test reaches the real gh.
+stub_gh() {
+  mkdir "${BATS_TEST_TMPDIR}/bin"
+  cat >"${BATS_TEST_TMPDIR}/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1 $2" = "release list" ]] || { echo "stub gh: unexpected call: $*" >&2; exit 64; }
+[[ -f "${STUB_RELEASES}" ]] || { echo "stub gh: HTTP 502" >&2; exit 1; }
+filter=.
+while [[ $# -gt 0 ]]; do
+  [[ "$1" != --jq ]] || filter="$2"
+  shift
+done
+exec jq -r "${filter}" "${STUB_RELEASES}"
+STUB
+  chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
+  export STUB_RELEASES="${releases}" PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+}
+
+# github_has_published makes the tags given the only GitHub Releases, each one published.
+github_has_published() {
+  jq -n '$ARGS.positional | map({tagName: ., isDraft: false, isPrerelease: false})' --args "$@" >"${releases}"
 }
 
 # Release flow sandbox. main holds the legacy tag v1.2.0, which is its own Run commit, then the Run commit $run and
-# one commit after it, all pushed to a bare $origin. Releases are cut on a branch from a Run commit.
+# one commit after it, all pushed to a bare $origin. GitHub has v1.2.0 published. Releases are cut on a branch from a Run commit.
 flow_sandbox() {
   git init -q --bare -b main "${origin}"
   git init -q -b main "${repo}"
@@ -39,6 +65,7 @@ flow_sandbox() {
   git remote add origin "${origin}"
   git push -q origin main v1.2.0
   git fetch -q origin
+  github_has_published v1.2.0
 }
 
 commit_on_main() {
@@ -568,4 +595,92 @@ make_next_version() {
   run make_next_version
   [ "${status}" -ne 0 ]
   output_has "No release bump"
+}
+
+@test "next-version counts from the published Release when a newer tag was never published" {
+  flow_sandbox
+  git tag -a v1.9.0 -m v1.9.0 "${run}"
+  git push -q origin v1.9.0
+  run --separate-stderr make_next_version
+  [ "${status}" -eq 0 ]
+  [ "$(printf '%s\n' "${output}" | tail -n 1)" = "1.3.0" ]
+}
+
+@test "next-version stops with a reason when GitHub cannot be read" {
+  flow_sandbox
+  rm "${releases}"
+  run make_next_version
+  [ "${status}" -ne 0 ]
+  output_has "cannot be read"
+}
+
+@test "make release counts from the published Release when a newer tag was never published" {
+  flow_sandbox
+  git tag -a v1.9.0 -m v1.9.0 "${run}"
+  git push -q origin v1.9.0
+  run make_release "${run}"
+  [ "${status}" -eq 0 ]
+  origin_has_tag v1.3.0
+}
+
+@test "make release pushes nothing when GitHub cannot be read" {
+  flow_sandbox
+  rm "${releases}"
+  run make_release "${run}"
+  [ "${status}" -ne 0 ]
+  output_has "cannot be read"
+  assert_origin_lacks_release
+}
+
+# previous_release prints the Previous release, leaving out the tag $1 when one is given.
+previous_release() {
+  bash "${root}/.github/scripts/release.sh" previous "$@"
+}
+
+@test "previous prints the published Release when a newer tag was never published" {
+  flow_sandbox
+  git tag -a v1.9.0 -m v1.9.0 "${run}"
+  git push -q origin v1.9.0
+  run --separate-stderr previous_release
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "v1.2.0" ]
+}
+
+@test "previous prints the highest version, not the first listed or the last in text order" {
+  github_has_published v1.9.0 v1.10.0 v1.2.0
+  run --separate-stderr previous_release
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "v1.10.0" ]
+}
+
+@test "previous leaves out drafts, prereleases, and the tag being released" {
+  cat >"${releases}" <<'JSON'
+[
+  {"tagName": "v1.6.0", "isDraft": true, "isPrerelease": false},
+  {"tagName": "v1.5.0", "isDraft": false, "isPrerelease": true},
+  {"tagName": "v1.4.0", "isDraft": false, "isPrerelease": false},
+  {"tagName": "v1.3.0", "isDraft": false, "isPrerelease": false}
+]
+JSON
+  run --separate-stderr previous_release v1.4.0
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "v1.3.0" ]
+}
+
+@test "previous stops with a reason when no Release is published" {
+  github_has_published
+  run --separate-stderr previous_release
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  output="${stderr}"
+  output_has "No published v<major>.<minor>.<patch> GitHub Release found"
+}
+
+@test "previous stops with a reason of its own when GitHub cannot be read" {
+  run --separate-stderr previous_release
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  output="${stderr}"
+  output_has "GitHub Releases cannot be read"
+  output_lacks "No published"
 }
