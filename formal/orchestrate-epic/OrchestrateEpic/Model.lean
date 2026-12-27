@@ -65,9 +65,9 @@ structure Marker where
   endAt : Option Nat
   /-- The start whose end record gave `endAt`. -/
   endedBy : Option Nat
-  /-- DD: "stays live for 2 minutes after the end" has passed. -/
+  /-- DD: "stays live for `marker_grace` after the end" has passed. -/
   graceOver : Bool
-  /-- DD: "2 hours and 10 minutes pass since its start time" has passed. -/
+  /-- DD: "`marker_ttl` passes since its start time" has passed. -/
   expired : Bool
   deriving BEq, Hashable, Repr
 
@@ -262,10 +262,10 @@ def markerState (cfg : Config) (s : St) (m : Marker) : MarkerState :=
   else if !cfg.sw.inputKeepsMarker &&
       ((answerAt s).any (· > m.startAt) || s.rerunAt.any (· > m.startAt)) then .over
   else match m.endAt with
-    -- DD: "A marker with an end time and no result stays live for 2 minutes after the end, ... and ended
+    -- DD: "A marker with an end time and no result stays live for `marker_grace` after the end, ... and ended
     -- with no result after that"
     | some _ => if m.graceOver then .endedNoResult else .live
-    -- DD: "A marker with no end time is live until it gives its result or 2 hours and 10 minutes pass since its start
+    -- DD: "A marker with no end time is live until it gives its result or `marker_ttl` passes since its start
     -- time, and expired with no result after that"
     | none => if m.expired then .endedNoResult else .live
 
@@ -336,8 +336,8 @@ def decide (cfg : Config) (s : St) : Decision :=
   else if !cfg.sw.ignoreLiveMarker && markerLive cfg s then ⟨6, .waitAgent⟩
   -- DD row 7: "The working marker ended or expired with no result | Hold the Issue"
   else if s.marker.any (markerState cfg s · == .endedNoResult) then ⟨7, .hold⟩
-  -- DD row 8: "A repair signal below is present | Hold the Issue when 3 commits of the PR since the latest
-  -- answer had a failed check. Otherwise start an Owner"
+  -- DD row 8: "A repair signal below is present | Hold the Issue when `repair_cap` commits of the PR since the latest
+  -- answer had a failed check. Otherwise start an Owner". The model takes `repair_cap` as 3.
   else if repairSignal cfg s then
     if !cfg.sw.noFailureCap && ((sinceAnswer s).filter failedCheck).length ≥ 3 then ⟨8, .hold⟩
     else ⟨8, .startOwner⟩
@@ -409,8 +409,8 @@ def Event.label : Event → String
   | .agentEnd a => s!"start {a} ends, and its watcher runs oe end"
   | .agentDies a => s!"start {a} dies without writing"
   | .ci sha ok => s!"CI on commit {sha} {if ok then "succeeds" else "fails"}"
-  | .grace => "2 minutes pass after the marker's end"
-  | .expire => "2 hours and 10 minutes pass since the marker's start"
+  | .grace => "marker_grace passes after the marker's end"
+  | .expire => "marker_ttl passes since the marker's start"
   | .answer k => match k with
     | .change => "the person answers that the code must change"
     | .noCode => "the person answers that no code changes"

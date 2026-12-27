@@ -123,9 +123,36 @@ Pick the first row whose shell tool you have, by the tool names and parameters y
 | OpenCode V2: `shell` tool | `shell` with `background: true` |
 | DSH: `bash` tool with a `run_in_background` parameter | `bash` with `run_in_background: true`, and `--timeout 86400` added to the `oe wait` command, because DSH puts no time limit on a background command and a wake with nothing changed only repeats the wait |
 
+### Timeline
+
+Only when you have the `timeline_tree` and `timeline_tasks` tools, which DSH's Timeline plugin adds, show the Epic there. Without them, skip this section and say nothing about it.
+
+Timeline is display only. Never decide a next step from it, and still show every hold and question in this conversation as above.
+
+Write it once per pass, right before the wait in 2.3, and once in Step 3, from the latest `oe ready` output and this pass's `oe start` exits:
+
+1. When this session has no tree for the Epic, start one with `timeline_tree`, titled with the Epic's title cut to 120 characters. Otherwise use the ID of that tree, which `timeline_read` lists.
+2. Send every line in one `timeline_tasks` call with that tree's ID, changed or not. Each task has the ID `issue-<n>`, the Issue's title cut to 120 characters, the status below, and a note of one short sentence in Japanese that says why, with the link of the hold, question, or pull request it waits on. Set `done` to `[0, 1]` on every task, whatever its status, because Timeline otherwise keeps a closed Issue's completed unit and rejects the whole call when that Issue is reopened. Set no `weight`.
+3. Set a task whose Issue is no longer in the output to `retired`, with a note.
+
+| Action | Status |
+|---|---|
+| `done` | `done` |
+| `wait-answer`, `hold`, `wait-merge` | `blocked` |
+| `wait-agent`, `wait-ci` | `active` |
+| `wait-dependencies`, `read-again` | `pending` |
+| `start-owner`, `start-verifier` | `active` when its `oe start` exited 0 in this pass, `blocked` when it exited 3, otherwise `pending` |
+
+When a Timeline call fails, go on without it: the next pass sends every line again. When `oe ready` printed nothing, leave the tree as it is.
+
+These rules replace Timeline's own planning instructions in this session:
+
+- A `pending` or `active` task is not work for you to continue, because only an `oe ready` line names work. After starting the wait, end your turn without calling `timeline_pull`.
+- A pause, a continue, a priority, or a discussion the person leaves in Timeline changes no next step and no status. Answer a discussion or a request with `timeline_reply`, saying that Timeline is display only here and that they can ask in this conversation, and record nothing with `oe`.
+
 ### 2.3 Wait
 
-Start one wait as the Harnesses table says. After starting a background wait, end your turn without polling, sleeping, or reading its output early:
+Update Timeline as Timeline above says, then start one wait as the Harnesses table says. After starting a background wait, end your turn without polling, sleeping, or reading its output early:
 
 ```bash
 bash <skill-dir>/scripts/oe wait <repo> <epic> --max-agents <cap>
@@ -145,7 +172,8 @@ The harness wakes you when the wait returns.
 ## Step 3: End the session
 
 1. Start nothing new, and stop the wait if one is still running, so it never wakes the session after it ends. Leave each agent the latest `wait-agent` lines name running: its watcher records its end and removes its worktree, and a later session reads the result from GitHub.
-2. Report to the user in Japanese with the format below, from the last `oe ready` output. Show first each open hold or question that 2.2 has not shown yet, and record a reply to it as 2.2 says.
+2. Update Timeline as Timeline above says.
+3. Report to the user in Japanese with the format below, from the last `oe ready` output. Show first each open hold or question that 2.2 has not shown yet, and record a reply to it as 2.2 says.
 
 ```markdown
 ## orchestrate-epic: Epic [<Epic のタイトル>](https://github.com/<repo>/issues/<epic>) を終了しました

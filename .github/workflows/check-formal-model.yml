@@ -1,23 +1,22 @@
-name: Check Formal Model Hash
+name: Check Formal Model
 
-# docs/design/design-verification.md § Operation: a pull request that changes a checked section must change
-# the model with it. This check takes seconds, unlike the full search, which runs by hand on the pull request
-# branch, so it runs on every pull request that touches the Design Docs or the model, and fails when the
-# checked text no longer has the hash the model records.
+# docs/design/design-verification.md § Operation: a pull request that changes the checked design, the model, or
+# that document runs both stages of the model, and fails when the checked text no longer has the hash the model
+# records.
 on:
   pull_request:
     paths:
       - 'docs/design/orchestrate-epic.md'
       - 'docs/design/design-verification.md'
       - 'formal/**'
-      - '.github/workflows/check-formal-model-hash.yml'
+      - '.github/workflows/check-formal-model.yml'
   push:
     branches: [main]
     paths:
       - 'docs/design/orchestrate-epic.md'
       - 'docs/design/design-verification.md'
       - 'formal/**'
-      - '.github/workflows/check-formal-model-hash.yml'
+      - '.github/workflows/check-formal-model.yml'
 
 permissions:
   contents: read
@@ -27,15 +26,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  hash:
-    name: orchestrate-epic model hash
+  model:
+    name: orchestrate-epic model
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # elan installs the toolchain pinned in formal/orchestrate-epic/lean-toolchain.
-      # Building OrchestrateEpic.HashCheck compiles the model and runs only the hash check.
+      # Building OrchestrateEpic.HashCheck compiles the model and fails on a wrong hash before the search starts.
       # No cache: a restored .lake could stand in for a check this commit never ran.
       - name: Check the hash of the checked text
         uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
@@ -48,3 +47,8 @@ jobs:
           lint: 'false'
           use-mathlib-cache: 'false'
           use-github-cache: 'false'
+
+      # time prints how long the search took and the peak memory of its largest process.
+      - name: Search both stages of the model
+        working-directory: formal/orchestrate-epic
+        run: /usr/bin/time -v lake build

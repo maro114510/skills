@@ -24,13 +24,22 @@ The model holds one Issue. It keeps what the three known defects, the draft stat
 | A distinct identity for each agent start, and results that carry the start that produced them | A late verdict counted for a newer Verifier start |
 | The order of events, with "newer than" read from that order and never from a flag set since a start | A re-run request stalled because an older working marker decided first |
 | An answer that asks for no code change | An answer that changes no code led to a dead end |
-| A clock that can differ between the host that writes a marker and GitHub | The marker's start time comes from the host, and the 2-minute grace after an end is about the size of a skew |
+| A clock that can differ between the host that writes a marker and GitHub | The marker's start time comes from the host, and `marker_grace` after an end is about the size of a skew |
 | Whether the PR is ready for review, whether the person made its latest conversion to a draft, and a success that verified nothing | The draft state's properties read them. The person's only draft action is converting the PR to a draft to hold it |
 | A merge whose closing reference leaves the Issue open, on a repository that deletes the branch on merge, whether the wait the person answers next is the hold for that merge, and an Owner that pushes after it | A merged PR whose branch GitHub deleted started an Owner on work that had merged |
 
-An agent may outlive its marker and write a result after a later start, so the model lets any ended or outlived start emit its result. At most 2 starts can still write at once; a later start drops the oldest, which then writes nothing, and the build prints this bound. A check can fail whatever the person's view, but only on the first commit an Owner pushes after a repair starts, and a person rerunning a failed check is not modeled.
+An agent may outlive its marker and write a result after a later start, so the model lets any ended or outlived start emit its result. A stage below sets how many starts can still write at once; a later start drops the oldest, which then writes nothing, and the build prints this bound. A check can fail whatever the person's view, but only on the first commit an Owner pushes after a repair starts, and a person rerunning a failed check is not modeled.
 
 The model keeps at most one unanswered merge that left the Issue open. A replacement PR can open and merge to close the Issue, but a second merge that leaves the Issue open while an earlier merge is unanswered is outside the search.
+
+The model is searched in two stages. Each covers both views of the person, with and without clock skew:
+
+| Stage | Starts that can still write at once | Search | What it says about a property that does not break |
+|---|---|---|---|
+| One writer | 1 | Every reachable state | It holds in the model |
+| Two writers | 2 | The states nearest the start of the Issue, until 1,000,000 are found | No break was found in those states. A defect that needs two writers and appears only after a longer run of events is not found |
+
+For "No dead end" and "Starts are bounded" the two-writer stage says less. Whether an Issue can still complete, or starts can go round for good, may depend on states past the bound, so the stage reports only a break it can prove within it.
 
 ## Properties
 
@@ -58,7 +67,11 @@ A property is kept only with a change to the model that makes it fail, so a prop
 | Written from `orchestrate-epic.md` alone, never from `oe-ready.jq`, and every rule cites the Design Doc text it encodes | A model copied from the code agrees with the code on every defect the two share |
 | A term the Design Doc leaves undefined, such as which of two equal times is newer, is decided in the model and written back into the Design Doc in the same pull request | The model is where the ambiguity surfaces |
 | Every property fails the build when it does not hold, and prints the shortest event path to the state that breaks it | A report that only prints passes CI |
-| Every property is checked by an exhaustive search over reachable states that the build runs as compiled code; a proof is optional | Trusting the compiler is far less of a risk than a model that misreads the design |
+| The build searches the reachable states as compiled code, in the two stages under Scope; a proof is optional | Trusting the compiler is far less of a risk than a model that misreads the design |
+| With two writers the search stops at a bound instead of covering every state | It passes 5,000,000 states without an end, and a check no host finishes guards nothing. The design already keeps a replaced start from writing, so two writers arise only in the cases its Accepted Risks name |
+| Each switch names the stage that can show its break: two writers for a late write that counts for a newer start, and one writer for the rest | The cheapest stage that shows a break keeps the check within minutes |
+| A search that ends early for any reason other than the bound of the two-writer stage fails the build | A search that did not finish would otherwise read as a pass |
+| Each state is kept as bytes that hold all of it, not as a hash | No two states can count as one, so no reviewer has to accept a chance of it |
 | It lives under `formal/orchestrate-epic/`, outside `skills/` | A plugin install ships nothing of it |
 
 ## Operation
@@ -67,7 +80,7 @@ A property is kept only with a change to the model that makes it fail, so a prop
 flowchart LR
   A["Design Doc PR changes a checked section"] --> B["Owner approves the property list"]
   B --> C["Model changed in the same PR, from the Design Doc only"]
-  C --> D{"The model runs on the PR branch, by hand"}
+  C --> D{"CI runs both stages of the model on the PR"}
   D -->|"A property fails"| E["The PR body shows the event path, and the Design Doc changes"]
   E --> C
   D -->|"All hold"| F["Merge the Design Doc"]
@@ -77,8 +90,8 @@ flowchart LR
 | Rule | Detail |
 |---|---|
 | Checked sections | Every section of `orchestrate-epic.md` that a property cites: Purpose, Invariants, and Source of Truth |
-| When the model runs | By hand, with `lake build` in `formal/orchestrate-epic/` on the pull request branch, for every pull request that changes `orchestrate-epic.md`, this document, or `formal/`, because a change here can redefine a property without touching the model. The pull request body carries the result. CI does not run the full search, because it does not fit in the memory of a hosted runner, and a check that is cancelled every time guards nothing |
-| A Design Doc change that leaves the model alone | The model records a hash of the checked sections and of this document's Properties table, and CI fails when the hash differs, so a property weakened here does not pass on the old model. Updating it is a reviewed edit that says the model still matches |
+| When the model runs | In CI, with `lake build` in `formal/orchestrate-epic/`, on every pull request that changes `orchestrate-epic.md`, this document, or `formal/`, because a change here can redefine a property without touching the model. The check on the pull request is the result, and a cancelled or missing run is no pass. No change needs a build by hand. One that changes the model's rules needs both stages to pass. One that changes under `formal/` at most the recorded hash needs the hash update described below, and CI repeats the search on the same rules |
+| A Design Doc change that leaves the model alone | The model records a hash of the checked sections and of this document's Properties table, and the build fails when the hash differs, so a property weakened here does not pass on the old model. The search cannot replace this, because it never reads the documents. Updating it is a reviewed edit, and the pull request body says why the model still matches the changed text |
 | Order | A child Issue that changes the next-action table starts only after the Design Doc change that defines it has merged with its model |
 | Who writes the model | The agent that writes the Design Doc change. An implementation agent never edits the model to make its code pass |
 | A defect the model finds | The pull request body quotes the event path and names the Design Doc change that removes it. The defect becomes a switch in the model, and the Issue that implements the fix replays the path as a test of the code |
@@ -92,6 +105,7 @@ flowchart LR
 - The model is a translation of prose. A misreading in that translation passes unless a cited line shows it to a reviewer
 - Until the code is checked against the model, `oe-ready.jq` can drift from a design the model has checked
 - A hash change can be accepted without a real look at the model
+- With two starts that can still write, only the first 1,000,000 states are searched. A late write by a replaced start that breaks a property only after a longer run of events passes the check, and so does an early dead end or endless round of starts that only states past the bound would prove. A switch shows only that the known late writes are still found
 
 ## References
 
