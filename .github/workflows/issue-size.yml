@@ -6,6 +6,10 @@
 # The behavior lives in the reusable workflow this job calls, so every repository
 # shares one implementation. This file holds only the trigger, the permissions,
 # and the author check. Issues from anyone else never start a model call.
+#
+# It follows main on purpose, the one exception to the commit pins: the workflow is
+# in the owner's own repository and fetches its script from main too, so a pin here
+# would fix only half of it. tests/validate-action-pins.sh allows this line only.
 name: issue-size
 
 on:
