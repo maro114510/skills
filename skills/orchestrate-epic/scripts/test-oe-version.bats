@@ -204,6 +204,15 @@ owner_worktree() {
   done
 }
 
+@test "a directory of the same package at another commit still decides the tree" {
+  listing modified 3333333333333333333333333333333333333333
+
+  run --separate-stderr bash "${oe}" hold o/r 5 "a reason"
+
+  [ "${status}" -eq 0 ]
+  [ "$(logged "[.commit, .tree]")" = "[\"${commit}\",\"differs\"]" ]
+}
+
 @test "an install record with no entry for oe's own directory gives no commit" {
   printf '{"items": []}\n' >"${FAKE_APM_LISTING}"
 
