@@ -186,6 +186,8 @@ owner_worktree() {
 }
 
 @test "a command given invalid arguments leaves a line with exit status 2 and the same stderr" {
+  mkdir -p "${log%/*}"
+
   run --separate-stderr bash "${oe}" ready o/r
 
   [ "${status}" -eq 2 ]

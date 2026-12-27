@@ -16,13 +16,18 @@
 # | verdict | Writes a Verifier's verdict on the PR head SHA it checked, with its findings in one block in the PR body |
 # | worktree | Creates or removes an Issue branch's worktree outside the shared checkout |
 #
+# oe-version.sh runs every subcommand but brief and worktree, which run inside oe start, and appends a line to the
+# version log on the host when it exits.
 # An unknown or missing subcommand exits 2.
 set -uo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 case "${1:-}" in
-ready | wait | start | end | hold | question | brief | verdict | worktree)
+ready | wait | start | end | hold | question | verdict)
+  exec bash "${dir}/oe-version.sh" "$@"
+  ;;
+brief | worktree)
   sub="$1"
   shift
   exec bash "${dir}/oe-${sub}.sh" "$@"
