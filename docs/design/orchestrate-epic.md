@@ -12,7 +12,7 @@ Each part does one job and stores no state of its own. State lives on GitHub onl
 
 | Part | Job | Does not | Uses |
 |---|---|---|---|
-| orchestrate-epic session | Started by a person on one Epic. Gets each Issue's next action from oe ready, runs the oe start command that oe ready prints for each agent it needs, up to its `max-agents` argument at once, and waits with oe wait until the next actions change. It learns an agent's end only from GitHub, where the agent's watcher records it. It is the person's only window: it shows every Issue that waits on the person in its conversation, with what they decide and can do, and records the person's reply, and each change they ask for, through oe. It ends only as Waiting under Decisions says | Merge, enable auto-merge, approve, or close anything. Write to GitHub except through oe. Edit code or touch the shared checkout. Decide a next action other than from oe ready. Ask a person a question of its own. Start, stop, or end an agent other than through oe start | oe |
+| orchestrate-epic session | Started by a person on one Epic. Gets each Issue's next action from oe ready, runs the oe start command that oe ready prints for each agent it needs, up to its `max-agents` argument at once, and waits with oe wait until the next actions change. It learns an agent's end only from GitHub, where the agent's watcher records it. It is the person's only window: it shows every Issue that waits on the person in its conversation, with the decision and options, and records the person's reply, and each change they ask for, through oe. It ends only as Waiting under Decisions says | Merge, enable auto-merge, approve, or close anything. Write to GitHub except through oe. Edit code or touch the shared checkout. Decide a next action other than from oe ready. Ask a person a question of its own. Start, stop, or end an agent other than through oe start | oe |
 
 ### Agents
 
@@ -219,8 +219,6 @@ Each hold says briefly what the person decides and what they can do. `oe hold` w
 | 12. Verification succeeded and the PR is still a draft | How to proceed with the draft | Reply to have an Owner do the remaining work. Ask for a re-run. Or mark the PR ready and merge it by hand |
 
 The posted question asks the person to reply in the session. How a person answers a hold on GitHub is decided with the run that starts on GitHub events; until then a trusted Issue comment follows the existing direct-comment rule.
-
-A hold written before this format shows its reason alone.
 
 ## Progress in Timeline
 
