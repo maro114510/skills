@@ -37,7 +37,9 @@ The model is searched in two stages. Each covers both views of the person, with 
 | Stage | Starts that can still write at once | Search | What it says about a property that does not break |
 |---|---|---|---|
 | One writer | 1 | Every reachable state | It holds in the model |
-| Two writers | 2 | The states nearest the start of the Issue, until 1,000,000 are found | It holds in those states. A defect that needs two writers and appears only after a longer run of events is not found |
+| Two writers | 2 | The states nearest the start of the Issue, until 1,000,000 are found | No break was found in those states. A defect that needs two writers and appears only after a longer run of events is not found |
+
+For "No dead end" and "Starts are bounded" the two-writer stage says less. Whether an Issue can still complete, or starts can go round for good, may depend on states past the bound, so the stage reports only a break it can prove within it.
 
 ## Properties
 
@@ -103,7 +105,7 @@ flowchart LR
 - The model is a translation of prose. A misreading in that translation passes unless a cited line shows it to a reviewer
 - Until the code is checked against the model, `oe-ready.jq` can drift from a design the model has checked
 - A hash change can be accepted without a real look at the model
-- With two starts that can still write, only the first 1,000,000 states are searched. A late write by a replaced start that breaks a property only after a longer run of events passes the check, and a switch shows only that the known late writes are still found
+- With two starts that can still write, only the first 1,000,000 states are searched. A late write by a replaced start that breaks a property only after a longer run of events passes the check, and so does an early dead end or endless round of starts that only states past the bound would prove. A switch shows only that the known late writes are still found
 
 ## References
 

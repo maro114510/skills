@@ -132,7 +132,7 @@ def checkKnown (known : List Known) (stage : Stage) (view : View) (skew : Bool) 
   let cfg : Config := { view, skew, sw, maxAgents := stage.writers }
   let (size, complete, rows) ← judge known stage cfg
   let extent := if complete then s!"all {size} states" else s!"only the first {size} states"
-  let holds := if complete then "holds" else "no break in these states"
+  let holds := if complete then "holds" else "no break found"
   IO.println s!"{label}, for {view.name}{if skew then ", with clock skew" else ""}, with at most {stage.writers} starts that can still write: {extent}"
   let mut failed := false
   for (p, found, expected, replayed) in rows do
@@ -232,7 +232,7 @@ def checkBreaker (known : List Known) (held : List Property) (b : Breaker) : IO 
 def checkBreakers (known : List Known) : IO Unit := do
   for p in Property.all do
     if !breakers.any (·.property == p) then throw (IO.userError s!"no switch breaks {p.name}")
-  for stage in [oneWriter, twoWriters] do
+  for stage in (breakers.map (·.stage)).eraseDups do
     for view in [View.codeFault, .noFault] do
       let (_, _, rows) ← judge [] stage { view, sw := fixed known view, maxAgents := stage.writers }
       let held := rows.filterMap fun (p, found, _) => if found.isNone then some p else none
