@@ -213,7 +213,8 @@ version_append() {
     --argjson install "${version_install:-null}" --argjson program "${version_program:-null}" '
     def value: if . == "" then null else . end;
     def number: if test("^[1-9][0-9]*$") then tonumber else null end;
-    def cut: split("\n")[0] | split("\r")[0] | split("\\n")[0] | .[0:200] | until(utf8bytelength <= 200; .[:-1]);
+    def first_line($end): split($end)[0] // "";
+    def cut: first_line("\n") | first_line("\r") | first_line("\\n") | .[0:200] | until(utf8bytelength <= 200; .[:-1]);
     {format: 1, time: (now | todate), command: $command, status: $status,
       repo: ($repo | if test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$") then . else null end),
       session: ($session | value), harness: ($harness | value), harness_version: $program.version,
