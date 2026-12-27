@@ -1,6 +1,6 @@
 # The decision logic of oe ready.
 # oe-ready.sh passes every GitHub response through these definitions with gh --jq.
-# oe-ready.sh puts the oe_bot definition, oe-records.jq, oe-marker.jq, and these values in front of this file.
+# oe-ready.sh puts the oe_bot definition, oe-records.jq, oe-marker.jq, oe-facts.jq, and these values in front of this file.
 #
 # | Name | Value |
 # |---|---|
@@ -16,13 +16,11 @@
 # | marker_heads | The verdicts, newest first, of the Issue's Verifier marker SHA when it is no open pull request head |
 # | permanent | The prefix of an error on a state that no retry reads differently, which oe-ready.sh turns into exit 3 |
 
-# The positions in an array whose element matches f.
-def indexes(f): . as $a | [range(0; length) | select($a[.] | f)];
-
 # Fails on a state that every retry reads the same way, such as more than one read holds, so the session shows it to the person instead of reading again.
 def unreadable($why): error(permanent + $why);
 
 # Who counts on GitHub: trusted, record, and engineer_input come from oe-records.jq.
+# What oe question decides on too, the wait state, a commit's verdict, the push time, and a marker's result, comes from oe-facts.jq.
 
 # CI
 #
@@ -99,11 +97,9 @@ def commit_failure_verdict:
   any((.statusCheckRollup.contexts.nodes // [])[];
     .__typename == "StatusContext" and .context == verify_context and (.state == "FAILURE" or .state == "ERROR"));
 
-# The verdict of the commit $sha, an open pull request head or a Verifier marker's SHA: its latest verify status other than pending that is newer than $rerun_at,
-# the epoch seconds of the latest re-run request or null, so a re-run request makes an older verdict count as none.
-def verdict_of($sha; $rerun_at):
-  [((pr_heads[$sha] // marker_heads[$sha]).verdicts // [])[] | select($rerun_at == null or ((.at | epoch) > $rerun_at)) | .state]
-  | first // "none";
+# The verify statuses, as latest_verdict reads them, of the commit $sha, an open pull request head or a Verifier marker's SHA, and none for the null SHA of an Owner's marker.
+def statuses_of($sha):
+  if $sha == null then [] else (pr_heads[$sha] // marker_heads[$sha]).verdicts // [] end;
 
 # Reading the Epic
 #
@@ -164,7 +160,7 @@ def answers($url):
 #
 # issue_state reduces one Issue response to the facts that next_action decides on.
 #
-# - A wait is a hold or a question record, and an answer is an answer record, or engineer input after the first wait.
+# - wait_state in oe-facts.jq tells whether the Issue waits on the person, and which comments are the latest answer and re-run request.
 # - A re-run request ends a wait and an older working marker as an answer does, and the head's verdict counts only when newer than it.
 # - The comments are every comment of the Issue, since oe-ready.sh reads those past the last 100 before it classifies.
 # - The PR is the first of these, read from the pull requests opened from the Issue's branch, newest first:
@@ -178,8 +174,7 @@ def answers($url):
 # - A head that moved between the reads leaves only its Issue unreadable, and the read goes on with every other Issue.
 #   - next_action gives that Issue read-again right before the working marker, the first row that needs the head.
 # - The working marker gives its result, stays live, ends with no result, or expires:
-#   - An Owner's gives its result when the PR is open with a head pushed after its start, or a question came after its start.
-#   - A Verifier's gives its result when its SHA has a verdict.
+#   - marker_result in oe-facts.jq tells whether it gave its result.
 #   - An answer or a re-run request newer than its start ends it, so it starts the next agent.
 #   - With an end time, it stays live until marker_grace passes since its end, and ends with no result after that.
 #   - With no end time, it stays live until marker_ttl passes since its start, and expires with no result after that.
@@ -205,19 +200,9 @@ def issue_state:
       // ([$prs[] | select(.state == "MERGED")
         | select((.number as $number | $answered_merges | any(. == $number)) and ($branch_head == null or .headRefOid != $branch_head) | not)] | first)
       // ([$prs[] | select($branch_head != null and .headRefOid == $branch_head)] | first)) as $pr
-  | ($comments | indexes(record("question") or record("hold"))) as $waits
-  | ($waits | first) as $first_wait
-  | [range(0; $comments | length) | . as $i
-      | select($comments[$i] | record("answer") or ($first_wait != null and $i > $first_wait and engineer_input))] as $answers
-  | ($comments | indexes(record("rerun"))) as $reruns
-  | ($comments | indexes(record("request"))) as $requests
-  | ($waits | last) as $wait
-  | ($answers | last) as $answer
-  | ($reruns | last) as $rerun
-  | ($requests | last) as $request
+  | ($comments | wait_state) as {$wait, $answer, $rerun, $answered_at, $rerun_at}
+  | ($comments | indexes(record("request")) | last) as $request
   | ([$answer, $request] | map(. // -1) | max | if . < 0 then null else . end) as $reply
-  | (if $answer == null then null else $comments[$answer].createdAt | epoch end) as $answered_at
-  | (if $rerun == null then null else $comments[$rerun].createdAt | epoch end) as $rerun_at
   | (if $request == null then null else $comments[$request].createdAt | epoch end) as $requested_at
   | (if $reply == null then null else $comments[$reply].createdAt | epoch end) as $replied_at
   | (if $branch and $pr.state == "OPEN" then try (
@@ -227,18 +212,15 @@ def issue_state:
       | if $pr.reviewThreads.totalCount > ($pr.reviewThreads.nodes | length)
         then unreadable("PR #\($pr.number) has more review threads than one read holds") else . end
       | ($target | ci) as $ci
-      | ($facts.pushed // ($target.committedDate | epoch)) as $pushed
-      | {sha: $target.oid[0:7], oid: $target.oid, ci: $ci.state, ci_detail: $ci.detail, verdict: verdict_of($target.oid; $rerun_at),
+      | push_time($facts.pushed; $target.committedDate) as $pushed
+      | {sha: $target.oid[0:7], oid: $target.oid, ci: $ci.state, ci_detail: $ci.detail,
+          verdict: (statuses_of($target.oid) | latest_verdict($rerun_at) | .state // "none"),
           draft: (mark_ready and $pr.isDraft == true), pushed: $pushed, age: (now_s - $pushed)}
     ) catch {unreadable: .}
     else null end) as $head
   | ($issue.body // "" | working_marker) as $marker
   | (if $marker == null then null
-     else ($marker.at | epoch) as $started
-     | (if $marker.role == "owner" then
-          ($head != null and $head.unreadable == null and $head.pushed > $started)
-          or any($comments[]; record("question") and (.createdAt | epoch) > $started)
-        else (verdict_of($marker.sha; $rerun_at) | . == "success" or . == "failure" or . == "error") end) as $result
+     else marker_result($marker; $comments; $head.pushed; statuses_of($marker.sha); $rerun_at) as $result
      | working_state($marker; $comments; $result; $answered_at; $rerun_at)
      end) as $working
   | ($issue.blockedBy
@@ -248,7 +230,7 @@ def issue_state:
   | {
       number: $issue.number,
       closed: ($issue.state == "CLOSED"),
-      wait: (if $wait == null or ([$answer, $rerun] | map(. // -1) | max) > $wait then null
+      wait: (if $wait == null then null
         else $comments[$wait] | {kind: (if record("hold") then "hold" else "question" end), url, text: (.body | question_text),
           at: .createdAt} end),
       pr: $pr.number,
