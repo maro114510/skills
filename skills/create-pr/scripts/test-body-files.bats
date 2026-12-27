@@ -14,15 +14,16 @@ setup() {
 
   cat >"${BATS_TEST_TMPDIR}/bin/gh" <<'STUB'
 #!/bin/bash
-# Saves the text that --body-file names, or stdin when it names none or `-`.
+# Saves the text that --body-file, or -i for mmdc, names, or stdin when it names none or `-`.
 file=-
 while [[ $# -gt 0 ]]; do
-  [[ "$1" == --body-file ]] && file="$2"
+  [[ "$1" == --body-file || "$1" == -i ]] && file="$2"
   shift
 done
 cat -- "${file}" >"${SAVED}"
 STUB
   chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
+  cp "${BATS_TEST_TMPDIR}/bin/gh" "${BATS_TEST_TMPDIR}/bin/mmdc"
   cp "${BATS_TEST_TMPDIR}/bin/gh" "${root}/create-pr/scripts/create-linked-pr.sh"
   cp "${BATS_TEST_TMPDIR}/bin/gh" "${root}/orchestrate-epic/scripts/oe"
 
@@ -31,6 +32,8 @@ fix: keep \`touch ${marker}\` and \$(touch ${marker}) as text
 
 - first line
 EOF
+touch ${marker}
+MERMAID
 touch ${marker}
 # a line that starts with a hash
 
@@ -52,10 +55,10 @@ forms() { # <file> <pattern>
 # Fills a form's placeholders: the text for a heredoc's lines, its path for a `<... file>` one, and 1 for any other.
 fill() {
   awk -v text="${text}" -v root="${root}" -v worktree="${BATS_TEST_TMPDIR}/worktree" '
-    heredoc && $0 != "EOF" { next }
-    heredoc { heredoc = 0; while ((getline line <text) > 0) print line; print; next }
+    heredoc && $0 != heredoc { next }
+    heredoc { heredoc = ""; while ((getline line <text) > 0) print line; print; next }
     {
-      if (/<<.?EOF/) heredoc = 1
+      if (match($0, /<<.?[A-Z]+/)) { heredoc = substr($0, RSTART, RLENGTH); gsub(/[^A-Z]/, "", heredoc) }
       gsub(/<skill-dir>/, root "/create-pr")
       gsub(/<skills-root>/, root)
       gsub(/<worktree>/, worktree)
@@ -116,4 +119,8 @@ check_forms() { # <file> <pattern> <count>
   [ ! -e "${marker}" ]
   git -C "${repo}" cat-file commit HEAD | sed '1,/^$/d' >"${saved}"
   cmp "${text}" "${saved}"
+}
+
+@test "diagram-conventions step 7 delivers a diagram holding a line MERMAID as written and runs nothing in it" {
+  check_forms "${skills}/diagram-conventions/SKILL.md" 'mmdc' 1
 }
