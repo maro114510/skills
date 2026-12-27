@@ -36,7 +36,7 @@ def comment($n):
   {by: "OWNER", at: "08:00", body: $fields.body} as $new
   | $state
   | if ([.issues[] | select(.number == $n)] | length) > 0 then
-      {state: (.issues |= map(if .number == $n then .comments += [$new] | .writes += 1 else . end)),
+      {state: (.issues |= map(if .number == $n then .comments += [$new] else . end)),
         response: {html_url: "https://github.com/o/r/issues/\($n)#issuecomment-1", body: $fields.body}}
     elif ([.issues[].pull_requests[]? | select(.number == $n)] | length) > 0 then
       {state: (.issues |= map(.pull_requests |= (if . == null then . else map(if .number == $n then .comments += [$new] else . end) end))),

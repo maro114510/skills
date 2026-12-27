@@ -98,7 +98,6 @@
 # | thread_comments | Review-thread comments, each with by, at, and body | None |
 # | threads | Whole review threads, each with resolved, outdated, and comments | One thread of thread_comments |
 # | older_threads | How many older review threads GitHub leaves out of the read | 0 |
-# | not_reopenable | Whether GitHub refuses to reopen it when it is closed, as it also does once the branch is gone | false |
 # | no_head_ref | Whether the Issue read shows no head branch on it, as when the branch is deleted and made again between reads | false |
 #
 # - A check result is success, failure, cancelled, or in_progress.
@@ -248,8 +247,7 @@ def issue_response($n):
             url: "https://github.com/o/r/issues/\($n)#issuecomment-\($c + 1)",
             author: {login: (.login // ""), __typename: (.type // "User")}}]}},
       ref: ($i | issue_ref),
-      pullRequests: {totalCount: (($i.pull_requests // [] | length) + ($i.older_pull_requests // 0)), nodes: [$i.pull_requests // [] | sort_by(.opened) | reverse | .[0:5][]
-        | pull_request + {viewerCanReopen: (.state == "closed" and $i.branch == true and .not_reopenable != true)}]}}}};
+      pullRequests: {totalCount: (($i.pull_requests // [] | length) + ($i.older_pull_requests // 0)), nodes: [$i.pull_requests // [] | sort_by(.opened) | reverse | .[0:5][] | pull_request]}}}};
 
 # The state of a head's checks, as GitHub reduces them: a failure wins over a running check.
 def rollup_state:

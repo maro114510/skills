@@ -501,7 +501,7 @@ ${decisions_note}
   eval "${command}" >/dev/null
   [ "$(action_of_5)" = wait-answer ]
 
-  run --separate-stderr bash "${oe}" question o/r 5 --hold 1 --answer "Continue the remaining work"
+  run --separate-stderr bash "${oe}" question o/r 5 --answer "Continue the remaining work"
   [ "${status}" -eq 0 ]
 
   run bash "${oe}" ready o/r 1
