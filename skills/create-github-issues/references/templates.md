@@ -7,7 +7,7 @@ For `ja`, write every template line the owner or an Issue reader sees in natural
 Translate only the wording: keep every section, field, and line a template shows, in its order, and drop nothing it says, such as "can start in parallel" on a wave.
 Two things are not translated freely:
 
-- Write each Issue body heading and the confirmation tag exactly as this table gives it, because `pr-verify` finds the verification section by its heading, and `feature-verify` the Expected behavior.
+- Write each Issue body heading, the confirmation tag, and the fixed lines of a `Tn` verified after the merge exactly as this table gives it, because `pr-verify` finds the verification section by its heading, and `feature-verify` the Expected behavior.
 - Keep the word `Wave`, Mermaid syntax, `{{Tn}}` tokens, `(creation failed)`, and the `created-by` marker as they are.
 
 | `en` | `ja` |
@@ -27,6 +27,8 @@ Two things are not translated freely:
 | What to do | やること |
 | Expected behavior | 期待する動作 |
 | [NEEDS CONFIRMATION] | [要確認] |
+| CI passes on the change. | この変更のCIが通っている。 |
+| The behavior of this Issue is verified after the merge. | このIssueの動作は、マージ後に検証する。 |
 
 ## Step 1.5: Clarification Question Format
 
@@ -109,7 +111,7 @@ flowchart LR
 - Requirements: <bullet> / <bullet>
 - Specs: <bullet> (write "none" if nothing was decided)
 - Target state: <what must be true when done, in one line>
-- Verification: <bullet>, each observable from a checkout or CI, or none, noting that pr-verify then has nothing to judge
+- Verification: <bullet>, each observable from a checkout or CI, or the fixed line when a Verification Issue holds everything this task requires, or none, noting that pr-verify then has nothing to judge
 - Full list: <document path and section> (only when this task uses the point option)
 
 #### T2: <title> (Wave 2 / Depends on: T1)
