@@ -2,6 +2,8 @@
 # The fake gh stores Issue state in JSON. A bare origin and its clones provide real Git worktrees.
 # shellcheck disable=SC2292 # bats fails a mid-test [[ ]] only under bash 4.1+.
 
+load testdata/version-helpers
+
 setup() {
   bats_require_minimum_version 1.5.0
   # oe ready keeps its cache here, so the cache never outlives a test.
@@ -18,6 +20,8 @@ fi
 exec bash "${OE_TEST_SCRIPTS}/testdata/fake-gh.sh" "$@"
 SH
   chmod +x "${tmp}/bin/gh"
+  # Some tests run in a clone, where the version log asks for the install record and the harness version.
+  fake_version_commands "${tmp}/bin"
   export PATH="${tmp}/bin:${PATH}" OE_GITHUB="${tmp}/github.json"
   export OE_NOW=1800000000 # 2027-01-15 08:00 UTC
   export GIT_CONFIG_GLOBAL="${tmp}/gitconfig" GIT_CONFIG_NOSYSTEM=1

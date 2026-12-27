@@ -7,6 +7,7 @@
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
 load testdata/watch-helpers
+load testdata/version-helpers
 
 setup() {
   bats_require_minimum_version 1.5.0
@@ -31,6 +32,7 @@ setup() {
   # A test sets only the session ID variables it needs, so the caller's environment never reaches a record.
   unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID
   fake_harness
+  fake_version_commands "${tmp}/bin"
   agent="${FAKE_AGENT_DIR}"
   # Agents run under Claude Code unless a test names another harness, and each waits for its release.
   export CLAUDECODE=1 FAKE_AGENT_MODE=release
