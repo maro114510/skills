@@ -121,8 +121,8 @@ bot_require_ready "${repo}" || {
   exit "${rc}"
 }
 
-# The steps below write the branch, the assignee, and the Verifier's pending status, so they take a
-# Bot token; one that cannot be minted starts nothing instead of writing as the person.
+# The steps below write the branch and the assignee, so they take a Bot token; one that cannot be
+# minted starts nothing instead of writing as the person.
 bot_env_start "${repo}" || {
   echo "oe start: not starting an agent because the Bot token could not be minted" >&2
   exit 1
