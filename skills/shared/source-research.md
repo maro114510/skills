@@ -14,7 +14,7 @@ How a public document is found, read, and quoted.
 ## Reading
 
 - A search result, a listing page, or a snippet is not the document. Follow it to the page or file, by the fetch tool or a single-command download, and read the text.
-- A page that will not open, a search result page included, gets these attempts in this order and no more: the fetch tool, one single-command download that sends a browser user agent, and, when the issuer's site is down or refuses, the web archive's copy of the address the search found. A refused or missing tool is skipped, not the lookup. A page still unread is said so, and the row stays a `Lead`. An archive copy is quoted as the text on its capture date and supports only a `Lead`.
+- A page that will not open, a search result page included, gets these attempts in this order and no more: the fetch tool, one single-command download that sends a browser user agent, and, when the issuer's site is down or refuses, the web archive's copy of the address the search found. A refused or missing tool is skipped, not the lookup. A page still unread, or whose text is garbled, is said so, and the row stays a `Lead`. An archive copy is quoted as the text on its capture date and supports only a `Lead`.
 - A PDF the fetch tool returns without text: run `pdftotext -layout` on the file it saved, or download it to a temporary directory first.
 - A Japanese statute: `https://laws.e-gov.go.jp/api/2/laws?law_title=<title>` finds it, and `https://laws.e-gov.go.jp/api/2/law_data/<law number>` returns its text.
 
