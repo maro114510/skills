@@ -89,6 +89,66 @@ Answer in the orchestrate-epic session's conversation. The session records the a
   [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 4p)" = "PR #50 was closed without merging" ]
 }
 
+# Holds Issue 5 with the fields of the JSON object $1 through the command oe ready prints, whose reason then starts with $2,
+# and succeeds when both the comment and the wait-answer line add the decision $3 and what the person can do, $4.
+asks() {
+  local shown
+  jq -n --argjson fields "$1" '{issues: [{number: 5, branch: true} + $fields]}' >"${OE_GITHUB}"
+  eval "$(bash "${oe}" ready o/r 1 | cut -f4)" >/dev/null || return 1
+  shown="$(bash "${oe}" ready o/r 1 | cut -f3)"
+  case "${shown}" in *"\n$2"*"\n\n$3\n$4") ;; *) echo "${shown}" && return 1 ;; esac
+  jq -r '.issues[0].comments | last | .body' "${OE_GITHUB}" | grep -Fxq -- "$4"
+}
+
+# Prints the fields of an Issue whose agent of role $1 ended with no result, with the SHA $2 for a Verifier.
+no_result() {
+  jq -n --arg role "$1" --arg sha "${2:+ sha=$2}" '"0123456789abcdef0123456789abcdef" as $id
+    | {body: "<!-- oe:working role=\($role) at=2027-01-15T07:20:00Z\($sha) start=\($id) -->",
+      comments: [{by: "OWNER", at: "07:30", body: "<!-- oe:end -->\n<!-- start=\($id) -->"}],
+      pull_requests: (if $role == "owner" then [] else [{number: 50, opened: "07:10", checks: {test: "success"}}] end)}'
+}
+
+@test "each cause of a hold says what the person decides and what they can do, in the comment and in oe ready's line" {
+  asks '{"pull_requests": [{"number": 50, "state": "closed", "opened": "07:10"}]}' "PR #50 was closed" \
+    "Decide whether work on this Issue continues." \
+    "You can: delete the Issue branch or reopen the PR on GitHub, then reply in the session to continue; or close the Issue as not planned on GitHub."
+  asks '{"pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}]}' "PR #50 merged" \
+    "Decide whether the merge completed the Issue." \
+    "You can: close the Issue on GitHub; or, to continue the remaining work, delete the Issue branch if it holds nothing newer than the merge, then reply in the session."
+  asks '{"blocked_by": [{"number": 4, "state": "not_planned"}]}' "dependency #4 closed" \
+    "Decide how to go on without the dropped dependency." \
+    "You can: replace or remove the dependency on GitHub, then reply in the session."
+  asks "$(no_result owner)" "pr-owner started" \
+    "Decide who continues the work." \
+    "You can: reply in the session to have an agent try again; delete the Issue branch on GitHub, then reply in the session to start over; or finish the work yourself on GitHub, without replying in the session."
+  asks "$(no_result verifier bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb50)" "pr-verify started" \
+    "Decide how to finish the verification." \
+    "You can: ask in the session to have the same commit judged again; reply in the session to have an agent investigate or change the work; or take over the PR on GitHub, without replying in the session."
+  asks '{"pull_requests": [{"number": 50, "opened": "07:10", "committed": "07:30", "checks": {"test": "failure"}, "commits": [
+    {"sha": "1111111111111111111111111111111111111111", "committed": "07:10", "checks": {"test": "failure"}},
+    {"sha": "2222222222222222222222222222222222222222", "committed": "07:20", "checks": {"test": "failure"}}]}]}' "3 commits of PR #50" \
+    "Decide who repairs the PR, or whether to start over." \
+    "You can: reply in the session to allow another repair; delete the Issue branch on GitHub, then reply in the session to start over; or take over the PR on GitHub, without replying in the session."
+  asks '{"pull_requests": [{"number": 50, "opened": "07:10"}]}' "no checks on" \
+    "Decide who fixes the missing checks." \
+    "You can: reply in the session to have an agent investigate; get the checks to run on GitHub, then ask in the session to have the same commit judged; or take over the PR on GitHub, without replying in the session."
+  asks '{"comments": [{"by": "OWNER", "at": "07:15", "body": "<!-- oe:rerun -->"}],
+    "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}, "verdicts": ["failure"]}]}' "failure verdict on" \
+    "Decide how to address the failed verification." \
+    "You can: reply in the session to have an agent address the failed criteria; ask in the session to have the same commit judged again; or take over the PR on GitHub, without replying in the session."
+  asks '{"pull_requests": [{"number": 50, "opened": "07:10", "draft": true, "checks": {"test": "success"}, "verdicts": ["success"]}]}' "success verdict on" \
+    "Decide what the draft PR still needs." \
+    "You can: reply in the session to have an agent do the remaining work; ask in the session to have the same commit judged again; or mark the PR ready for review and merge it on GitHub, without replying in the session."
+}
+
+@test "in Japanese each cause of a hold says it in Japanese" {
+  export GIT_CONFIG_VALUE_0=ja
+  for cause in pr-closed pr-merged dependency-dropped owner-no-result verifier-no-result repair-cap no-checks verify-failed verified-draft; do
+    bash "${oe}" hold o/r 5 "reason" "${cause}" >/dev/null
+    [ "$(jq -r '.issues[0].comments | last | .body' "${OE_GITHUB}" | grep -cE '^(判断すること|できること): .')" -eq 2 ]
+  done
+}
+
 @test "in Japanese the hold has a Japanese heading" {
   export GIT_CONFIG_VALUE_0=ja
 
@@ -102,6 +162,8 @@ Answer in the orchestrate-epic session's conversation. The session records the a
   run --separate-stderr bash "${oe}" hold o/r 5 "  "
   [ "${status}" -eq 2 ]
   run --separate-stderr bash "${oe}" hold o/r five "reason"
+  [ "${status}" -eq 2 ]
+  run --separate-stderr bash "${oe}" hold o/r 5 "reason" other
   [ "${status}" -eq 2 ]
 
   [ "$(comment_count)" -eq 0 ]

@@ -615,7 +615,7 @@ JSON
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = hold ]
   [ "$(field_of 5 3)" = "PR #50 was closed without merging" ]
-  [ "$(field_of 5 4)" = "bash '${oe}' hold o/r 5 'PR #50 was closed without merging'" ]
+  [ "$(field_of 5 4)" = "bash '${oe}' hold o/r 5 'PR #50 was closed without merging' pr-closed" ]
 }
 
 @test "an open Issue whose PR merged at the branch's current head is held" {
@@ -657,7 +657,7 @@ JSON
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = hold ]
   [ "$(field_of 5 3)" = "PR #50 merged; the Issue is still open" ]
-  [ "$(field_of 5 4)" = "bash '${oe}' hold o/r 5 'PR #50 merged; the Issue is still open'" ]
+  [ "$(field_of 5 4)" = "bash '${oe}' hold o/r 5 'PR #50 merged; the Issue is still open' pr-merged" ]
 }
 
 @test "the hold of a merged PR whose branch is gone waits for an answer until one is recorded" {
