@@ -56,6 +56,7 @@ gh skill install maro114510/skills --all --agent claude-code --scope user
 | `create-github-issues` | Turn a plan or TODO list into Issues, under an Epic only when tasks depend on each other. |
 | `create-pr` | Create a pull request with a useful description. |
 | `diagram-conventions` | Create or review a diagram in the right type's notation without adding or dropping meaning. |
+| `discussion` | Post, comment on, rewrite, record a decision on, and close a Discussion with its one template. |
 | `domain-master` | Review domain model and state-transition code for illegal states that bypass validation and for names or operations that misstate the business rules. |
 | `extreme-compact` | Compact writing down to its essential point without changing its meaning. |
 | `feature-verify` | Check a merged feature by having a fresh agent run the product, then close its Verification Issue, file a repair, or ask the owner. |
