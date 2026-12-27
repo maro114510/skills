@@ -56,7 +56,7 @@ Each line is a belief to test against the target and the current source, never a
 6. Work through every blocking question before writing the report, costliest first. With five or more blockers that rest on public documents, read at least five distinct relevant documents, including at least two documents other than statutes and the orders under them. Cap each minimum at the number of relevant documents reachable within the lookup limits in `references/source-research.md`.
    - If the target or a supplied document answers it, cite the relevant text.
    - If a contract or a counterparty must supply it, mark it `open` and name the counterparty, the document or clause to ask for, and the answer needed. In payments this is the usual case: the acquirer's merchant contract, a scheme's rules as the acquirer applies them, the provider's answer, and an operator's screening conditions are not public. A public rule book or another operator's document then shapes the question and never answers it.
-   - If a public document can answer it, look it up now, as Lookup in `references/source-research.md` says; `references/watch.md` names many of the listings.
+   - If a public document can answer it, look it up now, as Lookup in `references/source-research.md` says.
    - For questions that can wait, the index row is enough to raise the question.
 7. Check each blocker before reporting. It must cite the target or an applicable `Source`, be `open` with the counterparty, the document to ask for, and the answer needed, or be `not checked` with the searches and any fetches tried for the public source. Return to step 6 for any blocker missing this information. A `not checked` with no search or fetch tried is not a status, and a lookup is never offered as a later step. Statuses combine: a blocker whose text was read and whose application still needs a counterparty or counsel carries the `Source` and stays `open`.
 8. Account for every numbered question: each is in the report as its own point, or listed by id under Not checked, either as answered by the target with the place or as not applicable with the reason. Then do steps 1 to 3 of Compare with the project's record; ask what to write only after the report.
@@ -81,6 +81,7 @@ Each line is a belief to test against the target and the current source, never a
 ## Sources
 
 Read `references/source-research.md` in full before the first search or fetch of a run, whichever section sent you here. It holds the lookup, how to read a page that will not open, and what makes a statement a `Source`, a `Lead`, or a `Proposal`.
+The lookup goes through the issuer's listing that identifies the current edition: find its name in `references/watch.md`, which names many of them, before the first search.
 These hold even when that file was not read:
 
 - Never put the reviewed party's or the user's names, figures, or plans into a search query.
