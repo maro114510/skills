@@ -20,7 +20,7 @@ Every non-container `Tn`, and every `Tn.m`:
 
 Every `Pn`, as `references/structure.md` § Person Issues defines it:
 
-- Background section: why the verification needs a person and which implementation Issues it waits for, named by title. For a Need, also that the requester, named there, judges it, and that the Issue closes only when the Need is met.
+- Background section: why the verification needs a person and which implementation Issues it waits for, named by title.
 - What to do section: the moved manual verifications, verbatim in substance.
 
 ## Verification Issue body

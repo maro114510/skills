@@ -14,7 +14,7 @@ Source is only the documents the owner named, the owner's own words, and Step 1.
 
 **The Need is what the requester wants achieved in the users' world, never a means they name.** The requester is whoever asked for the work: the owner, unless the conversation names someone else.
 
-- Quote the requester's words unchanged: the one sentence that says what fails or, when nothing fails, what is wanted, and a second only when the first cannot be understood alone. Where the Issue's readers may not see them, such as words that name private work in a public `REPO`, write a summary that says it is one, and show or write nowhere what they may not see.
+- Quote the requester's words unchanged: only the sentences that name the failing case or, when nothing fails, that say what is wanted. The outcome they expect instead of a failure goes in the Requirements alone. Where the Issue's readers may not see them, such as words that name private work in a public `REPO`, write a summary that says it is one, and show or write nowhere what they may not see.
 - Words that name a failing case are the Need and its check: write no other. Otherwise add the one observation that will show the Need is met, and the Need itself only when the words do not state it.
 - Such an inferred Need takes the confirmation tag. Never ask about it in Step 1.5, and never list it or its observation as an addition.
 

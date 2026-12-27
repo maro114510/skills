@@ -7,7 +7,7 @@ For `ja`, write every template line the owner or an Issue reader sees in natural
 Translate only the wording: keep every section, field, and line a template shows, in its order, and drop nothing it says, such as "can start in parallel" on a wave.
 Two things are not translated freely:
 
-- Write each Issue body heading, the labels of the "What was asked" block, the confirmation tag, and the fixed lines of a `Tn` verified after the merge exactly as this table gives it, because `pr-verify` finds the verification section by its heading, and `feature-verify` the Expected behavior.
+- Write each Issue body heading, the confirmation tag, and the fixed lines of a `Tn` verified after the merge exactly as this table gives it, because `pr-verify` finds the verification section by its heading, and `feature-verify` the Expected behavior.
 - Keep the word `Wave`, Mermaid syntax, `{{Tn}}` tokens, `(creation failed)`, and the `created-by` marker as they are.
 
 | `en` | `ja` |
@@ -71,7 +71,7 @@ In any Mermaid node label, a double quote in a title must be written as `#quot;`
 ### What was asked
 (One block per request, naming its tasks when there are several)
 
-> <the requester's one sentence, unchanged; where the readers may not see it, "**Summary of the request**: <summary>" without the quote mark>
+> <the requester's words, unchanged; where the readers may not see them, "**Summary of the request**: <summary>" without the quote mark>
 
 **Need**: <what the requester wants achieved> [NEEDS CONFIRMATION]
 **Met when**: <the one observation that will show it>
@@ -281,7 +281,7 @@ Both a non-container `Tn` (leaf) and a `Tn.m` (grandchild) use this shape.
 
 ## Requirements
 
-- {What a user or caller can observe, grounded in the source, including what must keep working}
+- {What a user or caller can observe, grounded in the source, including what it says must keep working}
 - {Up to 5 bullets total}
 
 ## Constraints
