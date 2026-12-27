@@ -28,9 +28,7 @@ The script creates each ruleset, or updates the one that carries its name, so th
 | `deletion`, `non_fast_forward` | `main` cannot be deleted or force-pushed |
 | Bypass | The Repository admin role bypasses every rule |
 
-Required checks are only jobs of workflows that run on every pull request. A job of a path-filtered workflow, such as lint-mermaid, never starts for a pull request that misses its paths, and a required check that never starts stays pending forever. Add a check here only after confirming its workflow has no `paths:` under `on:`, and apply the ruleset only after that workflow is on `main`, because until then no pull request reports the check and none can merge.
-
-Of the lint-shell workflow only `Shell test gate` is required. Its other jobs skip a documentation-only change, and GitHub counts a skipped required check as passed even when nobody decided the skip, so the gate checks each result.
+Required checks are only jobs of workflows that run on every pull request. A job of a path-filtered workflow, such as lint-mermaid, never starts for a pull request that misses its paths, and a required check that never starts stays pending forever. Add a check here only after confirming its workflow has no `paths:` under `on:`.
 
 ## What the tag ruleset enforces
 
