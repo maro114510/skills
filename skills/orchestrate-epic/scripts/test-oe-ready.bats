@@ -23,6 +23,8 @@ setup() {
   export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig"
   export GIT_CONFIG_NOSYSTEM=1
   unset OE_WORKTREE_ROOT
+  # Outside any clone, so no line reaches the version log of the clone the suite runs from.
+  cd "${BATS_TEST_TMPDIR}" || return 1
   # 2027-01-15 08:00 UTC
   export OE_NOW=1800000000
   # The head SHA fake-github.jq gives PR 50.

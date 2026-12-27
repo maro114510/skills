@@ -8,6 +8,7 @@
 # | marker_ttl | 7800 | Seconds a working marker with no end time stays live without a result: agent_limit, then 10 minutes to stop the agent and retry its end record, so it covers only a host that stopped with its agents |
 # | agent_limit | 7200 | Seconds by the wall clock after which a watcher stops its agent |
 # | watch_interval | 30 | Seconds between two reads of the wall clock in a watcher |
+# | start_wait | 10 | Seconds oe start waits for the watcher to take over the run record, before it returns |
 # | kill_grace | 30 | Seconds a watcher waits after signalling the agent's process group to terminate before it kills the group |
 # | end_retry_window | 300 | Seconds a watcher keeps running oe end again while it fails |
 # | end_retry_interval | 30 | Seconds between two runs of oe end in a watcher |
@@ -25,6 +26,7 @@ no_checks_grace=600
 marker_ttl=7800
 agent_limit=7200
 watch_interval=30
+start_wait=10
 kill_grace=30
 end_retry_window=300
 end_retry_interval=30

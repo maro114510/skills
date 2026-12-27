@@ -69,14 +69,28 @@ tmp="$(mktemp "${TMPDIR:-/tmp}/create-linked-pr.XXXXXX")"
 err="${tmp}.err"
 trap 'rm -f "${tmp}" "${err}"' EXIT
 
-# Lists issue numbers of closing lines outside code fences, or with $2=rewrite turns those for the "<n>:<open count>" pairs in $3 into Related.
+# Lists issue numbers of closing lines outside code blocks and HTML comments, or with $2=rewrite turns those for the "<n>:<open count>" pairs in $3 into Related.
 closing() {
   awk -v mode="${2:-list}" -v pairs="${3:-}" '
     BEGIN { n = split(pairs, p, " "); for (i = 1; i <= n; i++) { split(p[i], kv, ":"); open[kv[1] + 0] = kv[2] } }
-    /^[[:space:]]*(```|~~~)/ { fence = !fence; if (mode == "rewrite") print; next }
+    # As on GitHub, a comment that starts its line runs to the first line that holds its end. Four or more spaces before it can make it code.
+    comment || (fence == "" && /^ ? ? ?<!--/) {
+      comment = !/-->/
+      if (mode == "rewrite") print
+      next
+    }
+    # As on GitHub, only a bare fence of the same character and at least the same length ends a block, and backticks followed by another backtick start none.
+    match($0, /^[[:space:]]*(```+|~~~+)/) {
+      run = substr($0, 1, RLENGTH); gsub(/[[:space:]]/, "", run)
+      rest = substr($0, RLENGTH + 1)
+      if (fence == "") { if (run !~ /^`/ || rest !~ /`/) fence = run }
+      else if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence) && rest ~ /^[[:space:]]*$/) fence = ""
+      if (mode == "rewrite") print
+      next
+    }
     {
       l = tolower($0)
-      if (!fence && l ~ /^[[:space:]]*(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+[[:space:]]*$/) {
+      if (fence == "" && l ~ /^[[:space:]]*(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]+[[:space:]]*$/) {
         sub(/^[^#]*#/, "", l); l += 0
         if (mode != "rewrite") print l
         else if (l in open) print "Related #" l " (" open[l] " open sub-issues remain)"
