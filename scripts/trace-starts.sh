@@ -26,12 +26,12 @@
 # | Started | The time of its oe start line, or of its first line when it has none |
 # | Role | Its oe start line, or its end record |
 # | Run version | The commit on its oe start line when every line with its start ID up to the first oe end line names that commit, a matching tree, and the same instructions, and otherwise why it has none |
-# | Harness | The harness and version on its oe start line |
+# | Harness | The harness on its oe start line |
 # | Model | The models that answered in the agent's own session, not in its subagents' |
 # | Reason | The class of the reason, below. An Owner's is on its oe start line, and a Verifier's on the latest earlier oe ready or oe wait line of the session that printed start-verifier with the head it judged, which its end record names |
 # | Ended | Its first oe end line, or its end record: exit and the status, limit, or signal |
 # | Ran | From the launch to the exit of the agent in the run log, as hours:minutes:seconds |
-# | Tokens | The sums over the agent's session and its subagents'. Input counts neither cache reads nor cache writes, and output includes reasoning. Each model answer counts once |
+# | Tokens | The sums over the agent's session and its subagents'. Input counts neither cache reads nor cache writes, and output includes reasoning. Each model answer counts once. A class some answers do not record names how many do, and an unreadable transcript leaves no sum |
 # | Result | What it left on GitHub between its start and its end record: a Verifier's verdict on the head, and an Owner's push to the Issue branch, question, or both |
 # | Printed to started | From the line that first printed the start to its oe start line, as the Design Doc defines that line |
 # | Version that printed it | The commit on that line, or why it names none |
@@ -132,6 +132,13 @@ watcher_time() {
 prompt_start="Read the SKILL.md at the path below and follow it with the brief below as its arguments."
 
 # Each of the next three prints {model, tokens} for one start, or nothing when no session is the agent's own.
+# Its tokens are null when a transcript is unreadable, because the sum of the others would read as the start's cost.
+
+# Names transcript $1 as missing, and prints what sum_answers reads for it.
+unreadable() {
+  missing "$1: it is unreadable"
+  echo '{"unreadable": true, "answers": []}'
+}
 
 # $1 is the start's session store.
 dsh_usage() {
@@ -143,7 +150,7 @@ dsh_usage() {
   while IFS= read -r file; do
     name="transcript $(basename "$(dirname "${file}")")"
     if ! zstd -dcq -- "${file}" >"${tmp}/raw" 2>/dev/null; then
-      missing "${name}: it cannot be decompressed"
+      unreadable "${name}"
       continue
     fi
     record_input "${name}" "${tmp}/raw"
@@ -154,7 +161,7 @@ dsh_usage() {
         elif $e.type == "assistant/message" and $e.data.usage != null
         then .answers += [{id: $e.data.message.id, model: $e.data.message.source.model, input: $e.data.usage.inputTokens,
           cache_read: $e.data.usage.cacheReadTokens, cache_write: $e.data.usage.cacheWriteTokens, output: $e.data.usage.outputTokens}]
-        else . end)' "${tmp}/raw" 2>/dev/null || missing "${name}: it is unreadable"
+        else . end)' "${tmp}/raw" 2>/dev/null || unreadable "${name}"
   done < <(find "$1" -type f -name '*.jsonl.zstd' | LC_ALL=C sort) | sum_answers
 }
 
@@ -181,7 +188,7 @@ claude_usage() {
           then .answers += [{id: $e.message.id, model: $e.message.model, input: $e.message.usage.input_tokens,
             cache_read: $e.message.usage.cache_read_input_tokens, cache_write: $e.message.usage.cache_creation_input_tokens,
             output: $e.message.usage.output_tokens}]
-          else . end)' "${sub}" 2>/dev/null || missing "${name}: it is unreadable"
+          else . end)' "${sub}" 2>/dev/null || unreadable "${name}"
     done < <(
       printf '%s\n' "${file}"
       [[ ! -d "${file%.jsonl}/subagents" ]] || find "${file%.jsonl}/subagents" -type f -name '*.jsonl' | LC_ALL=C sort
@@ -219,10 +226,12 @@ opencode_usage() {
 # transcript, growing as it streams, and in several sessions when one continues another, so each counts once, at its largest.
 sum_answers() {
   jq -sc '[.[].answers[]] as $answers
-    | if any(.[]; .own == true) and ($answers | length) > 0 then
+    | any(.[]; .unreadable) as $unreadable
+    | if $unreadable or (any(.[]; .own == true) and ($answers | length) > 0) then
       {model: ([.[] | select(.own == true) | .answers[].model | values] | unique | join(", ") | if . == "" then null else . end),
-        tokens: ($answers | to_entries | group_by(.value.id // .key) | map(map(.value) | max_by(.output // 0))
-          | . as $all | reduce ("input", "cache_read", "cache_write", "output") as $class ({}; .[$class] = ($all | map(.[$class] // 0) | add)))}
+        tokens: (if $unreadable then null else $answers | to_entries | group_by(.value.id // .key) | map(map(.value) | max_by(.output // 0))
+          | . as $all | reduce ("input", "cache_read", "cache_write", "output") as $class ({};
+              .[$class] = ($all | map(.[$class] | values) | {sum: add, known: length, of: ($all | length)})) end)}
     else empty end'
 }
 
@@ -256,7 +265,11 @@ start_facts() {
     ;;
   *) usage_why="unknown harness" ;;
   esac
-  [[ -n "${usage}" ]] || missing "transcript of start ${id}: ${usage_why}"
+  if [[ -z "${usage}" ]]; then
+    missing "transcript of start ${id}: ${usage_why}"
+  elif jq -e '.tokens == null' <<<"${usage}" >/dev/null; then
+    usage_why="a transcript is unreadable"
+  fi
   # The first record by a trusted author that opens with this start ID, as oe ready reads it, and the fields it folds.
   record="$(jq -c --arg id "${id}" "${record_rules}"'
     (marker("end") + "\n<!-- start=\($id) -->") as $head

@@ -72,6 +72,9 @@ def first_printed($all; $at; $sha):
 def duration:
   def two: tostring | if length < 2 then "0" + . else . end;
   "\(. / 3600 | floor):\(. % 3600 / 60 | floor | two):\(. % 60 | two)";
+# A token class, whose answers may not record it, as some models report no cache writes.
+def token_sum: if .known == 0 then "not recorded"
+  else "\(.sum)" + (if .known < .of then " over \(.known) of \(.of) answers" else "" end) end;
 def shown_install: if .commit != null then .commit[:12] else "none: \(.why)" end;
 def cell: if . == null then "unknown" else tostring | gsub("[|\r\n]"; " ") end;
 def row: "| \(map(cell) | join(" | ")) |";
@@ -96,19 +99,20 @@ $lines as $all
       | (if $role != "verifier" then $line.value.reason
           elif $line == null then null
           else [shown($all; $line.key)[] | select(prints($line.value; $fact.sha))] | last | .reason end) as $reason
+      | (if $role == "verifier" and $fact.sha == null then "no head in an end record" else "no line printed it" end) as $unprinted
       | {
           at: ($line.value.time // $own[0].time), order: ($line.key // .[0].key),
           repo: $own[0].repo, issue: $own[0].issue, role: $role, start: $own[0].start,
           status: $line.value.status, ended: ($end.ended // $fact.ended // "no end recorded"),
           version: ($own | run_version),
           harness: ($line.value | if . == null then $end.harness else .harness end),
-          harness_version: ($line.value | if . == null then $end.harness_version else .harness_version end),
           model: $fact.model, ran: $fact.ran, ran_why: $fact.ran_why, tokens: $fact.tokens, tokens_why: $fact.tokens_why,
           result: $fact.result,
           reason: (if $reason != null then $reason | reason_class
             elif $line == null then "unknown: no oe start line"
-            elif $role == "verifier" then "unknown: no line printed it"
+            elif $role == "verifier" then "unknown: \($unprinted)"
             else "none given" end),
+          unprinted: (if $unprinted == "no line printed it" then $unprinted else "unknown: \($unprinted)" end),
           waited: (if $first == null then null else [($line.value.time | epoch) - ($first.line.time | epoch), 0] | max end),
           waited_on: ($first | if . == null then null else .line | install end)
         }
@@ -118,10 +122,10 @@ $lines as $all
 
 | "## Agent starts", "",
   ($agents | map([.at, ticket, .role, .start, (.version | shown_install),
-      ([.harness, .harness_version | values] | if length == 0 then null else join(" ") end), (.model // .tokens_why), .reason, .ended,
+      .harness, (.model // .tokens_why), .reason, .ended,
       (if .ran == null then .ran_why else .ran | duration end),
-      ((.tokens // {}) as $tokens | .tokens_why as $why | ("input", "cache_read", "cache_write", "output") | $tokens[.] // $why), .result,
-      (if .waited == null then "no line printed it", "no line printed it" else (.waited | duration), (.waited_on | shown_install) end)])
+      (.tokens as $tokens | .tokens_why as $why | ("input", "cache_read", "cache_write", "output") | if $tokens == null then $why else $tokens[.] | token_sum end), .result,
+      (if .waited == null then .unprinted, .unprinted else (.waited | duration), (.waited_on | shown_install) end)])
     | table(["Started", "Ticket", "Role", "Start ID", "Run version", "Harness", "Model", "Reason", "Ended", "Ran",
         "Input tokens", "Cache read tokens", "Cache write tokens", "Output tokens", "Result",
         "Printed to started", "Version that printed it"]; "No version log that was read holds an agent start.")),
