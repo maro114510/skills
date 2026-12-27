@@ -3,7 +3,7 @@
 #
 # | Function | Does |
 # |---|---|
-# | bot_login | Prints the opt-in login of this clone, without the [bot] suffix, or nothing; fails when the value is not a GitHub login. Every script reads git config skills.bot through it |
+# | bot_login | Prints the opt-in login of this clone, without the [bot] suffix, or nothing; fails when the value is not a GitHub login. |
 # | bot_def | Prints the jq definition of oe_bot, the login bot_login prints |
 # | bot_identity_login | Prints the Bot login this worktree carries, or nothing |
 # | bot_identity_apply <worktree> | Applies the identity to one fresh worktree, or does nothing when the clone does not opt in |
@@ -13,7 +13,7 @@
 # | bot_env_start <owner/repo> | Puts a fresh Bot token in GH_TOKEN for the steps a start runs, in an opted-in clone |
 # | bot_require_ready <owner/repo> | Refuses with a reason when the clone opts in but a start could not act as the Bot, returning 3 when only a person can fix it |
 #
-# pr-owner's SKILL.md reads git config skills.bot itself, without the login check, in its Answers, Changes requested
+# pr-owner's SKILL.md reads git config skills.bot itself, in its Answers, Changes requested
 # reviews, and review-thread reads. test-oe-answer.bats tests the Answers read for parity with oe ready; the other two
 # reads have no parity test.
 #
