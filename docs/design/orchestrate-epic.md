@@ -86,8 +86,6 @@ The secret-scan safety condition is handled as an accepted risk.
 
 A pull request to `main` that changes `.github/`, `docs/adr/`, `docs/design/`, `formal/`, `AGENTS.md`, or `MISSION.md` waits for the repository owner, because these paths hold the owner's decisions and the rules that guard them. Nothing merges by itself on any path: the owner merges, or a session the owner told to, never the Coordinator or its agents. The ruleset asks for the code owner's approval on these paths, but it let an app merge two such pull requests that the owner's own account had opened, so automatic merging is turned off where the app is configured, and the ruleset is no guard against it.
 
-The owner cannot approve their own pull request, so the owner merges one that touches these paths through the repository admin's bypass.
-
 ## Source of Truth
 
 An Issue moves through the phases in this diagram.
@@ -320,7 +318,7 @@ sequenceDiagram
 - A concurrent edit of the PR body, such as a review bot's summary or create-pr's link step, can drop the block, and the Owner then asks
 - A repository whose squash message uses the PR description keeps the block in its history
 - When a commit lands on the base branch after verification, nothing is verified again
-- Workflows the AI changed run with the repository's secrets on the PR branch before the engineer reviews them. Only the person who merges guards against them, because GitHub offers a push ruleset's path restriction only for private and internal repositories
+- Workflows the AI changed run with the repository's secrets on the PR branch before the engineer reviews them. The person who merges keeps them only out of `main`, because GitHub offers a push ruleset's path restriction only for private and internal repositories
 - oe does not scan for secrets
 - A comment the AI forgot to mark is read as engineer input
 - Writing the working marker is not atomic, so two sessions on the same Epic can start two agents on one Issue. One host runs an Epic at a time

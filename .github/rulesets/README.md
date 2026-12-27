@@ -40,7 +40,7 @@ Required checks are only jobs of workflows that run on every pull request. A job
 ## Limits
 
 - The admin bypass also lets the admin merge a pull request whose checks failed, through GitHub's explicit bypass prompt. Nobody else can.
-- The owner cannot approve their own pull request, so merging one that touches a `.github/CODEOWNERS` path takes the admin bypass. An agent that acts with the owner's token has the same bypass.
+- An agent that acts with the owner's token has the same bypass.
 - The code-owner approval does not stop an app from merging a pull request that the owner's account opened: GitHub recorded the rule as passed for one that an app merged on its own approval. Which part of the setting lets it pass is not known. Automatic merging is therefore turned off in the console of the app that reviews here.
 - A push ruleset's "Restrict file paths" rule would block pushes that change `.github/workflows/**`, but GitHub offers push rulesets only for private and internal repositories. This repository is public, so nothing guards workflow changes at the push: a workflow a pull request changes still runs before the owner reviews it.
 
