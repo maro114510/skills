@@ -126,5 +126,7 @@ STUB
   [ "${output}" = "/.github/ @maro114510
 /docs/adr/ @maro114510
 /docs/design/ @maro114510
-/formal/ @maro114510" ]
+/formal/ @maro114510
+/AGENTS.md @maro114510
+/MISSION.md @maro114510" ]
 }
