@@ -21,10 +21,10 @@ setup() {
   git config --global user.name test
   git config --global user.email test@example.com
   git config --global init.defaultBranch main
-  unset OE_WORKTREE_ROOT OE_SESSION_ID CODEX_THREAD_ID CLAUDE_CONFIG_DIR
+  unset OE_WORKTREE_ROOT OE_SESSION_ID CODEX_THREAD_ID
   fake_harness
   fake_version_commands "${tmp}/bin"
-  export CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=session-1
+  export CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=session-1 CLAUDE_CONFIG_DIR="${tmp}/claude"
   # Room for a loaded machine: only the test of a hanging listing needs the real limit.
   export OE_VERSION_LIMIT=60
 
@@ -62,7 +62,7 @@ teardown() {
 # and commit $2, the installed commit by default. Another package's directory there is always modified,
 # and so is create-pr's copy under another harness's directory.
 listing() {
-  jq -n --arg skills "${installed}" --arg other "${HOME}/.claude/skills" --arg content "$1" --arg commit "${2:-${commit}}" \
+  jq -n --arg skills "${installed}" --arg other "${HOME}/.other-harness/skills" --arg content "$1" --arg commit "${2:-${commit}}" \
     --arg own_commit "${commit}" '
     def at($path; $content): {path: $path, status: "locked",
       evidence: {declared: "yes", present: (if $content == "missing" then "no" else "yes" end), content: $content}};
@@ -141,6 +141,16 @@ owner_worktree() {
 
   [ "${status}" -eq 0 ]
   [ "$(logged '[.command, .commit, .tree]')" = "[\"start\",\"${commit}\",\"matches\"]" ]
+}
+
+@test "a start given no reason, as every Verifier's is, leaves a line with a null reason" {
+  jq --arg sha "$(git rev-parse origin/feat/issue-5)" '.issues[0].pull_requests = [{"number": 15, "head_sha": $sha, "opened": "07:10", "checks": {"test": "success"}}]' "${OE_GITHUB}" >"${OE_GITHUB}.new"
+  mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  run --separate-stderr bash "${oe}" start verifier o/r 5
+
+  [ "${status}" -eq 0 ]
+  [ "$(jq -c 'select(.command == "start") | [.status, .issue, .role, .reason, (.start | length), .tree]' "${log}")" = '[0,5,"verifier",null,32,"matches"]' ]
 }
 
 @test "a start that fails after it has a start ID leaves a line with its exit status and that ID" {
@@ -285,8 +295,8 @@ owner_worktree() {
 @test "the instruction hash changes with the harness's user-wide instructions" {
   bash "${oe}" hold o/r 5 "a reason" >/dev/null
   before="$(logged .instructions)"
-  mkdir -p "${HOME}/.claude/rules"
-  echo rule >"${HOME}/.claude/rules/a.md"
+  mkdir -p "${CLAUDE_CONFIG_DIR}/rules"
+  echo rule >"${CLAUDE_CONFIG_DIR}/rules/a.md"
   bash "${oe}" hold o/r 5 "a reason" >/dev/null
   with_rule="$(logged .instructions)"
   bash "${oe}" hold o/r 5 "a reason" >/dev/null
