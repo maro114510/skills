@@ -66,7 +66,7 @@ Each line is a belief to test against the target and the current source, never a
 Read `references/source-research.md` in full before the first search or fetch of a run, whichever section sent you here. It holds the lookup, how to read a page that will not open, and what makes a statement a `Source`, a `Lead`, or a `Proposal`.
 These hold even when that file was not read:
 
-- Never put the reviewed party's names, figures, or plans into a search query.
+- Never put the reviewed party's or the user's names, figures, or plans into a search query.
 - Never submit a form that asks for company or contact details to reach a document. Mark the question `not checked`.
 - Never call a document a `Source` when its text was not read in this session.
 

@@ -83,7 +83,7 @@ Each line is a belief to test against the target and the current source, never a
 Read `references/source-research.md` in full before the first search or fetch of a run, whichever section sent you here. It holds the lookup, how to read a page that will not open, and what makes a statement a `Source`, a `Lead`, or a `Proposal`.
 These hold even when that file was not read:
 
-- Never put the reviewed party's names, figures, or plans into a search query.
+- Never put the reviewed party's or the user's names, figures, or plans into a search query.
 - Never submit a form that asks for company or contact details to reach a document. Mark the question `not checked`.
 - Never call a document a `Source` when its text was not read in this session.
 
@@ -91,6 +91,7 @@ These are this domain's own:
 
 - Never state from memory a number, date, threshold, or conclusion about law, scheme rules, a security standard, or accounting. The target's own figures are the target's. Law and accounting end as a question to counsel, the regulator's desk, or the accountant. A scheme rule, a security scope, and a contract term end as a question to the acquirer, the provider, or the assessor. Each names the document to bring.
 - A scheme rule quoted from the current public rule book is a `Source` for what the scheme publishes, and how the acquirer applies it to this merchant stays `open`. A rule read only in another region's section is a `Lead`.
+- A rule book of several hundred pages is downloaded once and searched, never read end to end.
 
 ## Report
 
