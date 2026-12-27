@@ -50,6 +50,7 @@
 # | oe-ready.jq | Every rule that turns a response into an action |
 # | oe-records.jq | Which comments count as holds, questions, answers, requests, and engineer input |
 # | oe-marker.jq | The working marker and whether it is live, which oe question reads too |
+# | oe-facts.jq | The wait state, a commit's verdict, the push time, and a marker's result, which oe question reads too |
 # | oe-config.sh | The limits and names shared with oe's writers |
 #
 # Reads, in order
@@ -115,8 +116,9 @@ commits_query="$(<"${dir}/oe-ready-commits.graphql")" || fail "cannot read oe-re
 head_query="$(<"${dir}/oe-ready-head.graphql")" || fail "cannot read oe-ready-head.graphql"
 trust="$(<"${dir}/oe-records.jq")" || fail "cannot read oe-records.jq"
 marker="$(<"${dir}/oe-marker.jq")" || fail "cannot read oe-marker.jq"
+facts_rules="$(<"${dir}/oe-facts.jq")" || fail "cannot read oe-facts.jq"
 rules="$(<"${dir}/oe-ready.jq")" || fail "cannot read oe-ready.jq"
-rules="${trust}"$'\n'"${marker}"$'\n'"${rules}"
+rules="${trust}"$'\n'"${marker}"$'\n'"${facts_rules}"$'\n'"${rules}"
 bot="$(bot_def)" || usage "Invalid git config skills.bot"
 # Whether rows 12 and 13 read a PR's draft state, which git config skills.oe.markReady set to false turns off.
 mark_ready=false
@@ -131,7 +133,7 @@ if [[ -z "${cache}" && -n "${XDG_CACHE_HOME:-${HOME:-}}" ]]; then
 fi
 # A cached line holds only while the version of oe's scripts, the bot, and the draft state setting that made it are unchanged, so an upgraded skill never reuses an old line.
 # The version is the content of every file oe ready reads, since the skill carries no version number of its own.
-rules_key="$({ cat "${dir}"/oe-ready* "${dir}/oe-config.sh" "${dir}/oe-bot.sh" "${dir}/oe-records.jq" "${dir}/oe-marker.jq" &&
+rules_key="$({ cat "${dir}"/oe-ready* "${dir}/oe-config.sh" "${dir}/oe-bot.sh" "${dir}/oe-records.jq" "${dir}/oe-marker.jq" "${dir}/oe-facts.jq" &&
   printf '%s\n%s\n' "${bot}" "${mark_ready}"; } | cksum | tr -d ' \t')" || fail "cannot read the version of oe's scripts"
 
 # Prints the jq program that runs the entry point $1 of oe-ready.jq, with pr_heads set to $2 and marker_heads to $3.
@@ -144,14 +146,6 @@ program() {
 
 err="$(mktemp)" || fail "mktemp failed"
 trap 'rm -f "${err}"' EXIT
-
-# Prints the epoch seconds of the latest push of the commit $2 to the branch $1.
-# Prints nothing when repository activity does not list that push.
-pushed_at() {
-  gh_read api "repos/${repo}/activity?ref=refs/heads/$1&per_page=100" \
-    --jq '[.[] | select(.after == "'"$2"'")] | first | .timestamp // empty | sub("\\.[0-9]+"; "") | fromdateiso8601' \
-    2>"${err}" || fail "activity read for $1 failed: $(head -n1 "${err}")"
-}
 
 # Prints the GraphQL response $1 with every commit of each open pull request in it, reading the pages before the first.
 # A page that cannot be read fails, so no repair cap is decided from part of the commits.
@@ -300,17 +294,15 @@ pulls="$(jq -r --arg repo "${repo}" --arg prefix "${branch_prefix}" '
 # and verdicts to every verdict status that is not pending, newest first, because a re-run request makes the older ones count as none.
 read_verdicts() {
   local sha="$1" states state at
-  states="$(gh_read api "repos/${repo}/commits/${sha}/statuses?per_page=100" --paginate \
-    --jq '.[] | select(.context == "'"${verify_context}"'") | "\(.state)\t\(.created_at)"' 2>"${err}")" ||
+  states="$(verify_statuses gh_read "${repo}" "${sha}" 2>"${err}")" ||
     fail "status read for ${sha} failed: $(head -n1 "${err}")"
   verdict=none
   verdict_at=""
   verdicts=""
-  while IFS=$'\t' read -r state at; do
+  while IFS=$'\t' read -r state at _; do
     [[ -n "${state}" ]] || continue
-    [[ "${state}" =~ ^(pending|success|failure|error)$ ]] || fail "unknown status state on ${sha}: ${state}"
+    [[ "${state}" =~ ^(success|failure|error)$ ]] || fail "unknown status state on ${sha}: ${state}"
     [[ "${at}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z$ ]] || fail "unreadable status time on ${sha}: ${at}"
-    [[ "${state}" != pending ]] || continue
     [[ "${verdict}" != none ]] || { verdict="${state}" && verdict_at="${at}"; }
     verdicts+="{state: \"${state}\", at: \"${at}\"},"
   done <<<"${states}"
@@ -324,7 +316,8 @@ while IFS=$'\t' read -r n sha pr; do
   [[ "${n}" =~ ^[1-9][0-9]*$ && "${sha}" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ && "${pr}" =~ ^[1-9][0-9]*$ ]] || fail "pull request list unreadable"
   [[ " ${sorted[*]-} " == *" ${n} "* ]] || continue
   read_verdicts "${sha}"
-  pushed="$(pushed_at "${branch_prefix}${n}" "${sha}")" || exit 1
+  pushed="$(pushed_at gh_read "${repo}" "${branch_prefix}${n}" "${sha}" 2>"${err}")" ||
+    fail "activity read for ${branch_prefix}${n} failed: $(head -n1 "${err}")"
   pr_heads+="\"${sha}\": {verdicts: [${verdicts%,}], pushed: ${pushed:-null}},"
   heads+="${n}"$'\t'"${sha}"$'\t'"${pr}"$'\t'"${verdict}"$'\t'"${verdict_at}"$'\n'
 done <<<"${pulls}"

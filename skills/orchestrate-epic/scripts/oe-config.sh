@@ -198,6 +198,24 @@ read_issue_comments() {
       author: {login: ((.user.login // "") | sub("\\[bot\\]$"; "")), __typename: (.user.type // "User")}})' <<<"${comments}"
 }
 
+# Prints the verify statuses of commit $3 in repository $2 other than pending, newest first as GitHub sends them, for latest_verdict in oe-facts.jq to choose from.
+# Each is one line of its state, its time, and whether it is a success that verified something, true or false, separated by tabs.
+# A success whose description says nothing was verified, as oe verdict writes it, is no success that verified something.
+# $1 is the command that reads: gh, or gh_read to bound the read.
+verify_statuses() {
+  "$1" api "repos/$2/commits/$3/statuses?per_page=100" --paginate \
+    --jq '.[] | select(.context == "'"${verify_context}"'" and .state != "pending")
+      | "\(.state)\t\(.created_at)\t\(.state == "success" and ((.description // "") | contains("nothing was verified") | not))"'
+}
+
+# Prints the epoch seconds of the latest push of commit $4 to branch $3 in repository $2, for push_time in oe-facts.jq.
+# Prints nothing when repository activity does not list that push.
+# $1 is the command that reads: gh, or gh_read to bound the read.
+pushed_at() {
+  "$1" api "repos/$2/activity?ref=refs/heads/$3&per_page=100" \
+    --jq '[.[] | select(.after == "'"$4"'")] | first | .timestamp // empty | sub("\\.[0-9]+"; "") | fromdateiso8601'
+}
+
 # Prints the number and head SHA of the newest open PR from Issue branch $2 in repository $1, separated by a tab.
 # Prints nothing when the branch has no open PR in that repository; a fork's PR never counts.
 # Returns 1 with the reason on stderr when the read fails or is unreadable.
