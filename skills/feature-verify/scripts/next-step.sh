@@ -8,7 +8,7 @@
 #
 # | step | When | Fields besides step and issue |
 # |---|---|---|
-# | stop | The Issue is closed, a child of an Epic, lists no behavior, or an Issue that blocks it is not done | reason |
+# | stop | The Issue is closed, a child of an Epic, does not hold its behavior as one list, or an Issue that blocks it is not done | reason |
 # | guide | The default branch has no VERIFICATION.md | commit, existing: the open Issue that already writes it, or null |
 # | verify | Nothing has run yet | commit, behaviors |
 # | verify-again | The first run did not see every behavior hold | none |
@@ -81,24 +81,25 @@ read_issue="$(gh api graphql -f query="${query}" -F owner="${owner}" -F repo="${
 decide='
 def marked($kind): (.body // "") | split("\n") | any(sub("\\s+$"; "") == "<!-- feature-verify:\($kind) -->");
 
-# The top-level items of every list under the heading, each with its nested lines. level is that of the heading, or 0
-# outside its section, so a subheading does not end the section.
+# The top-level items of the list under the heading, each with its nested lines, and in stray whether the section holds
+# a subheading or text before the list, which can be a condition of an item. level is that of the heading, or 0 outside.
 def behaviors:
-  reduce ((. // "") | split("\n")[] | sub("\\s+$"; "")) as $line ({level: 0, fence: false, items: []};
+  reduce ((. // "") | split("\n")[] | sub("\\s+$"; "")) as $line ({level: 0, fence: false, stray: false, items: []};
     ($line | test("^\\s*(```|~~~)")) as $mark
     | if (.fence | not) and ($line | test("^#{1,6}\\s")) then
         ($line | capture("^(?<marks>#+)").marks | length) as $level
         | if $line | test("^#+\\s+(expected behavior|期待する動作)[\\s#]*$"; "i") then .level = $level
-          elif $level <= .level then .level = 0
-          else . end
+          elif .level == 0 or $level <= .level then .level = 0
+          else .stray = true end
       elif .level == 0 then .
       elif (.fence | not) and ($line | test("^([-*+]|[0-9]+[.)])\\s+\\S")) then
         .items += [$line | sub("^([-*+]|[0-9]+[.)])\\s+"; "")]
-      elif (.items | length) == 0 or ((.fence | not) and ($line | test("^\\s*<!--.*-->$"))) then .
+      elif $line == "" and (.items | length) == 0 or ((.fence | not) and ($line | test("^\\s*<!--.*-->$"))) then .
+      elif (.items | length) == 0 then .stray = true
       else .items[-1] += "\n" + $line
       end
     | if $mark then .fence |= not else . end)
-  | .items | map(sub("\\s+$"; ""));
+  | .items |= map(sub("\\s+$"; ""));
 
 .data.repository as $r | $r.issue as $issue
 | if $issue == null then error("no such Issue") else . end
@@ -109,12 +110,13 @@ def behaviors:
 | ($blockers | map(select(.state == "OPEN") | "\(.url) is still open")
     + ($implementation | map(select(.state != "OPEN" and .stateReason != "COMPLETED")
       | "\(.url) is closed as \(.stateReason // "unknown" | ascii_downcase | gsub("_"; " "))"))) as $undone
-| ($issue.body | behaviors) as $texts
+| ($issue.body | behaviors) as {items: $texts, stray: $stray}
 | ($runs | map(split(","))) as $runs
 | def stop($reason): {step: "stop", issue: $issue.url, reason: $reason};
   if $issue.state != "OPEN" then stop("the Verification Issue is closed, which withdraws the consent to verify it")
   elif $issue.parent != null then stop("it is a child of \($issue.parent.url), and this skill does not cover the Feature of an Epic")
   elif ($texts | length) == 0 then stop("its body has no list under the heading Expected behavior")
+  elif $stray then stop("its Expected behavior holds a subheading or text outside its list; write each condition into the item it belongs to")
   elif ($implementation | length) == 0 then stop("no implementation Issue blocks it, so nothing shows that its Feature has merged")
   elif ($undone | length) > 0 then stop($undone | join("; "))
   elif any($runs[]; length != ($texts | length)) then {step: "mismatch", count: ($texts | length)}
