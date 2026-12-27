@@ -44,7 +44,7 @@ Only when Step 2 promoted it:
 
 ## Marker
 
-Every body this skill creates, the Epic, a container `Tn`, a leaf, a person Issue, and a Verification Issue, ends with the line `<!-- created-by: create-github-issues -->`, with nothing after it. It goes last, never first, because a reader of the body's opening characters, such as pick-next, would spend them on it, and orchestrate-epic reads lines that start with `<!-- oe:` as its own records.
+Every body this skill creates, the Epic, a container `Tn`, a leaf, a person Issue, and a Verification Issue, is created with the line `<!-- created-by: create-github-issues -->` at its end. orchestrate-epic may append after it later, so a reader looks for it anywhere in the body. It goes last, never first, because a reader of the body's opening characters, such as pick-next, would spend them on it, and orchestrate-epic reads lines that start with `<!-- oe:` as its own records.
 
 ## Tokens
 
