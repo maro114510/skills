@@ -6,9 +6,8 @@ SKILL.md Step 4 reads this file in full before it writes any body, and Step 4.6 
 
 Every non-container `Tn`, and every `Tn.m`:
 
-- Background section: the approved "What was asked" block, then at most 2 sentences for facts no other line of the body holds. With an Epic, the block goes in the Epic's Background instead.
 - Requirements section: the approved requirement bullets, verbatim in substance (may be copy-edited for clarity, not expanded).
-- Constraints section: the approved constraint bullets, each with its source and reason. Omit this section entirely when there is none.
+- Specs section: the approved spec bullets. Omit this section entirely if no technical decision was actually settled in the conversation — do not fill it with invented detail.
 - Dependencies section: one line referencing the sibling it depends on, or the template's "none" phrasing. Which parent it points to differs by level:
   - `Tn`: points to the Epic for the full dependency picture.
   - `Tn.m`: points to its parent `Tn`'s body instead — the Epic never shows grandchildren, per the dependency-scope rule in `references/structure.md`.
@@ -31,7 +30,7 @@ Every `Vn`, as `references/structure.md` § Verification Issues defines it, hold
 
 Only when Step 2 promoted it:
 
-- No Requirements, Constraints, or Acceptance Criteria section — those live only on its `Tn.m` leaves.
+- No Requirements, Specs, or Acceptance Criteria section — those live only on its `Tn.m` leaves.
 - Background section: why this theme is its own grouping. No Scope section, because the dependency section already names every `Tn.m`.
 - The template's dependency section: a small Mermaid `flowchart` grouping its own `Tn.m` children by wave, using `{{Tn.m}}` tokens. Past 12 grandchildren, use the wave table instead — same threshold as the Epic, rarely reached in practice. Scoped to this container only: never another `Tn`'s children, and the Epic's own diagram still shows this `Tn` as a single node, exactly like a leaf.
 
@@ -55,10 +54,10 @@ Do not use any `{{Tn}}` or `{{Tn.m}}` token in a leaf body (a non-container `Tn`
 
 Check the generated bodies mechanically, by re-reading each one against every check below, since no command but `gh` is allowed; there is no need to show them to the user unless a check fails:
 
-- Every leaf Issue's (non-container `Tn`, or any `Tn.m`) Requirements / Constraints / Verification bullet lists stay within the 5-item cap. The three Step 2 options — split (default), compress (rejected), point (doc-owned) — agree here: an Issue using point still passes this check, because the pointer is a prose line after the bullets, not a bullet, so the Verification list stays at 5 items.
+- Every leaf Issue's (non-container `Tn`, or any `Tn.m`) Requirements / Specs / Verification bullet lists stay within the 5-item cap. The three Step 2 options — split (default), compress (rejected), point (doc-owned) — agree here: an Issue using point still passes this check, because the pointer is a prose line after the bullets, not a bullet, so the Verification list stays at 5 items.
 - Every leaf Issue's Verification is one list with no subheading, and no item in it needs a person, another machine, a real device, or an environment, or is a deployment or other operational step.
 - No leaf Issue's Target State or Verification holds Expected behavior. Each Verification Issue's body holds only the heading, the approved list, and the marker, and its `blocked_by` names every implementation Issue of its Feature. With an Epic, there is no Verification Issue.
-- Every leaf Issue's Verification has at least one item that observes the behavior or content that its own Requirements or Constraints ask for. A regression-only item, such as "existing tests pass" or "CI passes", does not count toward this, because it shows only that nothing broke. Such an item that came from the source stays in the list. When a leaf fails, stop as Step 4.6 says: the missing item is an addition, so it goes back to Step 3 for approval, never written in at Step 4. The one exception is a leaf whose every requirement a Verification Issue holds: its Target State and its Verification are exactly the fixed lines of `references/structure.md` § Verification Issues, with no list.
+- Every leaf Issue's Verification has at least one item that observes the behavior or content that its own Requirements ask for. A regression-only item, such as "existing tests pass" or "CI passes", does not count toward this, because it shows only that nothing broke. Such an item that came from the source stays in the list. When a leaf fails, stop as Step 4.6 says: the missing item is an addition, so it goes back to Step 3 for approval, never written in at Step 4. The one exception is a leaf whose every requirement a Verification Issue holds: its Target State and its Verification are exactly the fixed lines of `references/structure.md` § Verification Issues, with no list.
 - No Mermaid node label (Step 3 preview, Epic body, or a container `Tn` body) contains a raw `"` — a title with a quote must use `#quot;` instead.
 - Leaf bodies never contain a `{{Tn}}` or `{{Tn.m}}` token — that substitution syntax is container-body-only (the Epic for its `Tn` tokens, a container `Tn` for its own `Tn.m` tokens).
 - Collect every `{{Tn}}` token appearing anywhere in the Epic body (diagram/table node labels, dependency-column references, prose) and confirm that set of ids exactly matches the set of `Tn` (leaf and container alike) about to be created — none missing, none referring to a `Tn` that doesn't exist. The diagram or table is the only place the Epic names each `Tn`, so a `Tn` with no dependency in either direction still needs its own node or row. Separately, for each container `Tn`, collect every `{{Tn.m}}` token in its own body and confirm that set exactly matches the set of its own `Tn.m` grandchildren — none missing, none referring to a different container's child. A given id may legitimately appear more than once within its own scope (e.g. once as its own row, again in another row's dependency column), so check set membership, not occurrence count.

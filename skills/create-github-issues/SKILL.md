@@ -1,7 +1,7 @@
 ---
 name: create-github-issues
 description: >
-  Create GitHub Issues from a conversation, plan, or TODO list: one Issue per task with background, requirements, constraints, dependency, and acceptance criteria, under an Epic only when tasks depend on each other or the owner asks for one. Use when the user asks to track tasks with an Epic, turn TODOs or a plan into Issues, or extract action items from a review or investigation.
+  Create GitHub Issues from a conversation, plan, or TODO list: one Issue per task with background, requirements, specs, dependency, and acceptance criteria, under an Epic only when tasks depend on each other or the owner asks for one. Use when the user asks to track tasks with an Epic, turn TODOs or a plan into Issues, or extract action items from a review or investigation.
 argument-hint: "[repo <owner/repo>] [lang <ja|en>] [project <n>]"
 ---
 
@@ -9,14 +9,8 @@ argument-hint: "[repo <owner/repo>] [lang <ja|en>] [project <n>]"
 
 Create GitHub Issues, and an Epic only when needed, from conversation context, with length-capped bodies, explicit dependencies, native `gh` hierarchy and dependency links, and a dependency graph in the Epic.
 
-**Core rule for every step: an Issue body contains only source items and the additions the owner named in Step 3. Step 4 is formatting, not authoring — never introduce a new requirement, constraint, or dependency while writing a body.** If a body needs something new, go back to Step 3 and get it approved there first.
+**Core rule for every step: an Issue body contains only source items and the additions the owner named in Step 3. Step 4 is formatting, not authoring — never introduce a new requirement, spec detail, or dependency while writing a body.** If a body needs something new, go back to Step 3 and get it approved there first.
 Source is only the documents the owner named, the owner's own words, and Step 1.5 answers; your own analysis is not source unless the owner approved that item by name. Anything else, safety or correctness items included, is an addition, and an approval that names no addition includes none. An item the source defers or excludes appears only on Step 3's out-of-scope line, never in a Tn, not even as an exclusion.
-
-**The Need is what the requester wants achieved in the users' world, never a means they name.** The requester is whoever asked for the work: the owner, unless the conversation names someone else.
-
-- Quote the requester's words unchanged: only the sentences that name the failing case or, when nothing fails, that say what is wanted. The outcome they expect instead of a failure goes in the Requirements alone. Where the Issue's readers may not see them, such as words that name private work in a public `REPO`, write a summary that says it is one, and show or write nowhere what they may not see.
-- Words that name a failing case are the Need and its check: write no other, and always give that case its check: a Verification item when a test can show it, Expected behavior when only a run of the product can, or a person Issue when neither can. Otherwise add the one observation that will show the Need is met, and the Need itself only when the words do not state it.
-- Such an inferred Need takes the confirmation tag. Never ask about it in Step 1.5, and never list a Need, its observation, or the check of a failing case as an addition.
 
 Paths below are relative to this skill's directory. Read each reference file when its step says so.
 
@@ -27,7 +21,7 @@ Otherwise show `Language: ` and its whole output line, such as `Language: en (gi
 
 ## Step 1: Identify Repository
 
-Run `gh repo view [<owner/repo>] --json nameWithOwner,visibility`, with the `repo` value from `$ARGUMENTS` if given, and store the name as `REPO`.
+Use `repo <owner/repo>` from `$ARGUMENTS`, or else `gh repo view --json nameWithOwner -q .nameWithOwner`, and store it as `REPO`.
 Store `project <number>` from `$ARGUMENTS`, if given, as `PROJECT_NUM`; Step 5 links to it after creation.
 
 ## Step 1.5: Specification Clarification
@@ -54,14 +48,13 @@ Anything still unresolved is never decided later: it gets the confirmation tag o
 
 Read `references/structure.md` in full first, and follow it.
 Create an Epic only when a `depends_on` edge joins two tasks or the owner asked for one; otherwise every task is a standalone Issue.
-From the context, extract the Epic, if any (title, purpose, scope), and child tasks `T1`, `T2`, ... with title, role, at most 5 requirement bullets for what a user or caller can observe, at most 5 constraint bullets for a way of building the source mandates, each with its source and reason, and `depends_on` taken only from what the conversation stated or clearly implied. Move each manual verification the plan explicitly requires, and each Need that only real use can show, into a person Issue `P1`, `P2`, ..., and keep deployment and other operational work out of every Issue, as its § Person Issues says. Move behavior that only a run of the product shows into a Verification Issue `V1`, `V2`, ..., as its § Verification Issues says. Compute waves by topological order. On a dependency cycle, ask with **AskUserQuestion** instead of breaking it.
+From the context, extract the Epic, if any (title, purpose, scope), and child tasks `T1`, `T2`, ... with title, role, at most 5 requirement bullets and 5 spec bullets, and `depends_on` taken only from what the conversation stated or clearly implied. Move each manual verification the plan explicitly requires into a person Issue `P1`, `P2`, ..., and keep deployment and other operational work out of every Issue, as its § Person Issues says. Move behavior that only a run of the product shows into a Verification Issue `V1`, `V2`, ..., as its § Verification Issues says. Compute waves by topological order. On a dependency cycle, ask with **AskUserQuestion** instead of breaking it.
 
 ## Step 3: Show Summary and Get Approval
 
-Use the "Step 3: Summary Format" in `references/templates.md`. Open with each request exactly as the Issue will show it: the words, and the Need and its observation as above. Per task, or once for tasks that differ only in one value as the template allows, show its `Tn` id, title, wave/dependency, one-line background, requirement bullets, constraint bullets, one-line target state, the full verification list, and any point-option pointer; for the Epic, if any, its background, any out-of-scope items, target state, and verification; each person Issue with its title, the Issues it waits for, and its What to do items; each Verification Issue with its title, the Issues it waits for, its Expected behavior, and the template's consent lines; and, with an Epic, a dependency preview keyed by `Tn`; with no Epic, say so and why, and show no preview — Mermaid for 12 or fewer tasks, the wave table for more, the same form Step 4 renders. Step 4.5 is skipped by default, so approving this summary must be equivalent to approving the final bodies.
+Use the "Step 3: Summary Format" in `references/templates.md`. Per task, or once for tasks that differ only in one value as the template allows, show its `Tn` id, title, wave/dependency, one-line background, requirement bullets, spec bullets, one-line target state, the full verification list, and any point-option pointer; for the Epic, if any, its background, any out-of-scope items, target state, and verification; each person Issue with its title, the Issues it waits for, and its What to do items; each Verification Issue with its title, the Issues it waits for, its Expected behavior, and the template's consent lines; and, with an Epic, a dependency preview keyed by `Tn`; with no Epic, say so and why, and show no preview — Mermaid for 12 or fewer tasks, the wave table for more, the same form Step 4 renders. Step 4.5 is skipped by default, so approving this summary must be equivalent to approving the final bodies.
 
 **End your response here and wait for the user's reply. Do not proceed to Step 4 until approval is received.**
-When the owner is the requester, a plain approval confirms an inferred Need, and the Issue holds it without the mark. Otherwise a plain approval creates no Issue that rests on it: say so and wait. Only a reply that says to start anyway creates them, with the mark kept.
 On requested changes, update the summary, including the graph and waves, and show it again.
 
 ## Step 4: Generate Issue Bodies

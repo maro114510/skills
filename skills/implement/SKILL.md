@@ -68,7 +68,6 @@ If the repository is unavailable, or code or a source the request depends on can
 ## Phase 2: Establish the Implementation Contract
 
 Establish every item below for every task from the request, the conversation, repository evidence, and linked specifications.
-An Issue's Need, and the line that says when it is met, tell why the work is done, never what to build. Here and in Phases 6.5 and 6.9, take no requirement or criterion from them alone, and let a mark that the Need is unconfirmed raise no question by itself.
 
 | Item | Content |
 |---|---|
