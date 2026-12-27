@@ -134,7 +134,7 @@ Only when a Tn was promoted to a container, show it in this shape instead — Re
 
 ### Person Issues (M total; not sub-issues of the Epic)
 
-Only when the plan explicitly requires a manual verification tied to an implementation Issue, such as a check on a real device. Deployment and other operational work never appears here. Omit this section when there is none.
+Only for a manual verification tied to an implementation Issue that the plan explicitly requires, such as a check on a real device, or that checks a reported failure no test can reproduce. Deployment and other operational work never appears here. Omit this section when there is none.
 
 #### P1: <title, such as "Check the --shout flag on a real device"> (Blocked by: T1, T2)
 - Background: <why the verification needs a person, such as a real device no CI runner has, in one line>
