@@ -210,7 +210,7 @@ A change can meet every Requirement and still miss its Need, so an Issue states 
 | An operating procedure | Neither a Need nor a Requirement |
 
 - The requester's original words are kept with the Need. Where the Issue's readers may not see them, a summary that says it is one stands in.
-- A Need inferred from a stated means is marked unsettled until the requester confirms it. The mark stops no work, and the owner approves the Issues with it in view.
+- A Need inferred from a stated means is written as the Need only after the requester confirms it, and stays marked unsettled until then.
 - A settled Need lives in the text of the Issue or the Design Doc, never only in a conversation log.
 
 When the Issues are written, each Need gets the observation that will show it is met, taken from the requester's own examples where there are any. The observation goes to the first row that can show it, so none is left without a holder.
