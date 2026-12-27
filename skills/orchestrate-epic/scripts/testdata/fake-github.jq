@@ -276,7 +276,7 @@ def open_pull_requests:
   + [range(.other_open_pull_requests // 0) | {number: (1000 + .), head: {ref: "other-\(.)", sha: ("e" * 40), repo: {full_name: "o/r"}}}];
 
 def statuses($sha):
-  [(.written_statuses[]? | select(.sha == $sha) | {context, state, target_url, created_at: ("08:00" | time)}),
+  [(.written_statuses[]? | select(.sha == $sha) | {context, state, description, target_url, created_at: ("08:00" | time)}),
     (.issues[].pull_requests[]? | (select(pr_sha == $sha), (.commits[]? | select(.sha == $sha))) | .verdicts[]? | verdict_status
       | {context: "oe/verify", state, description, created_at: (.at | time)})];
 
