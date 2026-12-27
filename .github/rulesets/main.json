@@ -41,7 +41,8 @@
           { "context": "Validate agent portability (static)", "integration_id": 15368 },
           { "context": "APM install (claude)", "integration_id": 15368 },
           { "context": "APM install (codex)", "integration_id": 15368 },
-          { "context": "APM install (opencode)", "integration_id": 15368 }
+          { "context": "APM install (opencode)", "integration_id": 15368 },
+          { "context": "Shell test gate", "integration_id": 15368 }
         ]
       }
     }
