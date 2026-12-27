@@ -41,6 +41,8 @@ Have a Feature Verifier, an agent that knows nothing about how the Feature was b
    | `repair` | Do Repair below, then end |
    | `ask` | Do Ask below, then end |
 
+   When the `behaviors` printed with `close`, `repair`, or `ask` no longer read as those the verifiers were given, the Issue was edited during the run: write nothing and start again from step 1.
+
 3. End with the step taken, the link to what was written, and what each run observed for each behavior.
 
 ## Run a verifier
@@ -105,10 +107,10 @@ The comment names the commit and gives, for each behavior, what each run did, sa
 
 ## Repair
 
-File one Issue for everything in `failed`, titled with the behavior to restore:
+File one Issue for everything in `failed`, whose title holds no text of a behavior, because a shell would run what it quotes in backticks:
 
 ```bash
-gh issue create --title "<title>" --body-file <file> --blocking <issue>
+gh issue create --title "Restore the expected behavior listed in #<issue number>" --body-file <file> --blocking <issue>
 ```
 
 Its body holds these parts, with the headings in the Issue's language, and nothing else: no cause, no suggested fix, and no change to the behavior.
