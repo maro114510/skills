@@ -17,7 +17,7 @@ A rerun's own exit goes through this table again, except that a second 3 or 4 is
 ## Lines to Show
 
 "The output" means every run's output from 6.1 and the reruns above together, on stdout and stderr, since a line printed before a rerun is not printed again.
-The lines to show are each line of the output that starts with `REVIEW_REQUESTED`, `NOTICE:`, or `WARN:`, and each line of the last run's output that starts with `LINK_MISSING`, since a rerun reports every issue again and an earlier run's `LINK_MISSING` may since be linked. pr-owner's Output reads this section too, so both show the same lines and only this list names them.
+The lines to show are each line of the output that starts with `REVIEW_REQUESTED`, `NOTICE:`, or `WARN:`, and each line of the last run's output that starts with `LINK_MISSING`, since a rerun reports every issue again and an earlier run's `LINK_MISSING` may since be linked. pr-owner's step 10 reads this section too, so only this list names the lines.
 
 ## Finish
 

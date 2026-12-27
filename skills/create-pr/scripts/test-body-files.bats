@@ -10,7 +10,7 @@ setup() {
   saved="${BATS_TEST_TMPDIR}/saved"
   marker="${BATS_TEST_TMPDIR}/marker"
   text="${BATS_TEST_TMPDIR}/text"
-  mkdir -p "${root}/create-pr/scripts" "${root}/orchestrate-epic/scripts" "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_TMPDIR}/worktree"
+  mkdir -p "${root}/create-pr/scripts" "${root}/orchestrate-epic/scripts" "${root}/pr-owner/scripts" "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_TMPDIR}/worktree"
 
   cat >"${BATS_TEST_TMPDIR}/bin/gh" <<'STUB'
 #!/bin/bash
@@ -26,6 +26,7 @@ STUB
   cp "${BATS_TEST_TMPDIR}/bin/gh" "${BATS_TEST_TMPDIR}/bin/mmdc"
   cp "${BATS_TEST_TMPDIR}/bin/gh" "${root}/create-pr/scripts/create-linked-pr.sh"
   cp "${BATS_TEST_TMPDIR}/bin/gh" "${root}/orchestrate-epic/scripts/oe"
+  cp "${BATS_TEST_TMPDIR}/bin/gh" "${root}/pr-owner/scripts/owner-notes.sh"
 
   cat >"${text}" <<TEXT
 fix: keep \`touch ${marker}\` and \$(touch ${marker}) as text
@@ -53,13 +54,14 @@ forms() { # <file> <pattern>
 }
 
 # Fills a form's placeholders: the text for a heredoc's lines, its path for a `<... file>` one, and 1 for any other.
+# <skill-dir> is the skill that $skill names, create-pr by default.
 fill() {
-  awk -v text="${text}" -v root="${root}" -v worktree="${BATS_TEST_TMPDIR}/worktree" '
+  awk -v text="${text}" -v root="${root}" -v skill="${skill:-create-pr}" -v worktree="${BATS_TEST_TMPDIR}/worktree" '
     heredoc && $0 != heredoc { next }
     heredoc { heredoc = ""; while ((getline line <text) > 0) print line; print; next }
     {
       if (match($0, /<<.?[A-Z]+/)) { heredoc = substr($0, RSTART, RLENGTH); gsub(/[^A-Z]/, "", heredoc) }
-      gsub(/<skill-dir>/, root "/create-pr")
+      gsub(/<skill-dir>/, root "/" skill)
       gsub(/<skills-root>/, root)
       gsub(/<worktree>/, worktree)
       gsub(/<[^<>]*file>/, text)
@@ -98,6 +100,10 @@ check_forms() { # <file> <pattern> <count>
 
 @test "pr-owner step 6 delivers a Question holding a line EOF as written and runs nothing in it" {
   check_forms "${skills}/pr-owner/SKILL.md" 'oe question' 1
+}
+
+@test "pr-owner step 10 delivers owner notes holding a line EOF as written and runs nothing in it" {
+  skill=pr-owner check_forms "${skills}/pr-owner/SKILL.md" 'owner-notes[.]sh' 1
 }
 
 @test "every body command of create-github-issues delivers a body holding a line EOF as written and runs nothing in it" {
