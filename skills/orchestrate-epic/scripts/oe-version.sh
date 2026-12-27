@@ -125,7 +125,7 @@ version_read_install() {
       | {path: .[0], parent: .[1], package: .[2], commit: .[3], present: .[4], content: .[5]}] as $dirs
     | ([$dirs[] | select(.path == $own and .commit != "")] | first) as $entry
     | if $entry == null then {commit: null, tree: "no-record"}
-      else [$dirs[] | select(.package == $entry.package and .commit == $entry.commit and .parent == $entry.parent)] as $tree
+      else [$dirs[] | select(.package == $entry.package and .parent == $entry.parent)] as $tree
         | {commit: $entry.commit, tree: (
             if any($tree[]; .present == "no" or .content == "missing") then "missing"
             elif any($tree[]; .content == "modified") then "differs"
@@ -158,10 +158,10 @@ version_begin() {
 version_read() {
   [[ -n "${version_log}" && -z "${version_install}" ]] || return 0
   version_begin
-  IFS= read -r -t $((version_limit * 2)) version_install <&6 ||
+  IFS= read -r -t $((version_limit + 1)) version_install <&6 ||
     version_install="{\"failed\": $(version_failure "apm list -g -f json" 124)}"
   if [[ -n "${version_harness}" ]]; then
-    IFS= read -r -t $((version_limit * 2)) version_program <&7 ||
+    IFS= read -r -t $((version_limit + 1)) version_program <&7 ||
       version_program="{\"failed\": $(version_failure "${version_harness} --version" 124)}"
   fi
   exec 6<&- 7<&-
