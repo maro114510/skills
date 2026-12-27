@@ -670,24 +670,35 @@ SH
 }
 
 @test "oe start starts nothing while an earlier start's watcher is still being launched" {
-  export FAKE_AGENT_MODE=release
+  export FAKE_AGENT_MODE=release OE_START_WAIT=1
   real_perl="$(command -v perl)"
-  # A perl that takes 12 seconds before it runs the watcher outlasts oe start's wait for the watcher, so oe start
-  # exits before the watcher writes its own record.
-  printf '#!/usr/bin/env bash\n[[ "$*" != *oe-watch.sh* ]] || sleep 12\nexec "%s" "$@"\n' "${real_perl}" >"${tmp}/bin/perl"
+  gate="${tmp}/launch-gate"
+  # This perl does not run the watcher until the test opens the gate, so the watcher is still being launched however
+  # loaded the host is.
+  printf '#!/usr/bin/env bash\n[[ "$*" != *oe-watch.sh* ]] || { while [ ! -e "%s" ]; do sleep 0.05; done; }\nexec "%s" "$@"\n' \
+    "${gate}" "${real_perl}" >"${tmp}/bin/perl"
   chmod +x "${tmp}/bin/perl"
+  started="$(date +%s)"
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+  elapsed=$(($(date +%s) - started))
   [ "${status}" -eq 0 ]
+  # The wait is one second at least, and stays under the default of 10, with the rest left for a loaded host.
+  [ "${elapsed}" -ge 1 ]
+  [ "${elapsed}" -lt 10 ]
   first="$(marker_start_id)"
   rm "${tmp}/bin/perl"
+  # The record still names oe start as its owner, so the watcher has not taken the record over yet.
+  [ -s "${record}/owner" ]
 
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
 
   [ "${status}" -eq 5 ]
   [ "$(marker_start_id)" = "${first}" ]
+  touch "${gate}"
   eventually 20 test -f "${agent}/pid"
   touch "${agent}/release"
   eventually 15 watcher_done
+  ended_as "${first}" exit:0
 }
 
 @test "the agent keeps a GitHub token the session had, and the watcher records its start ID" {
