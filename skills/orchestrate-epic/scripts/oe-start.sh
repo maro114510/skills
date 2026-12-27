@@ -240,6 +240,8 @@ write_marker() {
 # Writes the prompt into the run record and makes the run log's directory, before the marker, so a start that
 # fails here leaves no marker.
 prepare_run() {
+  # The version log names what is installed as the agent launches, so its reads end before the watcher starts.
+  ! declare -F version_read >/dev/null || version_read
   # The prompt starts with the instruction, so no harness reads a leading path as one of its own commands.
   printf '%s\n%s\n%s' 'Read the SKILL.md at the path below and follow it with the brief below as its arguments.' \
     "${skill}" "${brief}" >"${record}/prompt" || fail "cannot write the prompt into ${record}"

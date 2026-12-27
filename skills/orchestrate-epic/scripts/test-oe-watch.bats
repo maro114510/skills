@@ -9,6 +9,7 @@
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
 load testdata/watch-helpers
+load testdata/version-helpers
 
 # Prints the PATH $1 with every directory that holds a claude, opencode, or dsh replaced by a directory under $2
 # that links everything in it except those, so a launch that skips a harness it cannot execute never reaches a real one.
@@ -56,6 +57,7 @@ setup() {
   git config --global init.defaultBranch main
   unset OE_WORKTREE_ROOT OE_SESSION_ID CODEX_THREAD_ID
   fake_harness
+  fake_version_commands "${tmp}/bin"
   agent="${FAKE_AGENT_DIR}"
 
   git init -q --bare "${tmp}/origin.git"
