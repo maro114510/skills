@@ -198,11 +198,11 @@ sequenceDiagram
 
 ## From a Need to its check
 
-A change can meet every Requirement and still miss its Need, so the two are written apart, as the person decided on [the line between them](https://github.com/maro114510/skills/discussions/640#discussioncomment-20195778) and on [an unsettled Need](https://github.com/maro114510/skills/issues/1167#issuecomment-8125793759).
+A change can meet every Requirement and still miss its Need, so the two are written apart, as the owner decided on [the line between them](https://github.com/maro114510/skills/discussions/640#discussioncomment-20195778) and on [an unsettled Need](https://github.com/maro114510/skills/issues/1167#issuecomment-8125793759).
 
 - An Issue keeps the Need with the requester's original words, or with a summary that says it is one where its readers may not see them. A repair states the failing case instead, which is its Need and its check at once.
 - How to build is written only as a Constraint, apart from the Requirements.
-- A Need inferred from a stated means is marked unsettled until the requester confirms it. When the requester is the one who approves the Issues, that approval confirms it. Otherwise work starts only if the one who approves decides so, and the mark stays.
+- A Need inferred from a stated means is marked unsettled until the requester confirms it. When the owner is the requester, approving the Issues confirms it. Otherwise work starts only if the owner decides so, and the mark stays.
 - A settled Need lives in the Issue or the Design Doc, never only in a conversation log. A target state and the transition to it are written apart, and operating procedures are neither.
 - Each Need gets the observation that will show it is met, from the requester's own examples where there are any: an acceptance criterion, Expected behavior, or, when only real use can show it, a person's Issue. The requester judges that Issue. It keeps no other Issue open, and stays open until the Need is met.
 
