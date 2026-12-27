@@ -164,12 +164,12 @@ BLOCK
   [ "$(pr_15_writes)" -eq 0 ]
 }
 
-@test "notes for an Issue whose branch has no open pull request exit 4" {
+@test "notes for an Issue whose branch has no open pull request exit 1" {
   echo '{"issues": [{"number": 5, "branch": true}]}' >"${OE_GITHUB}"
 
   run bash "${notes}" o/r 5 <<<'Chosen: x'
 
-  [ "${status}" -eq 4 ]
+  [ "${status}" -eq 1 ]
 }
 
 @test "notes whose body read fails exit 1 and write nothing" {

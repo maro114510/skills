@@ -20,18 +20,13 @@
 # oe verdict and review bots edit the same body, so the body is read again right before the write, and a change in between starts over from the new body.
 # GitHub has no conditional write for a body, so a change that lands between that read and the write is still lost.
 #
-# Output
-#
-# - One line holding written or unchanged and the pull request's number, separated by a tab.
-#
 # Exit codes
 #
 # | Code | Meaning | Changed |
 # |---|---|---|
 # | 0 | The body holds the notes | The pull request's body, when it differed |
-# | 1 | Bot authentication or a GitHub read or write failed | Nothing |
+# | 1 | Bot authentication or a GitHub read or write failed, or the Issue's branch has no open pull request | Nothing |
 # | 2 | The arguments are invalid | Nothing |
-# | 4 | The Issue's branch has no open pull request | Nothing |
 set -uo pipefail
 
 oe_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../orchestrate-epic/scripts" && pwd)" || exit 1
@@ -66,10 +61,7 @@ trap 'rm -f "${err}"' EXIT
 
 found="$(open_pr_head "${repo}" "${branch}" 2>"${err}")" || fail "$(head -n1 "${err}")"
 pr="${found%%$'\t'*}"
-if [[ -z "${pr}" ]]; then
-  echo "owner-notes: ${branch} has no open pull request on ${repo}, so nothing was written" >&2
-  exit 4
-fi
+[[ -n "${pr}" ]] || fail "${branch} has no open pull request on ${repo}, so nothing was written"
 
 # Prints the body and a final dot, which keeps a command substitution from dropping the body's own trailing newlines.
 read_body() {
@@ -110,15 +102,11 @@ with_notes() {
 body="$(read_body)" || fail "reading the body of PR #${pr} failed, so nothing was written: $(head -n1 "${err}")"
 for ((try = 1; try <= max_tries; try++)); do
   updated="$(with_notes "${body}")" || fail "building the notes for PR #${pr} failed, so nothing was written"
-  if [[ "${updated}" == "${body}" ]]; then
-    printf 'unchanged\t%s\n' "${pr}"
-    exit 0
-  fi
+  [[ "${updated}" != "${body}" ]] || exit 0
   latest="$(read_body)" || fail "reading the body of PR #${pr} again failed, so nothing was written: $(head -n1 "${err}")"
   if [[ "${latest}" == "${body}" ]]; then
     gh api -X PATCH "repos/${repo}/pulls/${pr}" -f body="${updated%.}" --jq '.number' >/dev/null 2>"${err}" ||
       fail "writing the notes in the body of PR #${pr} failed: $(head -n1 "${err}")"
-    printf 'written\t%s\n' "${pr}"
     exit 0
   fi
   body="${latest}"

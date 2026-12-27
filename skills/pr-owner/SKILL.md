@@ -140,7 +140,7 @@ If any of the first four is missing, end without changing anything and say which
     (cd <worktree> && bash <skill-dir>/scripts/owner-notes.sh <repo> <issue>) < "<notes file>"
     ```
 
-    On a non-zero exit, do not rerun it: continue to the Output.
+    On a non-zero exit, continue to the Output.
 
 ## Output
 
