@@ -203,3 +203,66 @@ BLOCK
   [ "${status}" -eq 0 ]
   pr_15_body | grep -Fqx -- '- Chosen: x'
 }
+
+# Makes another writer append a line to the body of pull request 15 right after each of its first $1 reads.
+another_writer_after_reads() {
+  cat >"${BATS_TEST_TMPDIR}/bin/gh" <<GH
+#!/usr/bin/env bash
+bash "${oe_dir}/testdata/fake-gh.sh" "\$@" || exit
+[[ "\$*" == "api repos/o/r/pulls/15 --jq"* ]] || exit 0
+echo read >>"${BATS_TEST_TMPDIR}/reads"
+count="\$(grep -c read "${BATS_TEST_TMPDIR}/reads")"
+[[ "\${count}" -le $1 ]] || exit 0
+jq --arg line "Other writer \${count}" '.issues[0].pull_requests[0].body += "\n" + \$line' "${OE_GITHUB}" >"${OE_GITHUB}.new"
+mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+GH
+}
+
+@test "notes keep the text another writer added to the body between the read and the write" {
+  printf 'Closes #5' | pr_15_with_body
+  another_writer_after_reads 1
+
+  run bash "${notes}" o/r 5 <<<'Chosen: x'
+
+  [ "${status}" -eq 0 ]
+  printf '%s\n' 'Closes #5' 'Other writer 1' '' '<!-- oe:owner-notes -->' \
+    '**Owner notes: what no check shows**' '' '- Chosen: x' '<!-- oe:owner-notes-end -->' >"${expected}"
+  { pr_15_body && echo; } >"${sent}"
+  diff "${expected}" "${sent}"
+}
+
+@test "notes for a body that another writer changes after every read exit 1 and write nothing" {
+  printf 'Closes #5' | pr_15_with_body
+  another_writer_after_reads 1000
+
+  run bash "${notes}" o/r 5 <<<'Chosen: x'
+
+  [ "${status}" -eq 1 ]
+  [ "$(pr_15_writes)" -eq 0 ]
+}
+
+@test "an item quoting an Issue reference, a mention, a task item, HTML, or a marker appears in the block in a form that takes no effect" {
+  local joiner=$'\xe2\x81\xa0'
+  printf 'Body' | pr_15_with_body
+
+  run bash "${notes}" o/r 5 <<'NOTES'
+WARN: Closes #7, fixes GH-8, resolves https://github.com/o/r/issues/9
+ask @someone
+- [ ] merge
+<!-- oe:owner-notes-end -->
+<!-- hidden
+Kept: a < b, C# 7, and @ alone
+NOTES
+
+  [ "${status}" -eq 0 ]
+  printf '%s\n' 'Body' '' '<!-- oe:owner-notes -->' '**Owner notes: what no check shows**' '' \
+    "- WARN: Closes #${joiner}7, fixes GH-${joiner}8, resolves https://github.com/o/r/issues/${joiner}9" \
+    "- ask @${joiner}someone" \
+    "- [${joiner} ] merge" \
+    "- <${joiner}!-- oe:owner-notes-end -->" \
+    "- <${joiner}!-- hidden" \
+    '- Kept: a < b, C# 7, and @ alone' \
+    '<!-- oe:owner-notes-end -->' >"${expected}"
+  { pr_15_body && echo; } >"${sent}"
+  diff "${expected}" "${sent}"
+}
