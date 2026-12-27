@@ -2,11 +2,13 @@
 # Whether a change needs the jobs of .github/workflows/lint-shell.yml, and whether their results allow a merge.
 # Usage: shell-gate.sh decide <base> <head>
 #          Prints needed=true or needed=false for the change between the two commits of the current repository.
-# Exit: 0 decided, 1 the diff cannot be read, 2 bad usage.
+#        NEEDS=<json> shell-gate.sh gate
+#          Judges the results of the jobs, given the needs context of the gate job. The job that ran decide is named decide.
+# Exit: 0 decided, or the merge is allowed; 1 the diff cannot be read, or the merge is not allowed, with the reason on stderr; 2 bad usage.
 set -uo pipefail
 
 usage() {
-  echo "usage: shell-gate.sh decide <base> <head>" >&2
+  echo "usage: shell-gate.sh decide <base> <head> | NEEDS=<json> shell-gate.sh gate" >&2
   exit 2
 }
 
@@ -41,10 +43,36 @@ decide() {
   echo "needed=${needed}"
 }
 
+gate() {
+  local verdict
+  # Only the word "allowed" opens the merge, so results that are missing or malformed keep it closed.
+  verdict="$(jq -nr '
+    env.NEEDS | fromjson
+    | .decide as $decide
+    | $decide.outputs.needed as $needed
+    | del(.decide)
+    | if $decide.result != "success" then "decide: \($decide.result)"
+      elif $needed != "true" and $needed != "false" then "decide: no answer"
+      elif length == 0 then "no job to judge"
+      else
+        [to_entries[]
+          | select(.value.result != "success" and (.value.result != "skipped" or $needed != "false"))
+          | "\(.key): \(.value.result)"]
+        | if length == 0 then "allowed" else join("\n") end
+      end')" || verdict="the results cannot be read"
+  [[ "${verdict}" == allowed ]] && return 0
+  echo "${verdict}" >&2
+  exit 1
+}
+
 case "${1:-}" in
 decide)
   [[ $# -eq 3 && -n "$2" && -n "$3" ]] || usage
   decide "$2" "$3"
+  ;;
+gate)
+  [[ $# -eq 1 ]] || usage
+  gate
   ;;
 *) usage ;;
 esac
