@@ -82,7 +82,7 @@ decide='
 def marked($kind): (.body // "") | split("\n") | any(sub("\\s+$"; "") == "<!-- feature-verify:\($kind) -->");
 
 # The top-level items of the list under the heading, each with its nested lines, and in stray whether the section holds
-# a subheading or text before the list, which can be a condition of an item. level is that of the heading, or 0 outside.
+# a subheading or unindented text outside the items, which can be a condition of an item. level is that of the heading, or 0 outside.
 def behaviors:
   reduce ((. // "") | split("\n")[] | sub("\\s+$"; "")) as $line ({level: 0, fence: false, stray: false, items: []};
     ($line | test("^\\s*(```|~~~)")) as $mark
@@ -95,7 +95,7 @@ def behaviors:
       elif (.fence | not) and ($line | test("^([-*+]|[0-9]+[.)])\\s+\\S")) then
         .items += [$line | sub("^([-*+]|[0-9]+[.)])\\s+"; "")]
       elif $line == "" and (.items | length) == 0 or ((.fence | not) and ($line | test("^\\s*<!--.*-->$"))) then .
-      elif (.items | length) == 0 then .stray = true
+      elif (.items | length) == 0 or ((.fence or $mark | not) and ($line | test("^\\S"))) then .stray = true
       else .items[-1] += "\n" + $line
       end
     | if $mark then .fence |= not else . end)
