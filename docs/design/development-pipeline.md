@@ -69,9 +69,9 @@ flowchart TB
 | Verifier | The agent that judges one pull request head against the Ticket's acceptance criteria, as `orchestrate-epic.md` defines |
 | Feature | What one Epic, or one Ticket outside an Epic, is meant to make work |
 | Expected behavior | What a user or caller observes once the Feature works. The owner approves it when the Issues are written, and that approval is the consent to verify it after the merge and to make at most two repairs. It names no implementation |
-| Verification Issue | The Issue that holds one Feature's Expected behavior and nothing about how it was built. It is blocked by every implementation Ticket of the Feature, is not a child of the Epic, and stays open until the behavior is observed to hold |
+| Verification Issue | The Issue that holds one Feature's Expected behavior and nothing about how it was built. It is blocked by every implementation Ticket of the Feature and stays open until the behavior is observed to hold. An Epic's is a child of that Epic, so the Epic is not complete while its Feature is unverified. It is no Ticket: no Owner and no Verifier starts on it |
 | Feature Verifier | The agent that checks one Feature on the default branch after its Tickets have merged, as Verifying a merged Feature defines |
-| Verification guide | `VERIFICATION.md` at the root of the target repository. It says how to start the app in an isolated environment, how to tell that it is ready and is the instance just started, and how to tear it down. It holds no expected behavior and no pass condition |
+| Verification guide | `VERIFICATION.md` at the root of the target repository. It says how to run what its users use, such as an app, a command, or a skill, in an isolated environment, how to tell that it is ready and is the instance just started, and how to tear it down. It holds no expected behavior and no pass condition |
 | Question | An Owner's request for a decision no source settles, written on the Ticket in the shared question template. The Owner stops after writing it |
 | Wait state | The action a person must take on a Ticket, one of the six below. Derived from the next action `oe ready` prints, and for `dependency` from the dependency's state |
 | Holder | Who or what has the Ticket now, derived from the working marker or from the Wait state. An Owner, a Verifier, or a person |
@@ -210,19 +210,23 @@ flowchart TD
   W -->|merged| V
   G -->|Yes| V[Feature Verifier runs in an isolated environment]
   V -->|Behavior holds| C[Close the Verification Issue]
-  V -->|Behavior missing, or could not be observed| L{Two repairs already merged?}
+  V -->|Behavior missing, or could not be observed| A[A second Feature Verifier runs in a new environment]
+  A -->|Behavior holds| C
+  A -->|Same result again| L{Two repairs already merged?}
   L -->|No| R[File one repair Issue, which blocks the Verification Issue]
   R -->|merged| V
   L -->|Yes| Q[Stop and ask the owner on the Verification Issue with a mention]
 ```
 
-- The merge on GitHub starts the verification, for an Epic's Feature and for a single Ticket's alike, and the merge of a repair or of the Verification guide starts it again. The event-driven run that [its own Issue](https://github.com/maro114510/skills/issues/1177) designs starts the Feature Verifier and the Owner of each repair, so no person and no open Session is needed. Until that run exists, nothing starts them.
+- The merge on GitHub starts the verification, for an Epic's Feature and for a single Ticket's alike, and the merge of a repair or of the Verification guide starts it again. The event-driven run that [its own Issue](https://github.com/maro114510/skills/issues/1177) designs starts the Feature Verifier and the Owner of each repair, so no person and no open Session is needed. Where that run does not exist, a person starts the Feature Verifier after the merge, and the work on each Issue it files as for any Issue.
+- An Epic gets a Verification Issue as a child only once `orchestrate-epic.md` tells it apart from a Ticket and says how its repairs join the Epic, because `oe ready` reads a child with no pull request as work for an Owner.
 - Closing the Verification Issue withdraws the consent: nothing starts for it afterwards.
 - The Feature Verifier starts fresh and receives only the Expected behavior, the commit of the default branch, and the Verification guide at that commit. It never reads the implementation Tickets, their pull requests, or the diff, because an agent that knows how a thing was built checks what was built instead of what was wanted.
 - Its environment is its own: it starts from a known state, shares no port, data, or service with a person or another run, and is torn down afterwards.
+- One failed run files nothing. A second Feature Verifier repeats it in a new environment without being told the first result, and only the same result again leads to a repair, because a mistaken observation would change code that works. When the second run observes the behavior, both results are recorded on the Verification Issue as it closes, so a behavior that fails only sometimes stays visible.
 - A repair Issue holds only the Expected behavior that was not observed, what was observed instead, and a link to each earlier repair of the Feature. A repair never adds to the Expected behavior or changes it.
 - An Owner makes the repair as it does any Ticket: it reads the code, its history, and the earlier repairs with what was observed after each, so a second repair does not repeat the first. Only the Feature Verifier is kept from them. A repair's pull request is verified and merged under the same rules as any other.
-- When two repairs have merged and the behavior still does not hold, the agents' bot mentions the owner on the Verification Issue with the question, because no Coordinator may be running and the Board shows only Tickets of its Epic. How an answer on GitHub is read belongs to the event-driven run.
+- When two repairs have merged and the behavior still does not hold, the agents' bot mentions the owner on the Verification Issue with the question, because no Coordinator may be running and the Board shows only Tickets of its Epic. The owner can answer there with a comment that starts with a fixed command. Any other comment is a note and starts nothing. The command's form belongs to the event-driven run.
 - A run that could not observe the behavior, because the environment failed, is not a pass and is never reported as one. Its repair is to the environment or the Verification guide, and it counts toward the same limit of two.
 - Writing the first Verification guide is preparation, not a repair, and does not count.
 - A behavior no isolated environment can show, such as a real payment or a physical device, is separated when the Issues are written and becomes a person's Issue, agreed before work starts.
