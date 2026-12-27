@@ -1,7 +1,7 @@
 ---
 name: discussion
 description: >
-  Post, comment on, rewrite, record a decision on, or close a GitHub Discussion in this repository, with its one template and the `gh` commands. Use for "open a Discussion", "close this Discussion", "record the decision", 「Discussionを立てて」「Discussionを閉じて」「決定を記録して」.
+  Post, comment on, rewrite, record a decision on, or close a GitHub Discussion of maro114510/skills only, with its one template and the `gh` commands. Use for "open a Discussion", "close this Discussion", "record the decision", 「Discussionを立てて」「Discussionを閉じて」「決定を記録して」.
 argument-hint: "[post | comment | rewrite | decide | close] [Discussion number or topic]"
 ---
 
@@ -9,6 +9,8 @@ argument-hint: "[post | comment | rewrite | decide | close] [Discussion number o
 
 Hold the template and the steps for a Discussion's lifecycle.
 The rules, such as categories, what a post may carry, and the close reasons, are in the Discussions section of AGENTS.md; read it first and follow it, because this file never restates it.
+
+Every command here writes to the public repository `maro114510/skills`. First run `gh repo view --json nameWithOwner -q .nameWithOwner` in the current directory. Unless it prints exactly `maro114510/skills`, stop, say that this skill serves only that repository, and write nothing, because another repository's work may be private and a public post cannot be taken back.
 
 ## Structure
 
