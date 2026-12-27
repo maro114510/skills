@@ -192,3 +192,21 @@ judge() {
   run env -u NEEDS "${gate}" gate
   [ "${status}" -eq 1 ]
 }
+
+# job <id>: prints the lines of one job of the workflow.
+job() {
+  awk -v id="$1" '/^  [A-Za-z0-9_-]+:$/ { inside = ($1 == id ":") } inside' "${BATS_TEST_DIRNAME}/../.github/workflows/lint-shell.yml"
+}
+
+@test "the CI workflow gives every job to the gate and runs each check only on the decision" {
+  jobs="$(sed -n '/^jobs:/,$p' "${BATS_TEST_DIRNAME}/../.github/workflows/lint-shell.yml" | sed -n -E 's/^  ([A-Za-z0-9_-]+):$/\1/p')"
+  checks="$(grep -vxE 'decide|gate' <<<"${jobs}")"
+  [ -n "${checks}" ]
+  # A job missing from the gate's needs could fail without holding a merge.
+  [ "$(job gate | sed -n -E 's/^    needs: \[(.*)\]$/\1/p' | tr -d ' ' | tr ',' '\n' | sort)" = "$(printf 'decide\n%s\n' "${checks}" | sort)" ]
+  job gate | grep -qxF '    if: always()'
+  for check in ${checks}; do
+    job "${check}" | grep -qxF '    needs: decide'
+    job "${check}" | grep -qxF "    if: needs.decide.outputs.needed == 'true'"
+  done
+}
