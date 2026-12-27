@@ -196,10 +196,10 @@ sequenceDiagram
 
 ## From a Need to its check
 
-A change can pass every check and still miss its Need. The owner decided on [the line between a Need and what is built for it](https://github.com/maro114510/skills/discussions/640#discussioncomment-20195778) and on [a Need nobody confirmed](https://github.com/maro114510/skills/issues/1167#issuecomment-8125793759), and keeps two rules for writing Issues.
+The owner decided [how a Need is written and checked](https://github.com/maro114510/skills/discussions/640#discussioncomment-20195778), and later [kept only two rules](https://github.com/maro114510/skills/issues/1418) of it.
 
 - A reported failure that no test can reproduce gets a person's Issue that checks it in real use, as part of the plan the owner approves.
-- A Need inferred for a requester other than the owner is marked as unconfirmed. A plain approval then creates no Issue. Work starts only if the owner says to start anyway, and the mark stays until the requester confirms it.
+- A Need inferred for a requester other than the owner is marked as unconfirmed. A plain approval then creates no Issue. Work starts only if the owner says to start anyway, and the mark stays.
 
 ## Verifying a merged Feature
 
