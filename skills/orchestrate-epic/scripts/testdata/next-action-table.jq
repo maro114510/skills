@@ -32,13 +32,13 @@ def expected:
 def pull_request:
   # With no PR there is no head and no commit, and the missing PR is itself a repair signal.
   {pr: null, pr_closed: false, pr_merged: false, head: null, failed_commits: 0, repairs: ["no PR yet"]},
-  # issue_state reads a head, its commits, and its repair signals only from an open PR.
+  # issue_state reads a head, its commits, and its repair signals only from an open PR, and a PR has one state, so it is never both closed without merging and merged.
   ({pr: 50, pr_closed: true, pr_merged: false}, {pr: 50, pr_closed: false, pr_merged: true}
     | . + {head: null, failed_commits: 0, repairs: []}),
   # An open PR always has a head, because GitHub closes a PR whose branch is deleted.
   ({pr: 50, pr_closed: false, pr_merged: false}
     + ( # A head that could not be read gives no commits and no repair signals.
-        {head: {unreadable: (moved, permanent + "PR #50 has more review threads than one read holds")}, failed_commits: 0, repairs: []},
+        {head: {unreadable: (moved, "PR #50 has more review threads than one read holds")}, failed_commits: 0, repairs: []},
         ({head: {
             sha: "abc1234",
             ci: ("pending", "none", "passed", "failed"),
