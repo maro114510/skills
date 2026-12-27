@@ -89,7 +89,7 @@ Write the whole message with your file-writing tool into a unique temporary file
 Never put the message in shell command text, including a heredoc, `echo`, or `printf`, because a line in it can end the command and run the rest. Pass the file, then remove it, whether the commit succeeded or failed:
 
 ```bash
-git commit -F "<message file>"
+git commit --cleanup=verbatim -F "<message file>"
 ```
 
 Never pass `--no-verify`.
