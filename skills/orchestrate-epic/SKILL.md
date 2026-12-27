@@ -127,7 +127,7 @@ Pick the first row whose shell tool you have, by the tool names and parameters y
 |---|---|
 | Claude Code: `Bash` tool | `Bash` with `run_in_background: true` |
 | OpenCode V2: `shell` tool | `shell` with `background: true` |
-| DSH: `bash` tool with a `run_in_background` parameter | `bash` with `run_in_background: true`, and `--timeout 1800` added to the `oe wait` command, because DSH puts no time limit on a background command |
+| DSH: `bash` tool with a `run_in_background` parameter | `bash` with `run_in_background: true`, and `--timeout 86400` added to the `oe wait` command, because DSH puts no time limit on a background command and a wake with nothing changed only repeats the wait |
 
 ### 2.3 Wait
 
