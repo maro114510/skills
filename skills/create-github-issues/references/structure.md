@@ -30,7 +30,7 @@ SKILL.md Step 2 reads this file in full before it structures any task.
 ## Verification Issues
 
 - Expected behavior is what a user or caller observes once the work is done and only a run of the product shows: no check from a checkout or CI can show it, and a run in an isolated environment can. A behavior a test can show stays in its `Tn`, and one that needs a real payment, device, or account stays a person Issue.
-- It comes only from the source, as a requirement does, and is written in the source's own terms, naming no implementation. Moving a source item there is not an addition.
+- It comes only from the source, as a requirement does, and is written in the source's own terms, naming no implementation. Each `Tn` that builds it also keeps it as a requirement, because its implementer never reads the Verification Issue. Holding a source item in both is not an addition.
 - It is never written into an implementation Issue's Target State or Verification.
 - With no Epic, each Feature that has Expected behavior gets one Verification Issue with a temporary ID `V1`, `V2`, ..., which holds all of it. A Feature is one standalone Issue, or the standalone Issues of this run that together make one behavior work.
 - A Verification Issue has no parent, and its `blocked_by` lists every implementation Issue of its Feature. These edges are not inferred dependencies, so they need no additions list.
