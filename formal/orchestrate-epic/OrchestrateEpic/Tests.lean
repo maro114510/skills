@@ -23,7 +23,7 @@ def walk (cfg : Config) (events : List String) : Except String (Graph × Path) :
     | some (e, t) =>
       path := path ++ [(e, states.size)]
       states := states.push t
-  return ({ states, edges := #[], parent := #[] }, path)
+  return ({ packed := states.map pack, edges := #[], parent := #[] }, path)
 
 end OE.Tests
 
@@ -40,7 +40,7 @@ open OE OE.Tests
     "the person merges, and the Issue stays open", "oe ready row 3: hold the Issue"]
   match walk cfg toMergeHold with
   | .ok (g, _) =>
-    let replies := (step cfg g.states.back!).filter (·.1.isInput)
+    let replies := (step cfg (g.state (g.size - 1))).filter (·.1.isInput)
     match replies with
     | [(.closeCompleted, closed)] =>
       expect "closing the completed Issue ends the run" (closed.completed && (step cfg closed).isEmpty)
@@ -62,7 +62,7 @@ open OE OE.Tests
   match walk cfg (toFourthPush ++ ["start 1 ends, and its watcher runs oe end"]),
       walk cfg (toFourthPush ++ ["start 2 ends, and its watcher runs oe end"]) with
   | .ok (g1, _), .ok (g, path) =>
-    expect "the ends of start 1 and start 3 reach the same state" (g1.states.back! == g.states.back!)
+    expect "the ends of start 1 and start 3 reach the same state" ((g1.state (g1.size - 1)) == (g.state (g.size - 1)))
     let shown := labels cfg g path
     expect "labels names the end the path took when another end reaches the same state"
       (shown.getLast? == some "start 3 ends, and its watcher runs oe end") (showPath shown)
@@ -72,8 +72,16 @@ namespace OE.Tests
 
 /-- Whether `checkKnown` passes. A test turns on `rerunRerunsCi`, the fix of the known dead end, so that
 only the property it tests can break. -/
-def passesKnown (known : List Known) (view : View) (sw : Switches) : IO Bool := do
-  try checkKnown known view false sw "test"; pure true
+def passesKnown (known : List Known) (stage : Stage) (view : View) (sw : Switches) : IO Bool := do
+  try checkKnown known stage view false sw "test"; pure true
+  catch _ => pure false
+
+/-- Two writers for as many states as the late writes of these tests need. -/
+def lateWrites : Stage := { writers := 2, limit := 5000, exhaustive := false }
+
+/-- Whether `checkBreaker` accepts that the switch breaks its property in `stage`. -/
+def passesBreaker (stage : Stage) (property : Property) (on : Switches → Switches) : IO Bool := do
+  try checkBreaker [] Property.all { name := "test", view := .codeFault, property, stage, on }; pure true
   catch _ => pure false
 
 /-- The six events after which an expired Owner's late write counts for the next Owner. -/
@@ -90,7 +98,7 @@ def ownerFixUndone : Switches → Switches := ({ · with ownerResultFromAnyStart
 /-- The labels of the events that can happen after `events`. -/
 def nextLabels (cfg : Config) (events : List String) : IO (List String) :=
   match walk cfg events with
-  | .ok (g, _) => pure ((step cfg g.states.back!).map (·.1.label))
+  | .ok (g, _) => pure ((step cfg (g.state (g.size - 1))).map (·.1.label))
   | .error e => throw (IO.userError e)
 
 /-- The events up to the push of the first commit after a repair starts, which is commit 2. -/
@@ -153,7 +161,7 @@ end OE.Tests
   let known := [{ view := .noFault, skew := false, property := .resultBelongsToStart,
                   path := lateOwnerWrite "Owner start 1 pushes", fix := ownerFixUndone : Known }]
   expect "checkKnown fails when a known counterexample hides another violation of its property"
-    !(← passesKnown known .noFault sw)
+    !(← passesKnown known lateWrites .noFault sw)
 
 -- The late question is as short as the late push, which the search finds first.
 #eval show IO Unit from do
@@ -161,7 +169,7 @@ end OE.Tests
   let known := [{ view := .noFault, skew := false, property := .resultBelongsToStart,
                   path := lateOwnerWrite "Owner start 1 writes a question", fix := ownerFixUndone : Known }]
   expect "checkKnown passes on a known counterexample as short as the one the search finds"
-    (← passesKnown known .noFault sw)
+    (← passesKnown known lateWrites .noFault sw)
 
 -- The path stops before the late write, so it breaks nothing.
 #eval show IO Unit from do
@@ -170,4 +178,30 @@ end OE.Tests
                   path := (lateOwnerWrite "Owner start 1 pushes").dropLast ++ ["start 1 ends, and its watcher runs oe end"],
                   fix := ownerFixUndone : Known }]
   expect "checkKnown fails on a known path that does not break its property"
-    !(← passesKnown known .noFault sw)
+    !(← passesKnown known lateWrites .noFault sw)
+
+-- With one writer and no switch every property holds for a person who sees a fault, so only the limits of
+-- the stages below decide.
+#eval show IO Unit from do
+  expect "an exhaustive stage fails when its limit stops the search"
+    !(← passesKnown [] { writers := 1, limit := 1000, exhaustive := true } .codeFault {})
+  expect "a bounded stage passes at its bound, and takes no state it did not search for a dead end"
+    (← passesKnown [] { writers := 1, limit := 1000, exhaustive := false } .codeFault {})
+
+#eval show IO Unit from do
+  let on : Switches → Switches := ({ · with ownerResultFromAnyStart := true })
+  expect "a switch passes in the stage that shows its break"
+    (← passesBreaker lateWrites .resultBelongsToStart on)
+  expect "a switch that breaks nothing in its exhaustive stage fails"
+    !(← passesBreaker oneWriter .resultBelongsToStart on)
+  expect "a switch whose break lies beyond the bound of its stage fails"
+    !(← passesBreaker { lateWrites with limit := 100 } .resultBelongsToStart on)
+
+-- 1000 states do not reach the known dead end.
+#eval show IO Unit from do
+  let stage : Stage := { writers := 2, limit := 1000, exhaustive := false }
+  let unfixed : Known := { view := .noFault, skew := false, property := .noDeadEnd, path := [] }
+  expect "a bounded stage passes when a known counterexample lies beyond its bound"
+    (← passesKnown [unfixed] stage .noFault {})
+  expect "an exhaustive stage fails when a counterexample is recorded as known and the property holds"
+    !(← passesKnown [{ unfixed with view := .codeFault }] oneWriter .codeFault {})
