@@ -83,7 +83,7 @@ flowchart TB
 | Wait state | `oe ready` action | Person's action |
 |---|---|---|
 | `answer` | Wait for the answer | Reply to the Question or the hold in the Coordinator's conversation |
-| `merge` | Wait for an engineer to merge | Review and merge, or let repository automation merge |
+| `merge` | Wait for an engineer to merge | Review and merge |
 | `restart` | Hold the Issue at row 7, 8, 10, or 12 of `orchestrate-epic.md` | Answer the [hold question](orchestrate-epic.md#hold-questions) for the cause |
 | `dependency` | Hold the Issue at row 4 of `orchestrate-epic.md`, with a dependency closed as not planned or duplicate | Replace or remove the dependency on GitHub and confirm in the Coordinator's conversation |
 | `issue` | Hold the Issue at row 3 of `orchestrate-epic.md`, with the pull request closed unmerged or merged while the Ticket stays open | Answer the hold question about continuing or closing the Ticket |
