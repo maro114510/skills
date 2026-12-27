@@ -91,13 +91,13 @@ def judge (known : List Known) (cfg : Config) :
   let rows := Property.all.map fun p =>
     let expected := known.find? fun k => k.view == cfg.view && k.skew == cfg.skew && k.property == p
     let replayed := expected.any fun k => (replay cfg g k.path).any (p.breaksOn cfg g)
-    (p, (p.check cfg g).map (labels cfg g), expected, replayed)
-  return (g.states.size, rows)
+    (p, (p.check g).map (labels cfg g), expected, replayed)
+  return (g.size, rows)
 
 /-- The labels of the path that breaks `p` in a search of `cfg`, with the graph freed on return. -/
 def breakPath (p : Property) (cfg : Config) : IO (Option (List String)) := do
   let g ← explored cfg
-  return (p.check cfg g).map (labels cfg g)
+  return (p.check g).map (labels cfg g)
 
 /-- A known counterexample passes only when its path is a run that breaks its property, and its fix makes
 the property hold, so it hides no other violation of the property, however short. -/
@@ -186,11 +186,11 @@ def checkBreakers (known : List Known) : IO Unit := do
   for b in breakers do
     let fixed := (known.filter fun k => k.view == b.view && !k.skew).foldl (fun sw k => k.fix sw) {}
     let base : Config := { view := b.view, sw := fixed }
-    if (b.property.check base (← explored base)).isSome then
+    if (b.property.check (← explored base)).isSome then
       throw (IO.userError s!"switch \"{b.name}\": {b.property.name} already breaks without it")
     let cfg : Config := { view := b.view, sw := b.on fixed }
     let g ← explored cfg
-    match (b.property.check cfg g).map (labels cfg g) with
+    match (b.property.check g).map (labels cfg g) with
     | some path => IO.println s!"switch \"{b.name}\" breaks {b.property.name}\n{showPath path}"
     | none => throw (IO.userError s!"switch \"{b.name}\" no longer breaks {b.property.name}")
 

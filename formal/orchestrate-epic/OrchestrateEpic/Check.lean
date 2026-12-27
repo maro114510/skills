@@ -1,80 +1,14 @@
 import Std.Data.HashMap
-import OrchestrateEpic.Model
+import OrchestrateEpic.Pack
 
 /-!
-# The search and the nine properties
+# The nine properties and the search
 
 The properties are those of `docs/design/design-verification.md` § Properties. Each check returns the
 shortest event path, from the start of the Issue, to the state that breaks it.
 -/
 
 namespace OE
-
-structure Graph where
-  states : Array St
-  /-- Outgoing events of each state, by state index. -/
-  edges : Array (Array (Event × Nat))
-  /-- The event that first reached each state in breadth-first order, so a path back is a shortest one. -/
-  parent : Array (Option (Nat × Event))
-
-/-- Breadth-first search over every reachable state. Fails past `limit` states. -/
-def explore (cfg : Config) (limit : Nat := 400000) : Except String Graph := Id.run do
-  let s0 := normalize init
-  let mut index : Std.HashMap St Nat := Std.HashMap.emptyWithCapacity.insert s0 0
-  let mut states : Array St := #[s0]
-  let mut parent : Array (Option (Nat × Event)) := #[none]
-  let mut edges : Array (Array (Event × Nat)) := #[]
-  let mut i := 0
-  while i < states.size do
-    if states.size > limit then return .error s!"more than {limit} states"
-    let s := states[i]!
-    let mut out : Array (Event × Nat) := #[]
-    for (e, t) in step cfg s do
-      match index[t]? with
-      | some j => out := out.push (e, j)
-      | none =>
-        let j := states.size
-        index := index.insert t j
-        states := states.push t
-        parent := parent.push (some (i, e))
-        out := out.push (e, j)
-    edges := edges.push out
-    i := i + 1
-  return .ok { states, edges, parent }
-
-/-- A path as the events taken and the state each one reaches. -/
-abbrev Path := List (Event × Nat)
-
-def Graph.pathTo (g : Graph) (j : Nat) : Path := Id.run do
-  let mut path : Path := []
-  let mut k := j
-  for _ in [0:g.states.size] do
-    match g.parent[k]! with
-    | some (p, e) => path := (e, k) :: path; k := p
-    | none => break
-  return path
-
-/-- A shortest path from `src` to `dst` over the events `ok` allows. -/
-def Graph.pathBetween (g : Graph) (ok : Event → Bool) (src dst : Nat) : Option Path := Id.run do
-  let mut prev : Std.HashMap Nat (Nat × Event) := {}
-  let mut queue : Array Nat := #[src]
-  let mut i := 0
-  while i < queue.size do
-    let u := queue[i]!
-    i := i + 1
-    for (e, v) in g.edges[u]! do
-      if !ok e || prev.contains v || v == src then continue
-      prev := prev.insert v (u, e)
-      if v == dst then
-        let mut path : Path := []
-        let mut k := dst
-        for _ in [0:g.states.size] do
-          match prev[k]? with
-          | some (p, e') => path := (e', k) :: path; k := p; if k == src then break
-          | none => break
-        return some path
-      queue := queue.push v
-  return none
 
 inductive Property
   | noDoubleStart
@@ -103,49 +37,138 @@ def Property.name : Property → String
   | .personDraftHolds => "The person's draft holds"
   | .noRedoAfterMerge => "No redo after a merge"
 
-/-- The first state in breadth-first order where `bad` holds, with the event that leads out of it. -/
-def firstEdge (g : Graph) (bad : St → Event → Nat → Bool) : Option Path := Id.run do
-  for i in [0:g.states.size] do
-    for (e, j) in g.edges[i]! do
-      if bad g.states[i]! e j then return some (g.pathTo i ++ [(e, j)])
-  return none
+/-! ## The properties of one event
 
-def firstState' (g : Graph) (bad : Nat → Bool) : Option Path := Id.run do
-  for i in [0:g.states.size] do
-    if bad i then return some (g.pathTo i)
-  return none
-
-def firstState (g : Graph) (bad : St → Bool) : Option Path := firstState' g (bad g.states[·]!)
+Seven properties hold or break on one event, from `s` to `t`, so the search checks them as it goes. The start
+of the Issue has no marker and no PR, so it breaks none of them. -/
 
 /-- "No agent starts while the working marker is live" -/
-def doubleStart (cfg : Config) (_g : Graph) (s : St) (e : Event) (_j : Nat) : Bool :=
-  e.isStart && markerLive cfg s
-
-def noDoubleStart (cfg : Config) (g : Graph) : Option Path := firstEdge g (doubleStart cfg g)
+def doubleStart (cfg : Config) (s : St) (e : Event) : Bool := e.isStart && markerLive cfg s
 
 /-- "A push, a question, or a verdict gives a result, or ends a marker, only for the start that produced
 it" -/
-def foreignResult (cfg : Config) (s : St) : Bool :=
-  s.marker.any fun m => m.endedBy.any (· != m.start) || (resultSources cfg s m).any (· != m.start)
-
-def resultBelongsToStart (cfg : Config) (g : Graph) : Option Path := firstState g (foreignResult cfg)
+def foreignResult (cfg : Config) (t : St) : Bool :=
+  t.marker.any fun m => m.endedBy.any (· != m.start) || (resultSources cfg t m).any (· != m.start)
 
 /-- "After an answer or a re-run request, the next read starts the agent it asks for, unless a fact newer
 than the input, or a fact about the Issue, its dependencies, the PR's state, or CI, decides first".
 The read right after the input has no fact newer than it. The facts about CI are a pending or failed check
 on the head and the cap on failed checks. -/
-def inputIgnored (cfg : Config) (g : Graph) (_s : St) (e : Event) (j : Nat) : Bool :=
-  let t := g.states[j]!
-  let d := decide cfg t
-  let ciFact := (head? t).any (fun h => h.ci != .success) || (d.row == 8 && d.action == .hold)
-  -- DD row 3 reads the PR's state: a PR merged with the Issue open.
-  let prFact := d.row == 3
+def inputIgnored (cfg : Config) (e : Event) (t : St) : Bool :=
+  let ignored (asked : Action) : Bool :=
+    let d := decide cfg t
+    let ciFact := (head? t).any (fun h => h.ci != .success) || (d.row == 8 && d.action == .hold)
+    -- DD row 3 reads the PR's state: a PR merged with the Issue open.
+    let prFact := d.row == 3
+    d.action != asked && !ciFact && !prFact
   match e with
-  | .answer _ => d.action != .startOwner && !ciFact && !prFact
-  | .rerun => d.action != .startVerifier && !ciFact && !prFact
+  | .answer _ => ignored .startOwner
+  | .rerun => ignored .startVerifier
   | _ => false
 
-def inputTakesEffect (cfg : Config) (g : Graph) : Option Path := firstEdge g (inputIgnored cfg g)
+/-- "oe marks a PR ready for review only on a head with a success verdict that verified something" -/
+def readiedUnjudged (s t : St) : Bool := !s.ready && t.ready && !(headVerdict t).any (·.verified)
+
+/-- "From the start of an Owner until the next Verifier start, the PR is not ready for review by oe": the
+marker is an Owner's from its start until a Verifier's start replaces it. -/
+def readyWhileRepaired (t : St) : Bool := t.ready && t.marker.any (·.role == .owner)
+
+/-- "A PR whose latest conversion to a draft the person made is never marked ready by oe" -/
+def readyOverPersonDraft (t : St) : Bool := t.ready && t.personDraft
+
+/-- "After a PR merges with the Issue open, no agent starts until the person answers the hold oe wrote for
+that merge, or a PR from the branch opens": `mergedOpen` stays set until either. -/
+def redoAfterMerge (s : St) (e : Event) : Bool := e.isStart && s.mergedOpen
+
+/-- Whether the event `e` from `s` to `t` breaks the property. The last two need the whole graph. -/
+def Property.brokenBy (cfg : Config) (s : St) (e : Event) (t : St) : Property → Bool
+  | .noDoubleStart => doubleStart cfg s e
+  | .resultBelongsToStart => foreignResult cfg t
+  | .inputTakesEffect => inputIgnored cfg e t
+  | .readyOnlyWhenJudged => readiedUnjudged s t
+  | .notReadyWhileRepaired => readyWhileRepaired t
+  | .personDraftHolds => readyOverPersonDraft t
+  | .noRedoAfterMerge => redoAfterMerge s e
+  | .noDeadEnd | .startsBounded => false
+
+/-! ## The search -/
+
+structure Graph where
+  /-- Every state found, as `pack` writes it. -/
+  packed : Array ByteArray
+  /-- Outgoing events of each state, by state index. -/
+  edges : Array (Array (Event × Nat))
+  /-- The event that first reached each state in breadth-first order, so a path back is a shortest one. -/
+  parent : Array (Option (Nat × Event))
+  /-- For each property an event broke, the first such event in breadth-first order, from one state to the
+  other. -/
+  broken : List (Property × Nat × Event × Nat) := []
+
+def Graph.size (g : Graph) : Nat := g.packed.size
+
+def Graph.state (g : Graph) (i : Nat) : St := unpack g.packed[i]!
+
+/-- Breadth-first search over every reachable state. Fails past `limit` states. -/
+def explore (cfg : Config) (limit : Nat := 400000) : Except String Graph := Id.run do
+  let s0 := pack (normalize init)
+  let mut index : Std.HashMap ByteArray Nat := Std.HashMap.emptyWithCapacity.insert s0 0
+  let mut packed : Array ByteArray := #[s0]
+  let mut parent : Array (Option (Nat × Event)) := #[none]
+  let mut edges : Array (Array (Event × Nat)) := #[]
+  let mut broken : List (Property × Nat × Event × Nat) := []
+  let mut i := 0
+  while i < packed.size do
+    if packed.size > limit then return .error s!"more than {limit} states"
+    let s := unpack packed[i]!
+    let mut out : Array (Event × Nat) := #[]
+    for (e, t) in step cfg s do
+      let b := pack t
+      if unpack b != t then return .error s!"packing loses a state: {repr t}"
+      let j := index[b]?.getD packed.size
+      if j == packed.size then
+        index := index.insert b j
+        packed := packed.push b
+        parent := parent.push (some (i, e))
+      out := out.push (e, j)
+      for p in Property.all do
+        if p.brokenBy cfg s e t && !broken.any (·.1 == p) then broken := (p, i, e, j) :: broken
+    edges := edges.push out
+    i := i + 1
+  return .ok { packed, edges, parent, broken }
+
+/-- A path as the events taken and the state each one reaches. -/
+abbrev Path := List (Event × Nat)
+
+def Graph.pathTo (g : Graph) (j : Nat) : Path := Id.run do
+  let mut path : Path := []
+  let mut k := j
+  for _ in [0:g.size] do
+    match g.parent[k]! with
+    | some (p, e) => path := (e, k) :: path; k := p
+    | none => break
+  return path
+
+/-- A shortest path from `src` to `dst` over the events `ok` allows. -/
+def Graph.pathBetween (g : Graph) (ok : Event → Bool) (src dst : Nat) : Option Path := Id.run do
+  let mut prev : Std.HashMap Nat (Nat × Event) := {}
+  let mut queue : Array Nat := #[src]
+  let mut i := 0
+  while i < queue.size do
+    let u := queue[i]!
+    i := i + 1
+    for (e, v) in g.edges[u]! do
+      if !ok e || prev.contains v || v == src then continue
+      prev := prev.insert v (u, e)
+      if v == dst then
+        let mut path : Path := []
+        let mut k := dst
+        for _ in [0:g.size] do
+          match prev[k]? with
+          | some (p, e') => path := (e', k) :: path; k := p; if k == src then break
+          | none => break
+        return some path
+      queue := queue.push v
+  return none
 
 /-- The events a path to completion may use: agent results, CI results, time passing, and the person's
 replies the view allows. An agent dying and the clock moving are left out, since nobody can count on them.
@@ -157,12 +180,12 @@ def Event.helps : Event → Bool
 /-- An Issue can reach completion through a closing merge or by the person closing it when the merge
 hold asks whether any work remains. The graph contains only the replies allowed by the chosen view. -/
 def canComplete (g : Graph) : Array Bool := Id.run do
-  let n := g.states.size
+  let n := g.size
   let mut back : Array (Array Nat) := Array.replicate n #[]
   for i in [0:n] do
     for (e, j) in g.edges[i]! do
       if e.helps then back := back.modify j (·.push i)
-  let mut good : Array Bool := g.states.map (·.completed)
+  let mut good : Array Bool := (Array.range n).map (g.state · |>.completed)
   let mut queue : Array Nat := (Array.range n).filter (good[·]!)
   let mut k := 0
   while k < queue.size do
@@ -176,34 +199,16 @@ def canComplete (g : Graph) : Array Bool := Id.run do
 
 /-- "A state after the person ... converted the PR to a draft is the person's own decision and is not
 checked" -/
-def deadEnd (g : Graph) (good : Array Bool) (i : Nat) : Bool := !good[i]! && !g.states[i]!.personDraft
+def deadEnd (g : Graph) (good : Array Bool) (i : Nat) : Bool := !good[i]! && !(g.state i).personDraft
 
-def noDeadEnd (_cfg : Config) (g : Graph) : Option Path :=
+def noDeadEnd (g : Graph) : Option Path :=
   let good := canComplete g
-  firstState' g (deadEnd g good)
-
-/-- "oe marks a PR ready for review only on a head with a success verdict that verified something" -/
-def readiedUnjudged (_g : Graph) (s : St) (_e : Event) (t : St) : Bool :=
-  !s.ready && t.ready && !(headVerdict t).any (·.verified)
-
-def readyOnlyWhenJudged (g : Graph) : Option Path :=
-  firstEdge g fun s e j => readiedUnjudged g s e g.states[j]!
-
-/-- "From the start of an Owner until the next Verifier start, the PR is not ready for review by oe": the
-marker is an Owner's from its start until a Verifier's start replaces it. -/
-def readyWhileRepaired (s : St) : Bool := s.ready && s.marker.any (·.role == .owner)
-
-/-- "A PR whose latest conversion to a draft the person made is never marked ready by oe" -/
-def readyOverPersonDraft (s : St) : Bool := s.ready && s.personDraft
-
-/-- "After a PR merges with the Issue open, no agent starts until the person answers the hold oe wrote for
-that merge, or a PR from the branch opens": `mergedOpen` stays set until either. -/
-def redoAfterMerge (s : St) (e : Event) (_j : Nat) : Bool := e.isStart && s.mergedOpen
+  (List.range g.size).find? (deadEnd g good) |>.map g.pathTo
 
 /-- Strongly connected components over the events that are not the person's input, by Kosaraju's
 algorithm, iterative so a long path does not overflow the stack. -/
 def components (g : Graph) : Array Nat := Id.run do
-  let n := g.states.size
+  let n := g.size
   let fwd (i : Nat) : Array Nat := (g.edges[i]!.filter (!·.1.isInput)).map (·.2)
   let mut back : Array (Array Nat) := Array.replicate n #[]
   for i in [0:n] do
@@ -244,9 +249,9 @@ def components (g : Graph) : Array Nat := Id.run do
 
 /-- "Between two inputs from the person, the number of agent starts is bounded": no cycle of events that
 are not the person's input holds a start. The path ends by going round that cycle once. -/
-def startsBounded (_cfg : Config) (g : Graph) : Option Path := Id.run do
+def startsBounded (g : Graph) : Option Path := Id.run do
   let comp := components g
-  for i in [0:g.states.size] do
+  for i in [0:g.size] do
     for (e, j) in g.edges[i]! do
       if e.isStart && comp[i]! == comp[j]! then
         let back := (g.pathBetween (!·.isInput) j i).getD []
@@ -261,11 +266,11 @@ def labels (cfg : Config) (g : Graph) (path : Path) : List String := Id.run do
   for (e, j) in path do
     -- Two events can reach one state, so match the event the path took, not only the state.
     match (rawStep cfg raw).find? (fun (e', t) =>
-        (renumber raw e').label == e.label && normalize t == g.states[j]!) with
+        (renumber raw e').label == e.label && normalize t == g.state j) with
     | some (e', t) =>
       let started := if e'.isStart then s!", start {nextId raw}" else ""
       out := out.push (e'.label ++ started); raw := t
-    | none => out := out.push e.label; raw := g.states[j]!
+    | none => out := out.push e.label; raw := g.state j
   return out.toList
 
 /-- The path in `g` whose labels are `shown`, or none when no run of the model prints them. -/
@@ -277,43 +282,28 @@ def replay (cfg : Config) (g : Graph) (shown : List String) : Option Path := Id.
     match (rawStep cfg raw).find? (label ·.1 == want) with
     | none => return none
     | some (e, t) =>
-      match g.states.findIdx? (· == normalize t) with
+      match g.packed.findIdx? (· == pack (normalize t)) with
       | none => return none
       | some j => path := path ++ [(renumber raw e, j)]; raw := t
   return some path
 
 /-- Whether `path`, from the start of the Issue, ends where it breaks `p`. -/
 def Property.breaksOn (p : Property) (cfg : Config) (g : Graph) (path : Path) : Bool :=
-  let ends := path.getLast?.map (·.2) |>.getD 0
-  let lastEdge (bad : St → Event → Nat → Bool) : Bool :=
-    match path.reverse with
-    | (e, j) :: rest => bad g.states[(rest.head?.map (·.2)).getD 0]! e j
-    | [] => false
+  -- Each event with the state it leaves.
+  let steps := (0 :: path.map (·.2)).zip path
   match p with
-  | .noDoubleStart => lastEdge (doubleStart cfg g)
-  | .resultBelongsToStart => foreignResult cfg g.states[ends]!
-  | .inputTakesEffect => lastEdge (inputIgnored cfg g)
-  | .noDeadEnd => deadEnd g (canComplete g) ends
-  | .readyOnlyWhenJudged => lastEdge fun s e j => readiedUnjudged g s e g.states[j]!
-  | .notReadyWhileRepaired => readyWhileRepaired g.states[ends]!
-  | .personDraftHolds => readyOverPersonDraft g.states[ends]!
-  | .noRedoAfterMerge => lastEdge redoAfterMerge
+  | .noDeadEnd => deadEnd g (canComplete g) (path.getLast?.map (·.2) |>.getD 0)
   | .startsBounded =>
     -- A start whose two ends lie in one component of events that are not the person's input.
     let comp := components g
-    let froms := 0 :: path.map (·.2)
-    (froms.zip path).any fun (i, (e, j)) => e.isStart && comp[i]! == comp[j]!
+    steps.any fun (i, (e, j)) => e.isStart && comp[i]! == comp[j]!
+  | p => steps.getLast?.any fun (i, (e, j)) => p.brokenBy cfg (g.state i) e (g.state j)
 
-def Property.check (p : Property) (cfg : Config) (g : Graph) : Option Path :=
+/-- A shortest path that breaks `p`. -/
+def Property.check (p : Property) (g : Graph) : Option Path :=
   match p with
-  | .noDoubleStart => OE.noDoubleStart cfg g
-  | .resultBelongsToStart => OE.resultBelongsToStart cfg g
-  | .inputTakesEffect => OE.inputTakesEffect cfg g
-  | .noDeadEnd => OE.noDeadEnd cfg g
-  | .startsBounded => OE.startsBounded cfg g
-  | .readyOnlyWhenJudged => OE.readyOnlyWhenJudged g
-  | .notReadyWhileRepaired => firstState g readyWhileRepaired
-  | .personDraftHolds => firstState g readyOverPersonDraft
-  | .noRedoAfterMerge => firstEdge g redoAfterMerge
+  | .noDeadEnd => OE.noDeadEnd g
+  | .startsBounded => OE.startsBounded g
+  | p => (g.broken.find? (·.1 == p)).map fun (_, i, e, j) => g.pathTo i ++ [(e, j)]
 
 end OE
