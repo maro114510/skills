@@ -32,6 +32,8 @@ query($owner: String!, $repo: String!, $num: Int!, $branch: String!, $ref: Strin
         baseRefName
         mergeCommit { oid }
         isCrossRepository
+        # A hold on a PR closed without merging offers to reopen it only while GitHub would, which it would not once the branch is gone.
+        viewerCanReopen
         headRefOid
         mergeable
         # Rows 12 and 13 hold a success verdict on a draft, so a PR's draft state decides them.

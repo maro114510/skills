@@ -1,6 +1,6 @@
 # The decision logic of oe ready.
 # oe-ready.sh passes every GitHub response through these definitions with gh --jq.
-# oe-ready.sh puts the oe_bot definition, oe-records.jq, oe-marker.jq, oe-facts.jq, and these values in front of this file.
+# oe-ready.sh puts the oe_bot definition, oe-records.jq, oe-marker.jq, oe-facts.jq, oe-hold.jq, and these values in front of this file.
 #
 # | Name | Value |
 # |---|---|
@@ -21,6 +21,7 @@ def unreadable($why): error(permanent + $why);
 
 # Who counts on GitHub: trusted, record, and engineer_input come from oe-records.jq.
 # What oe question decides on too, the wait state, a commit's verdict, the push time, a marker's result, and which pull request is the Issue's, comes from oe-facts.jq.
+# The question of a hold, its options, and whether each still holds come from oe-hold.jq.
 
 # CI
 #
@@ -193,6 +194,7 @@ def issue_state:
       | push_time($facts.pushed; $target.committedDate) as $pushed
       | {sha: $target.oid[0:7], oid: $target.oid, ci: $ci.state, ci_detail: $ci.detail,
           verdict: (statuses_of($target.oid) | latest_verdict($rerun_at) | .state // "none"),
+          rerunnable: ($pr.isDraft == true or (statuses_of($target.oid) | latest_verdict($rerun_at) | .verified) != true),
           draft: (mark_ready and $pr.isDraft == true), pushed: $pushed, age: (now_s - $pushed)}
     ) catch {unreadable: .}
     else null end) as $head
@@ -205,12 +207,16 @@ def issue_state:
       | if (.nodes | type) != "array" then error("Issue #\($issue.number) dependencies unreadable")
         elif .totalCount > (.nodes | length) then unreadable("Issue #\($issue.number) has more dependencies than one read holds")
         else .nodes end) as $dependencies
+  | ($pulls + {$dependencies, rerun_unknown: ($head.unreadable != null), rerun_head: (if $head.rerunnable == true then $head.oid else null end)}) as $facts
   | {
       number: $issue.number,
       closed: ($issue.state == "CLOSED"),
       wait: (if $wait == null then null
-        else $comments[$wait] | {kind: (if record("hold") then "hold" else "question" end), url, text: (.body | question_text),
-          at: .createdAt} end),
+        else $comments[$wait]
+          | (if record("hold") then .body | hold_record else null end) as $hold
+          | {kind: (if record("hold") then "hold" else "question" end), url, $hold, at: .createdAt,
+              text: (.body | question_text | if $hold == null then . else shown_hold($hold; .; $facts) end)} end),
+      facts: $facts,
       pr: $pr.number,
       pr_closed: ($pr.state == "CLOSED"),
       pr_merged: ($pr.state == "MERGED"),
@@ -245,7 +251,7 @@ def issue_state:
 
 # Deciding
 #
-# next_action walks the next-action table in docs/design/orchestrate-epic.md from the top.
+# decision walks the next-action table in docs/design/orchestrate-epic.md from the top.
 #
 # | Row | When | Action |
 # |---|---|---|
@@ -266,37 +272,51 @@ def issue_state:
 # | 13 | The head has a success verdict, and the PR is ready for review | wait-merge |
 #
 # A reason quotes check names and logins from GitHub, so tabs and line breaks in it become spaces and cannot add a field or a line.
-def act($action; $reason): "\(.number)\t\($action)\t\($reason | gsub("[\t\r\n]"; " "))";
+def act($action; $reason): {action: $action, reason: ($reason | gsub("[\t\r\n]"; " "))};
+# A hold also names its cause, a key of hold_table in oe-hold.jq.
+def hold($cause; $reason): act("hold"; $reason) + {cause: $cause};
 def agent($role): if $role == "owner" then "pr-owner" else "pr-verify" end;
-def next_action:
+def decision:
   if .closed then act("done"; "closed")
   elif .wait != null then
     act("wait-answer"; "\(.wait.kind) \(.wait.url) has no answer yet:\n\(.wait.text)" | gsub("\r?\n"; "\\n"))
-  elif .pr_closed then act("hold"; "PR #\(.pr) was closed without merging")
-  elif .pr_merged then act("hold"; "PR #\(.pr) merged; the Issue is still open")
-  elif (.dropped | length) > 0 then act("hold"; .dropped | join("; "))
+  elif .pr_closed then hold("pr-closed"; "PR #\(.pr) was closed without merging")
+  elif .pr_merged then hold("pr-merged"; "PR #\(.pr) merged; the Issue is still open")
+  elif (.dropped | length) > 0 then hold("dependency-dropped"; .dropped | join("; "))
   elif (.waiting_on | length) > 0 then act("wait-dependencies"; .waiting_on | join(", "))
   elif .head.unreadable != null then
     if .head.unreadable | test("changed during the read$") then act("read-again"; "\(.head.unreadable); read again at the next pass")
     else error(.head.unreadable) end
   elif .working.state == "live" then act("wait-agent"; "\(agent(.working.role)) started at \(.working.at)")
   elif .working.state == "ended" then
-    act("hold"; "\(agent(.working.role)) started at \(.working.at), ended at \(.working.ended), and gave no result")
+    hold("\(.working.role)-no-result"; "\(agent(.working.role)) started at \(.working.at), ended at \(.working.ended), and gave no result")
   elif .working.state == "expired" then
-    act("hold"; "\(agent(.working.role)) started at \(.working.at) and gave no result within \(marker_ttl / 3600 | floor) hours and \(marker_ttl % 3600 / 60) minutes")
+    hold("\(.working.role)-no-result"; "\(agent(.working.role)) started at \(.working.at) and gave no result within \(marker_ttl / 3600 | floor) hours and \(marker_ttl % 3600 / 60) minutes")
   elif (.repairs | length) > 0 then
     (.repairs | join("; ")) as $why
     | if .failed_commits >= repair_cap
-      then act("hold"; "\(.failed_commits) commits of PR #\(.pr) had a failed check since the latest answer; still: \($why)")
+      then hold("repair-cap"; "\(.failed_commits) commits of PR #\(.pr) had a failed check since the latest answer; still: \($why)")
       else act("start-owner"; $why) end
   elif .head.ci == "pending" then act("wait-ci"; "checks pending on \(.head.sha): \(.head.ci_detail)")
   elif .head.ci == "none" and .head.age < no_checks_grace then
     act("wait-ci"; "no checks yet on \(.head.sha), \(.head.age)s after its push")
-  elif .head.ci == "none" then act("hold"; "no checks on \(.head.sha) \(.head.age)s after its push")
-  elif .head.verdict == "failure" or .head.verdict == "error" then act("hold"; "failure verdict on \(.head.sha)")
-  elif .head.verdict == "success" and .head.draft then act("hold"; "success verdict on \(.head.sha), but PR #\(.pr) is still a draft")
+  elif .head.ci == "none" then hold("no-checks"; "no checks on \(.head.sha) \(.head.age)s after its push")
+  elif .head.verdict == "failure" or .head.verdict == "error" then hold("verify-failed"; "failure verdict on \(.head.sha)")
+  elif .head.verdict == "success" and .head.draft then hold("verified-draft"; "success verdict on \(.head.sha), but PR #\(.pr) is still a draft")
   elif .head.verdict == "success" then act("wait-merge"; "success verdict on \(.head.sha)")
   else act("start-verifier"; "checks passed on \(.head.sha)") end;
+def action_line($number): "\($number)\t\(.action)\t\(.reason)";
+def next_action: .number as $number | decision | action_line($number);
+
+# What the command of the decision $d takes beside the reason, as fixed words, numbers, and SHAs only, or an empty string.
+# A hold's options are those that hold now, and a reply to a hold names the hold, and the new PR when the question offers it.
+def command_arguments($d):
+  if $d.action == "hold" then
+    hold_arguments({cause: $d.cause, pr: (.pr | tostring), closed: (.pr | tostring), head: .head.oid, dependencies: ([.facts.dependencies[].number | tostring] | join(","))}; .facts)
+  elif $d.action == "wait-answer" and .wait.kind == "hold" then
+    "--hold \(.wait.url | capture("#issuecomment-(?<id>[0-9]+)$").id)"
+      + (if .wait.hold == null or new_option(.wait.hold; .facts) == null then "" else " --new-pr \(new_pr(.wait.hold; .facts))" end)
+  else "" end;
 
 # The epoch second from which what classify decided for an Issue can differ with no change on GitHub, or null when no clock decides it.
 # - A head that moved during the read is read again at the next run.
@@ -312,7 +332,8 @@ def next_deadline:
       then $s.head.pushed + no_checks_grace else empty end ]
   | min;
 
+# The line of an Issue for oe-ready.sh: its number, action, and reason, and the arguments of command_arguments, separated by tabs.
 # A closed Issue is done before anything else is read, so a busy closed Issue never fails the read.
 def classify:
-  if .data.repository.issue.state == "CLOSED" then .data.repository.issue | act("done"; "closed")
-  else issue_state | next_action end;
+  if .data.repository.issue.state == "CLOSED" then .data.repository.issue.number as $number | act("done"; "closed") | action_line($number)
+  else issue_state | decision as $d | .number as $number | ($d | action_line($number)) + "\t" + command_arguments($d) end;

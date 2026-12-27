@@ -22,10 +22,12 @@
 # Output
 #
 # - Each line holds an Issue number, an action, a reason, the command that the action runs, and the Issue's title, separated by tabs.
-#   The command is oe start for an action that starts an agent, oe hold for hold, and empty for every other action, except the one below.
+#   The command is oe start for an action that starts an agent, oe hold for hold, which writes the hold as a question with the options that hold now,
+#   and empty for every other action, except the one below.
 #   The title comes from the Epic read, with each tab and line break written as a space.
 # - A wait-answer line holds the open hold or question in its reason, with each line break written as \n,
-#   and its command is the oe question --answer call that records the person's reply, ending in <reply>.
+#   and its command is the oe question --answer call that records the person's reply, ending in <reply>, and naming the hold when it is one.
+#   A hold's question also holds an option that became possible while it waits, and names each option that no longer is.
 # - Lines are sorted by Issue number.
 # - oe-ready.jq lists every action and the row it comes from.
 #
@@ -50,7 +52,8 @@
 # | oe-ready.jq | Every rule that turns a response into an action |
 # | oe-records.jq | Which comments count as holds, questions, answers, requests, and engineer input |
 # | oe-marker.jq | The working marker and whether it is live, which oe question reads too |
-# | oe-facts.jq | The wait state, a commit's verdict, the push time, and a marker's result, which oe question reads too |
+# | oe-facts.jq | The wait state, a commit's verdict, the push time, a marker's result, and the Issue's PR, which oe question reads too |
+# | oe-hold.jq | The question and the options of each cause of a hold, which oe hold and oe question read too |
 # | oe-config.sh | The limits and names shared with oe's writers |
 #
 # Reads, in order
@@ -117,8 +120,9 @@ head_query="$(<"${dir}/oe-ready-head.graphql")" || fail "cannot read oe-ready-he
 trust="$(<"${dir}/oe-records.jq")" || fail "cannot read oe-records.jq"
 marker="$(<"${dir}/oe-marker.jq")" || fail "cannot read oe-marker.jq"
 facts_rules="$(<"${dir}/oe-facts.jq")" || fail "cannot read oe-facts.jq"
+holds="$(<"${dir}/oe-hold.jq")" || fail "cannot read oe-hold.jq"
 rules="$(<"${dir}/oe-ready.jq")" || fail "cannot read oe-ready.jq"
-rules="${trust}"$'\n'"${marker}"$'\n'"${facts_rules}"$'\n'"${rules}"
+rules="${trust}"$'\n'"${marker}"$'\n'"${facts_rules}"$'\n'"${holds}"$'\n'"${rules}"
 bot="$(bot_def)" || usage "Invalid git config skills.bot"
 # Whether rows 12 and 13 read a PR's draft state, which git config skills.oe.markReady set to false turns off.
 mark_ready=false
@@ -133,7 +137,7 @@ if [[ -z "${cache}" && -n "${XDG_CACHE_HOME:-${HOME:-}}" ]]; then
 fi
 # A cached line holds only while the version of oe's scripts, the bot, and the draft state setting that made it are unchanged, so an upgraded skill never reuses an old line.
 # The version is the content of every file oe ready reads, since the skill carries no version number of its own.
-rules_key="$({ cat "${dir}"/oe-ready* "${dir}/oe-config.sh" "${dir}/oe-bot.sh" "${dir}/oe-records.jq" "${dir}/oe-marker.jq" "${dir}/oe-facts.jq" &&
+rules_key="$({ cat "${dir}"/oe-ready* "${dir}/oe-config.sh" "${dir}/oe-bot.sh" "${dir}/oe-records.jq" "${dir}/oe-marker.jq" "${dir}/oe-facts.jq" "${dir}/oe-hold.jq" &&
   printf '%s\n%s\n' "${bot}" "${mark_ready}"; } | cksum | tr -d ' \t')" || fail "cannot read the version of oe's scripts"
 
 # Prints the jq program that runs the entry point $1 of oe-ready.jq, with pr_heads set to $2 and marker_heads to $3.
@@ -239,17 +243,17 @@ shell_quote() {
 # A command is complete and quoted, so a session that lost SKILL.md can run it as printed.
 # The answer command ends in <reply>, which the session replaces with the person's reply, quoted.
 with_commands() {
-  local n action reason command title lines=""
-  while IFS=$'\t' read -r n action reason; do
+  local n action reason arguments command title lines=""
+  while IFS=$'\t' read -r n action reason arguments; do
     [[ -n "${n}" ]] || continue
     # A command runs as printed, so a line that is not exactly what classify writes fails the read instead.
-    [[ "${n}" =~ ^[1-9][0-9]*$ && "${action}" =~ ^[a-z-]+$ && "${reason}" != *$'\t'* ]] ||
+    [[ "${n}" =~ ^[1-9][0-9]*$ && "${action}" =~ ^[a-z-]+$ && "${arguments}" =~ ^[A-Za-z0-9\ ,-]*$ ]] ||
       fail "unexpected line for Issue ${n}"
     case "${action}" in
     start-owner) command="bash $(shell_quote "${dir}/oe") start owner ${repo} ${n} $(shell_quote "${reason}")" ;;
     start-verifier) command="bash $(shell_quote "${dir}/oe") start verifier ${repo} ${n}" ;;
-    hold) command="bash $(shell_quote "${dir}/oe") hold ${repo} ${n} $(shell_quote "${reason}")" ;;
-    wait-answer) command="bash $(shell_quote "${dir}/oe") question ${repo} ${n} --answer <reply>" ;;
+    hold) command="bash $(shell_quote "${dir}/oe") hold ${repo} ${n} ${arguments} $(shell_quote "${reason}")" ;;
+    wait-answer) command="bash $(shell_quote "${dir}/oe") question ${repo} ${n} ${arguments:+${arguments} }--answer <reply>" ;;
     *) command="" ;;
     esac
     title="$(awk -F '\t' -v n="${n}" '$1 == n { print substr($0, length($1) + 2); exit }' <<<"${titles}")"
@@ -293,18 +297,19 @@ pulls="$(jq -r --arg repo "${repo}" --arg prefix "${branch_prefix}" '
 # It sets verdict and verdict_at to the latest verdict and its time, or none and empty,
 # and verdicts to every verdict status that is not pending, newest first, because a re-run request makes the older ones count as none.
 read_verdicts() {
-  local sha="$1" states state at
+  local sha="$1" states state at verified
   states="$(verify_statuses gh_read "${repo}" "${sha}" 2>"${err}")" ||
     fail "status read for ${sha} failed: $(head -n1 "${err}")"
   verdict=none
   verdict_at=""
   verdicts=""
-  while IFS=$'\t' read -r state at _; do
+  while IFS=$'\t' read -r state at verified; do
     [[ -n "${state}" ]] || continue
     [[ "${state}" =~ ^(success|failure|error)$ ]] || fail "unknown status state on ${sha}: ${state}"
     [[ "${at}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z$ ]] || fail "unreadable status time on ${sha}: ${at}"
     [[ "${verdict}" != none ]] || { verdict="${state}" && verdict_at="${at}"; }
-    verdicts+="{state: \"${state}\", at: \"${at}\"},"
+    [[ "${verified}" =~ ^(true|false)$ ]] || fail "unreadable status on ${sha}"
+    verdicts+="{state: \"${state}\", at: \"${at}\", verified: ${verified}},"
   done <<<"${states}"
 }
 
