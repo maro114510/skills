@@ -94,6 +94,22 @@ EOF
 
 On a failed person Issue, continue with the rest and report it in Step 6.
 
+### 5.3c Create each Verification Issue
+
+After every `Tn` and `Tn.m`. `--blocked-by` lists the real numbers of every `Tn` or `Tn.m` in its `blocked_by`. Never pass `--parent`. When any of those failed to be created, do not create the Verification Issue, because an open one starts verification as soon as its blockers close; report it in Step 6 instead.
+
+```bash
+gh issue create \
+  --repo <owner/repo> \
+  --title '<Vn title>' \
+  --blocked-by "<real numbers of every Tn or Tn.m in Vn's blocked_by>" \
+  --body-file - <<'EOF'
+<Vn body — Verification Issue shape, no tokens>
+EOF
+```
+
+On a failed Verification Issue, continue with the rest and report it in Step 6.
+
 ### 5.4 Substitute placeholders into each container Tn body
 
 Replace every `{{Tn.m}}` in the approved body with `#<number>`, or `(creation failed)` for a grandchild that failed in 5.3. Mechanical substitution only; no wording changes.
@@ -171,10 +187,10 @@ mutation($epicId: ID!, $tnId: ID!) {
 }'
 ```
 
-Blocked-by sets: each dependent `Tn` or `Tn.m` must list exactly its successful `depends_on` numbers, and each person Issue exactly its successful `blocked_by` numbers; failed IDs are intentionally omitted and reported in Step 6. A person Issue's `parent` must be null.
+Blocked-by sets: each dependent `Tn` or `Tn.m` must list exactly its successful `depends_on` numbers, each person Issue exactly its successful `blocked_by` numbers, and each Verification Issue exactly all of its `blocked_by` numbers; failed IDs are intentionally omitted and reported in Step 6. The `parent` of a person Issue and of a Verification Issue must be null.
 
 ```bash
-gh api graphql -f owner="<owner>" -f name="<name>" -F number=<dependent Tn, Tn.m, or person Issue number> -f query='
+gh api graphql -f owner="<owner>" -f name="<name>" -F number=<dependent Tn, Tn.m, person Issue, or Verification Issue number> -f query='
 query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) { parent { number } blockedBy(first: 100) { nodes { number } } }
