@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# The release workflow's guards and Release notes, as docs/design/release-flow.md defines them.
+# The Previous release, the release workflow's guards, and the Release notes, as docs/design/release-flow.md defines them.
 # Usage: release.sh guard <tag> <previous-release-tag>
 #        release.sh notes <tag> <previous-release-tag>
 #        release.sh bump <run-commit> <previous-release-tag>
+#        release.sh previous [<tag-being-released>]
 # Run in a checkout that holds the full history, the tags, and origin/main, with the cliff.toml to use.
-# Exit: 0 every guard holds, or the notes or the next version are printed; 1 a guard failed or a command failed, with the reason on stderr; 2 bad usage.
+# Exit: 0 every guard holds, or the notes, the next version, or the Previous release are printed; 1 a guard failed or a command failed, with the reason on stderr; 2 bad usage.
 set -uo pipefail
 
 npx_tag='#v[0-9]+\.[0-9]+\.[0-9]+'
@@ -173,16 +174,20 @@ bump() {
   echo "${next}"
 }
 
-[[ $# -eq 3 ]] || {
-  echo "Usage: release.sh guard|notes <tag> <previous-release-tag> | bump <run-commit> <previous-release-tag>" >&2
+# previous prints the tag of the Previous release, leaving out the tag $1 when one is given.
+previous() {
+  fail "previous is not implemented"
+}
+
+usage() {
+  echo "Usage: release.sh guard|notes <tag> <previous-release-tag> | bump <run-commit> <previous-release-tag> | previous [<tag-being-released>]" >&2
   exit 2
 }
-case "$1" in
-guard) guard "$2" "$3" ;;
-notes) notes "$2" "$3" ;;
-bump) bump "$2" "$3" ;;
-*)
-  echo "Usage: release.sh guard|notes <tag> <previous-release-tag> | bump <run-commit> <previous-release-tag>" >&2
-  exit 2
-  ;;
+
+case "${1-}:$#" in
+guard:3) guard "$2" "$3" ;;
+notes:3) notes "$2" "$3" ;;
+bump:3) bump "$2" "$3" ;;
+previous:1 | previous:2) previous "${2-}" ;;
+*) usage ;;
 esac
