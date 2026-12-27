@@ -126,6 +126,19 @@ field() { jq -r "$1" <<<"${output}"; }
   [ "$(field .step)" = stop ]
 }
 
+@test "unindented text between or after the items, which could hold a condition of another item, stops the run" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n\n**When offline**\n\n- second'
+  next_step
+  [ "$(field .step)" = stop ]
+  body=$'## Expected behavior\n\n- first\nWhen offline:\n- second'
+  next_step
+  [ "$(field .step)" = stop ]
+  body=$'## Expected behavior\n\n- first\n- second\n\nAll of the above apply only when logged out.'
+  next_step
+  [ "$(field .step)" = stop ]
+}
+
 @test "an open implementation Issue stops the run and is named" {
   blocker 3 COMPLETED
   blocker 4 open
