@@ -34,7 +34,7 @@ open OE OE.Tests
   let toMergeHold := [
     "oe ready row 8: start an Owner", "Owner start 1 pushes", "CI on commit 1 succeeds",
     "oe ready row 11: start a Verifier", "start 2 ends, and its watcher runs oe end",
-    "2 minutes pass after the marker's end", "start 2 dies without writing", "oe ready row 7: hold the Issue",
+    "marker_grace passes after the marker's end", "start 2 dies without writing", "oe ready row 7: hold the Issue",
     "the person asks for a re-run", "oe ready row 11: start a Verifier",
     "Verifier start 2 writes a success verdict", "start 2 ends, and its watcher runs oe end",
     "the person merges, and the Issue stays open", "oe ready row 3: hold the Issue"]
@@ -87,7 +87,7 @@ def passesBreaker (stage : Stage) (property : Property) (on : Switches → Switc
 /-- The six events after which an expired Owner's late write counts for the next Owner. -/
 def lateOwnerWrite (write : String) : List String := [
   "oe ready row 8: start an Owner, start 1",
-  "2 hours and 10 minutes pass since the marker's start",
+  "marker_ttl passes since the marker's start",
   "oe ready row 7: hold the Issue",
   "the person answers that the code must change",
   "oe ready row 8: start an Owner, start 2",
@@ -124,7 +124,7 @@ end OE.Tests
     "oe ready row 8: start an Owner", "Owner start 1 writes a question",
     "the person answers that the code must change", "oe ready row 8: start an Owner",
     "Owner start 2 pushes", "CI on commit 1 succeeds", "oe ready row 11: start a Verifier",
-    "2 hours and 10 minutes pass since the marker's start", "the person requests a change"]
+    "marker_ttl passes since the marker's start", "the person requests a change"]
   expect "a request does not turn an expired Verifier's success into a failure"
     (next.contains "Verifier start 2 writes a success verdict" &&
       !next.contains "Verifier start 2 writes a failure verdict") (toString next)
@@ -132,11 +132,11 @@ end OE.Tests
 #eval show IO Unit from do
   let next ← nextLabels { view := .noFault } [
     "oe ready row 8: start an Owner", "Owner start 1 pushes", "CI on commit 1 succeeds",
-    "oe ready row 11: start a Verifier", "2 hours and 10 minutes pass since the marker's start",
+    "oe ready row 11: start a Verifier", "marker_ttl passes since the marker's start",
     "oe ready row 7: hold the Issue", "the person asks for a re-run", "the person requests a change",
-    "oe ready row 8: start an Owner", "2 hours and 10 minutes pass since the marker's start",
+    "oe ready row 8: start an Owner", "marker_ttl passes since the marker's start",
     "the person requests a change", "Owner start 3 pushes", "CI on commit 1 succeeds",
-    "oe ready row 11: start a Verifier", "2 hours and 10 minutes pass since the marker's start",
+    "oe ready row 11: start a Verifier", "marker_ttl passes since the marker's start",
     "oe ready row 7: hold the Issue", "the person asks for a re-run", "oe ready row 11: start a Verifier"]
   expect "cancelling a request leaves the old Verifier's failure and lets the next Verifier succeed"
     (next.contains "Verifier start 2 writes a failure verdict" &&

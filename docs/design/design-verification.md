@@ -24,7 +24,7 @@ The model holds one Issue. It keeps what the three known defects, the draft stat
 | A distinct identity for each agent start, and results that carry the start that produced them | A late verdict counted for a newer Verifier start |
 | The order of events, with "newer than" read from that order and never from a flag set since a start | A re-run request stalled because an older working marker decided first |
 | An answer that asks for no code change | An answer that changes no code led to a dead end |
-| A clock that can differ between the host that writes a marker and GitHub | The marker's start time comes from the host, and the 2-minute grace after an end is about the size of a skew |
+| A clock that can differ between the host that writes a marker and GitHub | The marker's start time comes from the host, and `marker_grace` after an end is about the size of a skew |
 | Whether the PR is ready for review, whether the person made its latest conversion to a draft, and a success that verified nothing | The draft state's properties read them. The person's only draft action is converting the PR to a draft to hold it |
 | A merge whose closing reference leaves the Issue open, on a repository that deletes the branch on merge, whether the wait the person answers next is the hold for that merge, and an Owner that pushes after it | A merged PR whose branch GitHub deleted started an Owner on work that had merged |
 
