@@ -6,7 +6,7 @@ MARKETPLACE_MANIFEST := .claude-plugin/marketplace.json
 MANIFESTS := $(PLUGIN_MANIFEST) $(MARKETPLACE_MANIFEST)
 CLAUDE := claude
 
-.PHONY: help next-version check-version validate validate-plugin validate-portability validate-skill-descriptions validate-apm trace-starts release
+.PHONY: help next-version check-version validate validate-plugin validate-portability validate-skill-descriptions validate-apm release
 
 help: ## Show available commands.
 	@awk 'BEGIN { FS = ":.*##"; printf "Usage:\n  make <command>\n\nCommands:\n" } /^[a-zA-Z0-9_-]+:.*##/ { printf "  %-20s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -38,9 +38,6 @@ validate-skill-descriptions: ## Validate that each model-invocable skill descrip
 
 validate-apm: ## Verify APM deploys the skills portably (APM_TARGET=claude|codex|opencode, default all).
 	@tests/validate-apm.sh $(APM_TARGET)
-
-trace-starts: ## Print what each agent start did and cost, by run version (CLONES="<clone>...", on the host that ran them).
-	@scripts/trace-starts.sh $(CLONES)
 
 # The release script is taken from this checkout, not from the Run commit, whose tree may be older.
 RELEASE_SCRIPT := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))
