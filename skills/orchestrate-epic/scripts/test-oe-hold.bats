@@ -86,7 +86,7 @@ Answer in the orchestrate-epic session's conversation. The session records the a
   eval "${command}" >/dev/null
 
   [ "$(comment_count)" -eq 1 ]
-  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 4p)" = "PR #50 was closed without merging" ]
+  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 5p)" = "Decision: The pull request closed without merging: should work on this Issue continue?" ]
 }
 
 @test "in Japanese the hold has a Japanese heading" {
@@ -115,30 +115,32 @@ Answer in the orchestrate-epic session's conversation. The session records the a
 }
 
 @test "a hold for a merged PR names that PR on a hidden line after its marker, which oe ready's reason leaves out" {
-  run --separate-stderr bash "${oe}" hold o/r 5 "PR #50 merged; the Issue is still open"
+  run --separate-stderr bash "${oe}" hold o/r 5 --cause pr-merged --options AB --merged-pr 50 "PR #50 merged; the Issue is still open"
 
   [ "${status}" -eq 0 ]
-  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 1,3p)" = "<!-- oe:hold -->
+  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 1,4p)" = "<!-- oe:hold -->
+<!-- cause=pr-merged -->
 <!-- pr=50 -->
 ### The orchestrate-epic session holds this Issue for the person" ]
   run bash "${oe}" ready o/r 1
   IFS=$'\t' read -r n action reason _ <<<"${lines[0]}"
   [ "${n} ${action}" = "5 wait-answer" ]
-  [ "${reason}" = 'hold https://github.com/o/r/issues/5#issuecomment-1 has no answer yet:\nPR #50 merged; the Issue is still open' ]
+  [ "${reason%%\\n\\nContext*}" = 'hold https://github.com/o/r/issues/5#issuecomment-1 has no answer yet:\nDecision: The pull request merged and the Issue is still open: did the merge complete it?' ]
 }
 
 @test "a hold for a merged PR puts the PR's line after the session's" {
-  CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=ses-1 run --separate-stderr bash "${oe}" hold o/r 5 "PR #50 merged; the Issue is still open"
+  CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=ses-1 run --separate-stderr bash "${oe}" hold o/r 5 --cause pr-merged --options AB --merged-pr 50 "PR #50 merged; the Issue is still open"
 
   [ "${status}" -eq 0 ]
-  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 1,4p)" = "<!-- oe:hold -->
+  [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 1,5p)" = "<!-- oe:hold -->
 <!-- session=ses-1 harness=claude -->
+<!-- cause=pr-merged -->
 <!-- pr=50 -->
 ### The orchestrate-epic session holds this Issue for the person" ]
 }
 
-@test "a hold names no PR unless its reason is exactly the merged PR's" {
-  run --separate-stderr bash "${oe}" hold o/r 5 "PR #50 merged; the Issue is still open; PR #51 was closed without merging"
+@test "a hold written with a reason alone names no PR, even in the merged PR's wording" {
+  run --separate-stderr bash "${oe}" hold o/r 5 "PR #50 merged; the Issue is still open"
   [ "${status}" -eq 0 ]
   run --separate-stderr bash "${oe}" hold o/r 5 "PR #50 was closed without merging"
   [ "${status}" -eq 0 ]
