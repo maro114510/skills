@@ -50,14 +50,14 @@ line() {
 
 # Appends an oe ready line at time $1 that printed action $2 with reason $3 for Issue 5, with the fields in $4 over the defaults.
 printed() {
-  line ready "$1" "{epic: 1, lines: [{issue: 5, action: \"$2\", reason: \"$3\"}]} + (${4:-{\}})"
+  line ready "$1" "{epic: 1, lines: [{issue: 5, action: \"$2\", reason: \"$3\"}]} + (${4:-null})"
 }
 
 # Appends the oe start and oe end lines of start $1, launched at 07:10 and ended at 08:11, for role $2 and with
 # reason $3 as JSON. $4 and $5 are fields over the defaults of each.
 start_and_end() {
-  line start 07:10:00 "{issue: 5, start: \"$1\", role: \"$2\", reason: $3} + (${4:-{\}})"
-  line end 08:11:00 "{issue: 5, start: \"$1\", ended: \"exit:0\"} + (${5:-{\}})"
+  line start 07:10:00 "{issue: 5, start: \"$1\", role: \"$2\", reason: $3} + (${4:-null})"
+  line end 08:11:00 "{issue: 5, start: \"$1\", ended: \"exit:0\"} + (${5:-null})"
 }
 
 # Writes the run log of start $1, whose agent ran from 07:10:05 to 08:10:10 and left a line unfinished.
@@ -114,7 +114,7 @@ ticket_row() {
 
   [ "${status}" -eq 0 ]
   [ "$(grep -F "| ${start_a} |" <<<"${output}" | cut -d'|' -f2-4)" = " 2027-01-15T07:10:00Z | o/r#5 | owner " ]
-  [ "$(row "${start_a}")" = "111111111111 | dsh 1.0 | model-a | no PR yet | exit:0 | 1:00:05 | 13 | 50 | 700 | 9100 | push | 0:10:00 | 111111111111 |" ]
+  [ "$(row "${start_a}")" = "111111111111 | dsh | model-a | no PR yet | exit:0 | 1:00:05 | 13 | 50 | 700 | 9100 | push | 0:10:00 | 111111111111 |" ]
 }
 
 @test "a Verifier's start under Claude Code takes its reason from the line that named its head, and counts each answer once" {
@@ -141,7 +141,7 @@ ticket_row() {
   run --separate-stderr bash "${trace}" "${tmp}/clone"
 
   [ "${status}" -eq 0 ]
-  [ "$(row "${start_a}")" = "111111111111 | claude 1.0 | model-c | checks passed | exit:0 | 1:00:05 | 2 | 20 | 200 | 3000 | success verdict | 0:05:00 | 222222222222 |" ]
+  [ "$(row "${start_a}")" = "111111111111 | claude | model-c | checks passed | exit:0 | 1:00:05 | 2 | 20 | 200 | 3000 | success verdict | 0:05:00 | 222222222222 |" ]
 }
 
 @test "a start under OpenCode takes its model and tokens from the sessions of its worktree and time in the database" {
@@ -165,7 +165,7 @@ ticket_row() {
   run --separate-stderr bash "${trace}" "${tmp}/clone"
 
   [ "${status}" -eq 0 ]
-  [ "$(row "${start_a}" | cut -d'|' -f2-10)" = " opencode 1.0 | model-d | no PR yet | exit:0 | 1:00:05 | 3 | 3000 | 30000 | 330 " ]
+  [ "$(row "${start_a}" | cut -d'|' -f2-10)" = " opencode | model-d | no PR yet | exit:0 | 1:00:05 | 3 | 3000 | 30000 | 330 " ]
 }
 
 @test "a start that crossed an install, or whose lines name no version, has no run version and says why" {
@@ -258,12 +258,47 @@ EOF
   run --separate-stderr bash "${trace}" "${tmp}/clone"
 
   [ "${status}" -eq 1 ]
-  [ "$(row "${start_a}")" = "111111111111 | dsh 1.0 | no transcript | no PR yet | exit:0 | no run log | no transcript | no transcript | no transcript | no transcript | not read | no line printed it | no line printed it |" ]
+  [ "$(row "${start_a}")" = "111111111111 | dsh | no transcript | no PR yet | exit:0 | no run log | no transcript | no transcript | no transcript | no transcript | not read | no line printed it | no line printed it |" ]
   [ "$(ticket_row o/r#5)" = "| o/r#5 | 1 | 0 | owner, no PR yet: 1 | unknown | unknown | not read |" ]
   [ "$(sed -n '/^## Missing sources/,/^## Inputs/p' <<<"${output}" | grep '^- ')" = "- GitHub repos/o/r/issues/5/comments: the read failed
 - GitHub repos/o/r/issues/5: the read failed
 - run log issue-5-${start_a}.log: there is none
 - transcript of start ${start_a}: no transcript" ]
+}
+
+@test "a token class that some or all answers do not record says so instead of counting zero" {
+  start_and_end "${start_a}" owner '"no PR yet"'
+  run_log "${start_a}"
+  { dsh_user "${prompt}"; dsh_answer m1 model-a 1 20 null 4000; dsh_answer m2 model-a 2 null null 5000; } |
+    jq -c 'del(.data.usage[]? | nulls)' | dsh_session "${start_a}" main
+
+  run --separate-stderr bash "${trace}" "${tmp}/clone"
+
+  [ "$(row "${start_a}" | cut -d'|' -f7-10)" = " 3 | 20 over 1 of 2 answers | not recorded | 9000 " ]
+}
+
+@test "a start with an unreadable transcript shows no token sum, because the rest would read as its cost" {
+  start_and_end "${start_a}" owner '"no PR yet"'
+  run_log "${start_a}"
+  { dsh_user "${prompt}"; dsh_answer m1 model-a 1 20 300 4000; } | dsh_session "${start_a}" main
+  printf '{"type": "assistant/mess' | dsh_session "${start_a}" sub
+
+  run --separate-stderr bash "${trace}" "${tmp}/clone"
+
+  [ "${status}" -eq 1 ]
+  unreadable="a transcript is unreadable"
+  [ "$(row "${start_a}" | cut -d'|' -f3,7-10)" = " model-a | ${unreadable} | ${unreadable} | ${unreadable} | ${unreadable} " ]
+  [[ "${output}" == *"- transcript session-sub: it is unreadable"* ]] || false
+}
+
+@test "a Verifier's start whose judged head is unknown says so instead of claiming that no line printed it" {
+  printed 07:05:00 start-verifier "checks passed on ${head}"
+  start_and_end "${start_a}" verifier null
+
+  run --separate-stderr bash "${trace}" "${tmp}/clone"
+
+  unknown="unknown: no head in an end record"
+  [ "$(row "${start_a}" | cut -d'|' -f4,11-13)" = " ${unknown} | no end record | ${unknown} | ${unknown} " ]
 }
 
 @test "a clone with no version log is named as missing, and a clone given twice counts once" {
