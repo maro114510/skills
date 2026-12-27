@@ -58,6 +58,7 @@ gh skill install maro114510/skills --all --agent claude-code --scope user
 | `diagram-conventions` | Create or review a diagram in the right type's notation without adding or dropping meaning. |
 | `domain-master` | Review domain model and state-transition code for illegal states that bypass validation and for names or operations that misstate the business rules. |
 | `extreme-compact` | Compact writing down to its essential point without changing its meaning. |
+| `feature-verify` | Check a merged feature by having a fresh agent run the product, then close its Verification Issue, file a repair, or ask the owner. |
 | `frame-problem` | Frame a vague problem before implementation and converge on a direction. |
 | `implement` | Implement a change with quality first: ground it in the repository, test it, and self-review it before push. |
 | `locate` | Find the local worktree, branch, and current state for a pull request or Issue URL before working on it. |
