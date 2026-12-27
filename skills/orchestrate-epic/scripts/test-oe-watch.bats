@@ -674,9 +674,9 @@ SH
   real_perl="$(command -v perl)"
   gate="${tmp}/launch-gate"
   # This perl does not run the watcher until the test opens the gate, so the watcher is still being launched however
-  # loaded the host is.
-  printf '#!/usr/bin/env bash\n[[ "$*" != *oe-watch.sh* ]] || { while [ ! -e "%s" ]; do sleep 0.05; done; }\nexec "%s" "$@"\n' \
-    "${gate}" "${real_perl}" >"${tmp}/bin/perl"
+  # loaded the host is. It gives up once bats removes the test directory, so a failed test leaves no loop behind.
+  printf '#!/usr/bin/env bash\n[[ "$*" != *oe-watch.sh* ]] || { while [ ! -e "%s" ]; do [ -d "%s" ] || exit 1; sleep 0.05; done; }\nexec "%s" "$@"\n' \
+    "${gate}" "${tmp}" "${real_perl}" >"${tmp}/bin/perl"
   chmod +x "${tmp}/bin/perl"
   started="$(date +%s)"
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
