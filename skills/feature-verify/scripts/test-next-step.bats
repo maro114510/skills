@@ -115,6 +115,13 @@ field() { jq -r "$1" <<<"${output}"; }
   [ "$(field '.behaviors[1].text')" = $'second\n  - detail' ]
 }
 
+@test "a behavior under a subheading of the section is not left out" {
+  body=$'# Expected behavior\n\n- first\n\n## Errors\n\n- second\n\n# Notes\n\n- not a behavior'
+  blocker 3 COMPLETED
+  next_step
+  [ "$(field '.behaviors | map(.text) | join("|")')" = 'first|second' ]
+}
+
 @test "an open implementation Issue stops the run and is named" {
   blocker 3 COMPLETED
   blocker 4 open
