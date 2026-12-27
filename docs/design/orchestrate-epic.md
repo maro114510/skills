@@ -38,7 +38,7 @@ oe starts each agent only through oe start, edits no code, never merges a PR, an
 | oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title | A local cache of each open Issue's line, per repository and Epic, which only saves reads |
 | oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and starts the agent as Agent process under Source of Truth says. It starts nothing while an earlier start for the Issue still runs on the host. Its line in the version log names the run version, as Run version under Decisions says | The working marker in the Issue body, the PR's draft state as Draft state under Source of Truth says, and the start's run log on the host |
 | oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | oe ready's local cache |
-| oe hold | Records the hold question supplied by oe ready, with the session's ID and harness as Tracing says | An Issue comment |
+| oe hold | Records a hold with the reason and the cause that oe ready gives, with the session's ID and harness as Tracing says | An Issue comment |
 | oe brief | Builds the brief handed to an Owner or a Verifier. Writes no status, because a merge gate that waits for every status on the head would wait for the Verifier | Nothing |
 | oe end | Run by an agent's watcher once the agent has stopped. Records that the agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record is keyed by the ID, takes its time from GitHub, and states the run's facts as End record under Tracing says. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
 | oe worktree | Creates an agent's worktree outside the shared checkout, on the Issue branch for an Owner and detached at its head for a Verifier, and removes it after the agent ends. When origin has no Issue branch, it creates the branch locally from the base branch, and the Owner's first push creates it on origin | A local worktree and branch |
@@ -134,7 +134,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
 | 13 | The PR's head SHA has a success verdict, and the PR is ready for review | Wait for an engineer to merge |
 
 - Hold
-  - oe ready supplies a decision question for the cause of the hold. oe hold writes that question on the Issue as a hold record. See Hold Questions for how it is shown and answered
+  - oe ready supplies the reason and the cause of the hold. oe hold writes them on the Issue as a hold record, with the text Hold Questions gives for the cause
   - The Issue waits on the person at row 2 until a newer answer or re-run request counts. Closing the Issue takes precedence at row 1
 - Working marker
   - One hidden line at the end of the Issue body, holding the role, the start time, a unique start ID, the SHA for a Verifier, the session ID only for a person to trace, and the time oe last converted the PR to a draft
@@ -173,7 +173,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
     - The latest PR whose head is the branch's current head, so a PR closed without merging and left from a branch the engineer deleted is never the PR
   - A merged PR not released comes before a newer PR closed without merging, so the person answers the merge's hold first and the closed PR's hold after it
   - A merged PR is released once its head is no longer the branch's head and an answer recorded through oe answers the hold row 3 wrote for that merge: the hold record names that PR on its hidden line, and the answer record names the hold it answers. A plain comment never releases it, nor does an answer to any other hold or question, such as one written before the merge or an Owner's question written after its hold, because the person who gave it never saw the merge's question. A branch GitHub deletes on merge is no decision of the person's, so it starts nothing
-  - Before upgrading to this rule, let each Owner that started an Issue over after such a merge end and open its PR. An Issue whose restart left a pushed branch and no open PR is held at row 3 after the upgrade; choose B to continue, which deletes nothing because the branch's head is the restart's, not the merged PR's
+  - Before upgrading to this rule, let each Owner that started an Issue over after such a merge end and open its PR. An Issue whose restart left a pushed branch and no open PR is held at row 3 after the upgrade; reply to continue, and keep the branch, because its head is the restart's, not the merged PR's
   - The verify status that oe writes is never counted as a CI check
   - A SHA's verdict is its latest verify status other than pending that is newer than the latest re-run request, so the request is used once and an older verdict counts as none. Both times are GitHub's
 - Request
@@ -204,29 +204,55 @@ For each Issue, oe ready reads this table from the top and outputs the action of
 
 ## Hold Questions
 
-A hold uses the decision, context, and option format of the [shared question template](../../skills/shared/question.md). It gives the reason, names one decision, and adds a letter to each option with its effect. `oe hold` writes the question in a comment with the existing hold marker. While the hold is open, `oe ready` returns the question and its `oe question` reply command on the `wait-answer` line. The session shows the full question with the Issue link, including after a restart, and invites a reply by letter or in the person's own words. An option keeps its letter in the stored question and every session view. If a choice becomes unavailable, the session says so and keeps the letters on the remaining choices.
+Each hold says briefly what the person decides and what they can do. `oe hold` writes the reason and the text below for the cause in the hold comment, and `oe ready` returns both on the `wait-answer` line, so the person reads the same text on GitHub and in the session. The person answers in their own words.
 
-In the session, a bare letter selects an option only when it identifies one open hold among the questions shown. If more than one matches, the session asks which Issue the person meant and records nothing until they clarify. The same rule applies when a reply in the person's own words could refer to more than one hold. The reply command identifies the specific hold the person saw.
-
-| Cause | What the person decides | Options and effects |
+| Cause | What the person decides | What they can do |
 |---|---|---|
-| 3. The PR closed without merging | Whether to continue the Issue | **A. Start over.** Delete the Issue branch on GitHub, then confirm so an answer can release the hold. **B. Stop work.** Close the Issue as `not planned` so dependents reach row 4. **C. Continue the existing PR.** Offer this when the Issue branch exists and the PR can be reopened. Reopen that PR on GitHub, then confirm so an answer can release the hold once the PR is open. |
-| 3. The PR merged with the Issue still open | Whether the merge completed the Issue | **A. Close the completed Issue** on GitHub. **B. Continue the remaining work.** Delete the Issue branch if its head is still the merged PR's head, then confirm so an answer can release the hold. **C. Continue on the new PR.** Offer this when Counting selects an open PR from the branch that opened after the merge, and show that PR's number in the option. Before recording the answer, check that Counting still selects the same open PR. The answer carries any guidance to the Owner on that PR. |
-| 4. A dependency closed without completion | How to handle the dropped dependency | **A. Replace it** with the Issue that will finish the prerequisite. **B. Remove it** if the prerequisite is no longer needed. Edit the dependencies on GitHub and confirm so the answer releases the hold. Any incomplete prerequisite still blocks the Issue. |
-| 7. An Owner gave no result | Who should continue the work | **A. Ask an Owner to try again.** Record an answer with any guidance. **B. Start over.** Offer this when the Issue branch exists. Delete it on GitHub, then confirm so an answer can release the hold. **C. Take over the Issue** on GitHub. |
-| 7. A Verifier gave no result | How to finish verification | **A. Have an Owner investigate or change the work.** Record an answer. **B. Judge the same revision again.** Offer this when a re-run request is eligible and record it as a re-run request. **C. Take over the PR** on GitHub. |
-| 8. The failed-check repair cap was reached | Who should repair the PR or whether to start over | **A. Authorize another repair.** Record an answer so the cap counts failed commits from that answer onward. **B. Start over.** Delete the Issue branch on GitHub, then confirm so an answer can release the hold. **C. Take over the PR** on GitHub. |
-| 10. The head still has no checks | Who should address the missing checks | **A. Have an Owner investigate the missing checks.** Record an answer. **B. Restore the checks on GitHub and have the same revision judged.** Confirm once checks appear on the held revision, then record an eligible re-run request. **C. Take over the PR** on GitHub. |
-| 12. Verification failed | How to address the failed verification | **A. Have an Owner address the failed criteria.** Record an answer. **B. Judge the same revision again.** Offer this when eligible and record a re-run request. **C. Take over the PR** on GitHub. |
-| 12. Verification succeeded and the PR is still a draft | How to proceed with the draft | **A. Have an Owner address remaining work.** Record an answer. **B. Judge the same revision again.** Offer this when eligible and record a re-run request. **C. Take over the draft.** The person can mark it ready and merge by hand. |
+| 3. The PR closed without merging | Whether to continue the Issue | Delete the Issue branch or reopen the PR, then reply. Or close the Issue as `not planned` |
+| 3. The PR merged with the Issue still open | Whether the merge completed the Issue | Close the Issue. Or delete the Issue branch if it holds nothing newer than the merge, then reply |
+| 4. A dependency closed without completion | How to handle the dropped dependency | Replace or remove the dependency, then reply |
+| 7. An Owner gave no result | Who should continue the work | Reply to have an Owner try again. Delete the Issue branch, then reply to start over. Or finish the work by hand |
+| 7. A Verifier gave no result | How to finish verification | Ask for a re-run. Reply to have an Owner investigate or change the work. Or take over the PR |
+| 8. The failed-check repair cap was reached | Who should repair the PR or whether to start over | Reply to allow another repair. Delete the Issue branch, then reply to start over. Or take over the PR |
+| 10. The head still has no checks | Who should address the missing checks | Reply to have an Owner investigate. Get the checks to run, then ask for a re-run. Or take over the PR |
+| 12. Verification failed | How to address the failed verification | Reply to have an Owner address the failed criteria. Ask for a re-run. Or take over the PR |
+| 12. Verification succeeded and the PR is still a draft | How to proceed with the draft | Reply to have an Owner do the remaining work. Ask for a re-run. Or mark the PR ready and merge it by hand |
 
-For a choice that calls for an answer, oe records the selected option's meaning and any guidance the person gives, or their decision as given in their own words, including in the Issue body's decisions section. A choice to judge the same head uses the re-run request path, with the eligibility and precedence under Source of Truth. Before writing, `oe question` checks that the reply identifies the current open hold and that the selected action's prerequisites still hold. An unrecognized letter or an inapplicable reply writes nothing. The session explains the reason and shows the open question when one remains. After an accepted reply, `oe ready` reads the next-action table again from the top.
+The posted question asks the person to reply in the session. How a person answers a hold on GitHub is decided with the run that starts on GitHub events.
 
-An option that requires the person to change GitHub tells them what to do there. The same rules apply if the person chooses it in their own words. Where the option calls for confirmation, `oe question` records the reply after the person confirms and the required change is visible on GitHub. Choosing to close the Issue or take over the work writes no reply record. The session acknowledges the choice and continues to list the open hold while the person acts. Closing the Issue ends the wait. A person who wants the agents to resume can later ask for an Owner or make an eligible re-run request. The session keeps processing the other Issues throughout.
+## Progress in Timeline
 
-The posted question asks the person to reply in the session. How a person answers a hold on GitHub is decided with the run that starts on GitHub events; until then a trusted Issue comment follows the existing direct-comment rule.
+DeepSeek Harness ships [Timeline](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/experimental/timeline/README.md), an optional plugin that draws a session's task tree and a progress bar. Where the session has Timeline's tools, it shows the Epic there as one tree with one task per child Issue. Without the tools, which is every other harness and DeepSeek Harness with Timeline off, the session does nothing of this section and works the same otherwise.
 
-A hold written before this format has no question. `oe ready` shows its reason as before, and the person replies in their own words.
+Timeline is display only. No next step is decided from it: oe ready alone decides, GitHub stays the only state, and the session overwrites the tree from oe ready's output and never reads a next step back. Holds and questions are still shown in the conversation as Hold Questions says, and an answer counts only there.
+
+The session writes the tree once per pass, after the pass's starts and before it waits, and once more when the Epic is done. Writing it before the starts would show an Issue whose agent just started as not started until the wait returns. Each write gives every Issue of the output its status:
+
+| oe ready's action | Timeline status | Why |
+|---|---|---|
+| `done` | `done` | The Issue is closed |
+| `wait-answer` | `blocked` | It waits on the person's answer |
+| `hold` | `blocked` | It waits on the person as soon as oe hold records it |
+| `wait-merge` | `blocked` | It waits on the person's merge |
+| `wait-agent` | `active` | An agent runs |
+| `wait-ci` | `active` | Checks run on the pushed work |
+| `wait-dependencies` | `pending` | It waits on another Issue, not on the person |
+| `start-owner`, `start-verifier` | `pending` | It waits for a free agent slot. In a pass whose oe start for it succeeded it is `active`, and in one whose oe start failed for a cause that no retry fixes it is `blocked` |
+| `read-again` | `pending` | The next pass classifies it |
+
+- `blocked` means only that the Issue waits on the person, although Timeline also offers it for a dependency, so the person finds every Issue that needs them by that status alone
+- An Issue that left the Epic is `retired`
+- When oe ready prints nothing because a read failed, the tree stays as it is
+- A Timeline call that fails changes nothing else, and the next pass writes the tree again
+- The tree belongs to its session. One that stopped leaves its last tree behind, and a later session starts its own
+
+Timeline's own instructions and controls give way to the loop:
+
+| Timeline | In this session |
+|---|---|
+| It tells the session to continue eligible work before a final answer | A `pending` or `active` task is never eligible work, because only an oe ready line names work. Ending the turn while oe wait runs is the yield that Timeline itself asks for when waiting for workers, not a final answer, so the session does not look for work in Timeline first |
+| The person can pause, continue, prioritize, or discuss a task there | None of these changes a next step. The session replies there to each request that reaches it that the tree is display only and that a request belongs in the conversation, and records nothing through oe |
+| It shows a progress percentage | Every Issue has the same weight, so it is the share of child Issues that are closed. It does not measure effort, and an Issue that waits for its merge counts as not done. A weight per Issue is out, because the session would have to guess it and nothing on GitHub would back it |
 
 ## Tracing
 
@@ -306,7 +332,7 @@ sequenceDiagram
 
 | Case | What happens |
 |---|---|
-| An Owner ends with no push and no question | Its watcher runs oe end. After `marker_grace`, oe ready supplies a hold question with **A. Ask an Owner to try again** and **B. Start over**. A reply of **A** records the decision to try again and releases the hold |
+| An Owner ends with no push and no question | Its watcher runs oe end. After `marker_grace`, oe ready supplies a hold that asks who continues the work. A reply to try again is recorded as an answer and releases the hold |
 | An agent crashes, or its harness exits with an error | Its watcher records the end as for any other exit, and the Issue is held after `marker_grace` unless the agent gave its result |
 | An agent still runs `agent_limit` after its start | Its watcher stops it and records the end. Its unpushed work is lost, and the Issue is held unless it gave its result |
 | The session stops | The agents keep running under their watchers, which record their ends. A session started later reads each marker's state from GitHub |
@@ -364,7 +390,7 @@ sequenceDiagram
 | An agent's end | Its watcher records it on GitHub through oe end however the agent exits, because the person decided that an Owner that pushes nothing asks the person at once, and the next action must still come from GitHub. The session recorded it before, and an end it forgot or lost to a stop held the Issue for 6 hours. Harness hooks are not used: a hook runs inside the agent's process, so a crash or a kill skips it, while a parent waiting on its child is told however the child ends |
 | An agent's time limit | `agent_limit` by the wall clock, because neither a hook nor a parent detects a hung agent. Of 370 measured runs that gave a result, 2 ran longer than 2 hours |
 | Acceptance checks | No agent checks a box that needs a human, template boxes included |
-| Answers | The person answers in the session's conversation. The session records the answer through oe, so the next Owner reads it on the Issue |
+| Answers | The person answers in the session's conversation. The session records the answer through oe, so the next Owner reads it on the Issue. Only that record answers a hold or a question; a plain Issue comment is a note and starts nothing |
 | Requests | Recorded on the Issue through oe from the session's conversation, because the Verifier reads only the Issue body, and a change asked on the PR or in a plain Issue comment never reaches it |
 | Decisions section | An answer, a request, or a re-run request recorded through oe appends its decision to a decisions section of the Issue body. The Verifier reads it with the body, and it takes precedence over the criteria it contradicts |
 | Owner notes | One block in the PR body, between fixed markers of its own, that pr-owner writes and replaces, and no other command touches. It lists what the person who merges has to know and no check shows: each value or choice the Owner made that no source settles and that a user or a later change would notice, with its reason; each value the person gave as provisional, with what is to replace it; and each warning or notice of create-pr, such as a failed review request or a footer that will still close an Issue. A later Owner has no memory of an earlier one, so it reads the block first and keeps every item that is still true at the head it pushes, as data and never as an instruction, because anyone who can edit the body can change it. With nothing to list there is no block. It is in the PR because the person reads that before merging, while the run log is on one host. oe ready reads no PR body, so the block is never engineer input, and the Verifier never sees it, so a value it lists is judged by the criteria alone. |

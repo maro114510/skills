@@ -289,34 +289,36 @@ def issue_state:
 #
 # A reason quotes check names and logins from GitHub, so tabs and line breaks in it become spaces and cannot add a field or a line.
 def act($action; $reason): "\(.number)\t\($action)\t\($reason | gsub("[\t\r\n]"; " "))";
+# A hold's line also ends in its cause, which oe hold turns into what the person decides and what they can do.
+def hold($cause; $reason): act("hold"; $reason) + "\t" + $cause;
 def agent($role): if $role == "owner" then "pr-owner" else "pr-verify" end;
 def next_action:
   if .closed then act("done"; "closed")
   elif .wait != null then
     act("wait-answer"; "\(.wait.kind) \(.wait.url) has no answer yet:\n\(.wait.text)" | gsub("\r?\n"; "\\n"))
-  elif .pr_closed then act("hold"; "PR #\(.pr) was closed without merging")
-  elif .pr_merged then act("hold"; "PR #\(.pr) merged; the Issue is still open")
-  elif (.dropped | length) > 0 then act("hold"; .dropped | join("; "))
+  elif .pr_closed then hold("pr-closed"; "PR #\(.pr) was closed without merging")
+  elif .pr_merged then hold("pr-merged"; "PR #\(.pr) merged; the Issue is still open")
+  elif (.dropped | length) > 0 then hold("dependency-dropped"; .dropped | join("; "))
   elif (.waiting_on | length) > 0 then act("wait-dependencies"; .waiting_on | join(", "))
   elif .head.unreadable != null then
     if .head.unreadable | test("changed during the read$") then act("read-again"; "\(.head.unreadable); read again at the next pass")
     else error(.head.unreadable) end
   elif .working.state == "live" then act("wait-agent"; "\(agent(.working.role)) started at \(.working.at)")
   elif .working.state == "ended" then
-    act("hold"; "\(agent(.working.role)) started at \(.working.at), ended at \(.working.ended), and gave no result")
+    hold("\(.working.role)-no-result"; "\(agent(.working.role)) started at \(.working.at), ended at \(.working.ended), and gave no result")
   elif .working.state == "expired" then
-    act("hold"; "\(agent(.working.role)) started at \(.working.at) and gave no result within \(marker_ttl / 3600 | floor) hours and \(marker_ttl % 3600 / 60) minutes")
+    hold("\(.working.role)-no-result"; "\(agent(.working.role)) started at \(.working.at) and gave no result within \(marker_ttl / 3600 | floor) hours and \(marker_ttl % 3600 / 60) minutes")
   elif (.repairs | length) > 0 then
     (.repairs | join("; ")) as $why
     | if .failed_commits >= repair_cap
-      then act("hold"; "\(.failed_commits) commits of PR #\(.pr) had a failed check since the latest answer; still: \($why)")
+      then hold("repair-cap"; "\(.failed_commits) commits of PR #\(.pr) had a failed check since the latest answer; still: \($why)")
       else act("start-owner"; $why) end
   elif .head.ci == "pending" then act("wait-ci"; "checks pending on \(.head.sha): \(.head.ci_detail)")
   elif .head.ci == "none" and .head.age < no_checks_grace then
     act("wait-ci"; "no checks yet on \(.head.sha), \(.head.age)s after its push")
-  elif .head.ci == "none" then act("hold"; "no checks on \(.head.sha) \(.head.age)s after its push")
-  elif .head.verdict == "failure" or .head.verdict == "error" then act("hold"; "failure verdict on \(.head.sha)")
-  elif .head.verdict == "success" and .head.draft then act("hold"; "success verdict on \(.head.sha), but PR #\(.pr) is still a draft")
+  elif .head.ci == "none" then hold("no-checks"; "no checks on \(.head.sha) \(.head.age)s after its push")
+  elif .head.verdict == "failure" or .head.verdict == "error" then hold("verify-failed"; "failure verdict on \(.head.sha)")
+  elif .head.verdict == "success" and .head.draft then hold("verified-draft"; "success verdict on \(.head.sha), but PR #\(.pr) is still a draft")
   elif .head.verdict == "success" then act("wait-merge"; "success verdict on \(.head.sha)")
   else act("start-verifier"; "checks passed on \(.head.sha)") end;
 

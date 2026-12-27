@@ -615,7 +615,7 @@ JSON
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = hold ]
   [ "$(field_of 5 3)" = "PR #50 was closed without merging" ]
-  [ "$(field_of 5 4)" = "bash '${oe}' hold o/r 5 'PR #50 was closed without merging'" ]
+  [ "$(field_of 5 4)" = "bash '${oe}' hold o/r 5 'PR #50 was closed without merging' pr-closed" ]
 }
 
 @test "an open Issue whose PR merged at the branch's current head is held" {
@@ -657,7 +657,7 @@ JSON
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = hold ]
   [ "$(field_of 5 3)" = "PR #50 merged; the Issue is still open" ]
-  [ "$(field_of 5 4)" = "bash '${oe}' hold o/r 5 'PR #50 merged; the Issue is still open'" ]
+  [ "$(field_of 5 4)" = "bash '${oe}' hold o/r 5 'PR #50 merged; the Issue is still open' pr-merged" ]
 }
 
 @test "the hold of a merged PR whose branch is gone waits for an answer until one is recorded" {
@@ -713,7 +713,7 @@ JSON
   [ "$(field_of 5 3)" = "PR #50 merged; the Issue is still open" ]
 }
 
-@test "a plain comment never releases a merged PR" {
+@test "a trusted plain comment on the hold of a merged PR leaves the Issue waiting on the person" {
   github <<JSON
 {"issues": [{"number": 5, "pull_requests": [{"number": 50, "state": "merged", "opened": "07:10", "merged": "07:40"}],
   "comments": [$(merge_hold 50 07:50), {"by": "OWNER", "at": "07:55", "body": "Please carry on."}]}]}
@@ -722,8 +722,7 @@ JSON
   run bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = hold ]
-  [ "$(field_of 5 3)" = "PR #50 merged; the Issue is still open" ]
+  [ "$(action_of 5)" = wait-answer ]
 }
 
 @test "an answer to a hold written before the merge never releases a merged PR" {
@@ -1587,7 +1586,7 @@ JSON
     "branch": true,
     "comments": [
       {"by": "OWNER", "at": "07:02", "body": "<!-- oe:question -->\nWhich option?"},
-      {"by": "MEMBER", "at": "07:03", "body": "Use option A"}
+      {"by": "MEMBER", "at": "07:03", "body": "<!-- oe:answer -->\nUse option A"}
     ],
     "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}, "verdicts": ["success"]}]
   }]
@@ -1600,7 +1599,7 @@ JSON
   [ "$(action_of 5)" = wait-merge ]
 }
 
-@test "a trusted comment answering a question after the head's push gets an Owner" {
+@test "a trusted plain comment on a question after the head's push leaves the Issue waiting on the person" {
   github <<'JSON'
 {
   "issues": [{
@@ -1618,7 +1617,7 @@ JSON
   run bash "${oe}" ready o/r 1
 
   [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-owner ]
+  [ "$(action_of 5)" = wait-answer ]
 }
 
 @test "the third commit of the PR with a failed check holds the Issue" {

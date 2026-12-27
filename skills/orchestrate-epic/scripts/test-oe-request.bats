@@ -409,7 +409,7 @@ $(marker owner 07:20)" '[{"by": "OWNER", "at": "07:30", "body": "<!-- oe:answer 
     {issues: [
       {number: 5, branch: true, comments: [$hold]},
       {number: 6, branch: true, body: $owner, pull_requests: pr(60; [])},
-      {number: 7, branch: true, body: $owner, comments: [$hold, {by: "OWNER", at: "07:35", body: "Try again"}],
+      {number: 7, branch: true, body: $owner, comments: [$hold, {by: "OWNER", at: "07:35", body: "<!-- oe:answer -->\nTry again"}],
         pull_requests: [pr(70; [])[0] + {committed: "07:50", no_activity: true}]},
       {number: 8, branch: true, body: $judged, pull_requests: pr(80; ["success"])},
       {number: 9, branch: true, body: $rejudging, comments: [$hold, {by: "OWNER", at: "07:40", body: "<!-- oe:rerun -->\nAgain"}],
