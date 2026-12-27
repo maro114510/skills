@@ -39,7 +39,7 @@ Usage: oe ready <owner/repo> <epic-number>
        oe start owner <owner/repo> <issue-number> [<reason>]
        oe start verifier <owner/repo> <issue-number>
        oe end <owner/repo> <issue-number> <start-time> <start-id>
-       oe hold <owner/repo> <issue-number> <reason>
+       oe hold <owner/repo> <issue-number> <reason> [<cause>]
        oe question <owner/repo> <issue-number> < question
        oe question <owner/repo> <issue-number> --answer <reply>
        oe question <owner/repo> <issue-number> --rerun [<decision>]

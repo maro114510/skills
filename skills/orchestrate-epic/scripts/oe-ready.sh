@@ -239,16 +239,16 @@ shell_quote() {
 # A command is complete and quoted, so a session that lost SKILL.md can run it as printed.
 # The answer command ends in <reply>, which the session replaces with the person's reply, quoted.
 with_commands() {
-  local n action reason command title lines=""
-  while IFS=$'\t' read -r n action reason; do
+  local n action reason cause command title lines=""
+  while IFS=$'\t' read -r n action reason cause; do
     [[ -n "${n}" ]] || continue
     # A command runs as printed, so a line that is not exactly what classify writes fails the read instead.
-    [[ "${n}" =~ ^[1-9][0-9]*$ && "${action}" =~ ^[a-z-]+$ && "${reason}" != *$'\t'* ]] ||
+    [[ "${n}" =~ ^[1-9][0-9]*$ && "${action}" =~ ^[a-z-]+$ && "${cause}" =~ ^[a-z-]*$ ]] ||
       fail "unexpected line for Issue ${n}"
     case "${action}" in
     start-owner) command="bash $(shell_quote "${dir}/oe") start owner ${repo} ${n} $(shell_quote "${reason}")" ;;
     start-verifier) command="bash $(shell_quote "${dir}/oe") start verifier ${repo} ${n}" ;;
-    hold) command="bash $(shell_quote "${dir}/oe") hold ${repo} ${n} $(shell_quote "${reason}")" ;;
+    hold) command="bash $(shell_quote "${dir}/oe") hold ${repo} ${n} $(shell_quote "${reason}") ${cause}" ;;
     wait-answer) command="bash $(shell_quote "${dir}/oe") question ${repo} ${n} --answer <reply>" ;;
     *) command="" ;;
     esac
