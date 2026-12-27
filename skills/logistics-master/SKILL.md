@@ -42,7 +42,7 @@ Each line is a belief to test against the target and the current source, never a
 5. Mark every question as blocking when a wrong answer makes the design unlawful, cannot be undone after go-live, or loses stock or money at scale. Include every blocker in the blocking questions section. If the report opens with a summary, list at most five blockers there, ordered by cost and irreversibility.
 6. For each blocking question, use whoever or whatever can settle it.
    - If the target or a supplied document answers it, cite the relevant text. If an agreement or person must supply a missing term or fact, mark it `open` and name the agreement or responsible person and the answer needed.
-   - If a public document can answer it, open the index file and search with the row's search words. On the issuer's own site, prefer the listing that identifies the applicable edition and variant. Open that document and quote the line with its location. The allowed moves are one more search with the document's exact title and the links on the issuer's pages that the search found. Once those are spent, mark the question `not checked` if you have not read the applicable text. Record the searches and any fetches tried. A failed or garbled fetch is not retried. Questions that rest on one document share its search and fetch. When no row holds the concept, search for the document that defines it. Never guess a URL or start from a home page. With no search tool, fetch a search engine's result page for the same words, such as Yahoo! JAPAN's.
+   - If a public document can answer it, look it up as Lookup in `references/source-research.md` says.
    - For questions that can wait, the index row is enough to raise the question.
 7. Check each blocker before reporting. It must cite the target or an applicable `Source`, be `open` with the agreement or responsible person and answer needed, or be `not checked` with the searches and any fetches tried for the public source. Return to step 6 for any blocker missing this information.
 8. Report in the shape below, in the user's language.
@@ -63,15 +63,16 @@ Each line is a belief to test against the target and the current source, never a
 
 ## Sources
 
-- A statement is one of three kinds, and never passes as another. `Source` quotes the applicable text read in this session and gives its location. Confirm the edition, variant, and effective date where they affect the claim. A `Lead` records what to check when the applicable text was not read. A `Proposal` is yours, with the condition under which it is wrong.
-- A `Lead` raises a question and never supports a finding. Report it rather than stay silent, and say what to confirm.
-- Never state from memory a number, date, threshold, or conclusion about law, standard terms, or accounting. The target's own figures are the target's. Law and accounting end as a question to counsel, the regulator's desk, the accountant, or the provider's contract, with the document to bring.
+Read `references/source-research.md` in full before the first search or fetch of a run, whichever section sent you here. It holds the lookup, how to read a page that will not open, and what makes a statement a `Source`, a `Lead`, or a `Proposal`.
+These hold even when that file was not read:
+
 - Never put the reviewed party's names, figures, or plans into a search query.
-- Identify an amendment, summary, older edition, wrong variant, or third-party explainer for what it is. If the search finds only material that does not establish the applicable text, leave the claim `not checked`.
-- A PDF the fetch tool returns without text: run `pdftotext -layout` on the file it saved, or download it to a temporary directory first.
-- A page that refuses the fetch or returns garbled text: say so, and the row stays a `Lead`.
-- Quote only text you read yourself. What a helper agent reports is a `Lead`, however exact it looks, until you read the file it fetched.
-- A Japanese statute: `https://laws.e-gov.go.jp/api/2/laws?law_title=<title>` finds it, and `https://laws.e-gov.go.jp/api/2/law_data/<law number>` returns its text.
+- Never submit a form that asks for company or contact details to reach a document. Mark the question `not checked`.
+- Never call a document a `Source` when its text was not read in this session.
+
+These are this domain's own:
+
+- Never state from memory a number, date, threshold, or conclusion about law, standard terms, or accounting. The target's own figures are the target's. Law and accounting end as a question to counsel, the regulator's desk, the accountant, or the provider's contract, with the document to bring.
 
 ## Report
 
