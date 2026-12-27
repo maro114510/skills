@@ -232,7 +232,7 @@ A hold written before this format has no question. `oe ready` shows its reason a
 
 DeepSeek Harness ships [Timeline](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.4/packages/experimental/timeline/README.md), an optional plugin that draws a session's task tree and a progress bar. Where the session has Timeline's tools, it shows the Epic there as one tree with one task per child Issue. Without the tools, which is every other harness and DeepSeek Harness with Timeline off, the session does nothing of this section and works the same otherwise.
 
-Timeline is display only. No next step is decided from it: oe ready alone decides, GitHub stays the only state, and the session overwrites the tree from oe ready's output and never reads a next step back. Holds and questions are still shown in the conversation as Hold Questions says, and an answer counts only there or on GitHub.
+Timeline is display only. No next step is decided from it: oe ready alone decides, GitHub stays the only state, and the session overwrites the tree from oe ready's output and never reads a next step back. Holds and questions are still shown in the conversation as Hold Questions says, and an answer counts only there.
 
 The session writes the tree once per pass, after the pass's starts and before it waits, and once more when the Epic is done. Writing it before the starts would show an Issue whose agent just started as not started until the wait returns. Each write gives every Issue of the output its status:
 
