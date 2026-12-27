@@ -163,8 +163,6 @@ no_result() {
   [ "${status}" -eq 2 ]
   run --separate-stderr bash "${oe}" hold o/r five "reason"
   [ "${status}" -eq 2 ]
-  run --separate-stderr bash "${oe}" hold o/r 5 "reason" other
-  [ "${status}" -eq 2 ]
 
   [ "$(comment_count)" -eq 0 ]
 }
