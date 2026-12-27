@@ -6,7 +6,8 @@ This skill runs only `gh` commands, keeping its command surface narrow and predi
 
 - Never add a top-level variable assignment, function, loop, or non-`gh` utility such as `mktemp`, `awk`, `printf`, `echo`, `grep`, or `cat`.
 - A command that does not start with `gh` falls outside this contract. The one exception is Step 0's `lang.sh`, run directly because its path differs per install.
-- Keep Issue bodies inline via heredoc rather than writing them to files.
+- Write each body with your file-writing tool, the one step here besides `gh`, and pass its file. Never put a body in shell command text, including a heredoc, because a line in it can end the command and run the rest.
+- Choose the file's path yourself: a new file for every command, outside any repository, in the scratch directory your harness gives you or else `/tmp`, named `<owner>-<repo>-<8 random characters>-<Tn or other id>.md`. Choose another name when the file exists. Leave the files there, because removing one takes a non-`gh` command.
 
 ## Step 5: Creating Issues
 
@@ -35,9 +36,7 @@ Every title goes in single quotes, so the shell expands nothing in it, such as a
 gh issue create \
   --repo <owner/repo> \
   --title '<Epic title>' \
-  --body-file - <<'EOF'
-<Epic body, {{Tn}} placeholders as approved in Step 4>
-EOF
+  --body-file "<Epic body file>"
 ```
 
 ### 5.2 Create every Tn in wave order
@@ -50,9 +49,7 @@ gh issue create \
   --title '<Tn title>' \
   --parent <Epic number> \
   --blocked-by "<real numbers of every Tm in TN's depends_on, comma-separated, e.g. 101,102>" \
-  --body-file - <<'EOF'
-<Tn body — leaf shape, or container shape with {{Tn.m}} tokens still in place>
-EOF
+  --body-file "<Tn body file>"
 ```
 
 Record each number before the next create. On a failed `Tn`:
@@ -71,9 +68,7 @@ gh issue create \
   --title '<Tn.m title>' \
   --parent <container Tn's number> \
   --blocked-by "<real numbers of every sibling Tn.m in this Tn.m's depends_on>" \
-  --body-file - <<'EOF'
-<Tn.m body — leaf shape, no tokens>
-EOF
+  --body-file "<Tn.m body file>"
 ```
 
 On a failed `Tn.m`, continue with the rest; the container is still updated. Report it in Step 6 and drop it from later siblings' `--blocked-by`.
@@ -87,9 +82,7 @@ gh issue create \
   --repo <owner/repo> \
   --title '<Pn title>' \
   --blocked-by "<real numbers of every Tn or Tn.m in Pn's blocked_by>" \
-  --body-file - <<'EOF'
-<Pn body — person shape, no tokens>
-EOF
+  --body-file "<Pn body file>"
 ```
 
 On a failed person Issue, continue with the rest and report it in Step 6.
@@ -103,9 +96,7 @@ gh issue create \
   --repo <owner/repo> \
   --title '<Vn title>' \
   --blocked-by "<real numbers of every Tn or Tn.m in Vn's blocked_by>" \
-  --body-file - <<'EOF'
-<Vn body — Verification Issue shape, no tokens>
-EOF
+  --body-file "<Vn body file>"
 ```
 
 On a failed Verification Issue, continue with the rest and report it in Step 6.
@@ -117,9 +108,7 @@ Replace every `{{Tn.m}}` in the approved body with `#<number>`, or `(creation fa
 ```bash
 gh issue edit <container Tn's number> \
   --repo <owner/repo> \
-  --body-file - <<'EOF'
-<container Tn body, with every {{Tn.m}} replaced by #<number> or "(creation failed)">
-EOF
+  --body-file "<substituted container Tn body file>"
 ```
 
 Update every container before 5.5, so the Epic substitution never reaches past a `Tn` body.
@@ -131,9 +120,7 @@ Replace every `{{Tn}}` in the approved Epic body with `#<number>`, or `(creation
 ```bash
 gh issue edit <Epic number> \
   --repo <owner/repo> \
-  --body-file - <<'EOF'
-<Epic body, with every {{Tn}} replaced by #<number> or "(creation failed)">
-EOF
+  --body-file "<substituted Epic body file>"
 ```
 
 ### 5.6 Verify sub-issue and blocked-by relations against GitHub

@@ -85,7 +85,7 @@ Write each reference from `== issues` in the description. Use each title for the
 
 Do not write the title or description yourself, even when you know how: a fresh session writes them, with Steps 2, 3.1, 3.2, and 4 and `references/description.md` as its rules. Do not read `references/description.md` unless the script fails.
 
-1. Write a note to a temporary file outside the worktree, holding only facts you established: what changed, what was deferred, why, the alternatives rejected, and what was verified and what was not. Write no draft of the description.
+1. Write a note with your file-writing tool to a temporary file outside the worktree, holding only facts you established: what changed, what was deferred, why, the alternatives rejected, and what was verified and what was not. Write no draft of the description.
 2. Run this in the worktree, with your harness, `claude`, `codex`, `opencode`, or `dsh`, and Step 1's argument tokens:
 
    ```bash
@@ -125,19 +125,19 @@ Choose metadata from Step 1's output, without running any other command or askin
 
 Run this as one call. Never run `gh pr create` directly, and never stop after showing the command. Paste Step 1's `== create flags` line verbatim as `<create flags>`. The push has no `-u`, because `-u` writes `.git/config`.
 
+Write the description with your file-writing tool into a unique temporary file outside the worktree, from `mktemp`. Never put it in shell command text, including a heredoc, `echo`, or `printf`, because a line in it can end the command and run the rest.
+
 Pass the title in single quotes, so the shell expands nothing in it, such as a backtick-quoted name or `$(cmd)`; write a `'` inside the title as `'\''`:
 
 ```bash
 git push origin <current-branch> &&
   bash <skill-dir>/scripts/create-linked-pr.sh \
     --title '<title>' \
-    --body-file - \
+    --body-file "<description file>" \
     <create flags> \
-    --web <<'EOF'
-<description>
-EOF
+    --web
 ```
 
 **6.2 Handle the result**
 
-After the 6.1 command exits, read `<skill-dir>/references/result.md` in full and act on its exit code as it says.
+After the 6.1 command exits, read `<skill-dir>/references/result.md` in full and act on its exit code as it says. Remove the description file after the last run, whatever the result, because a rerun of the 6.1 command reads it again.
