@@ -40,14 +40,6 @@ It installs the exact release tag named below.
 npx --yes skills add 'maro114510/skills#v1.2.0' --agent claude-code --skill '*' --global --yes
 ```
 
-### GitHub CLI
-
-It installs the latest release.
-
-```sh
-gh skill install maro114510/skills --all --agent claude-code --scope user
-```
-
 ## Skills
 
 | Skill | Goal |
