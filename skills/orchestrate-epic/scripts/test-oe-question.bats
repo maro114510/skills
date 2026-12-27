@@ -273,8 +273,8 @@ action_of_5() {
   done
 }
 
-@test "a re-run request that oe question writes ends the hold's wait in oe ready, so the failed head gets a Verifier again" {
-  issue_with_pr "" "${hold_on_failure}" '["failure"]'
+@test "after a trusted plain comment on a hold, a re-run request that oe question writes ends the wait in oe ready, so the failed head gets a Verifier again" {
+  issue_with_pr "" "${hold_on_failure%]}, {\"by\": \"OWNER\", \"at\": \"07:40\", \"body\": \"Not yet\"}]" '["failure"]'
   [ "$(action_of_5)" = wait-answer ]
 
   run bash "${oe}" question o/r 5 --rerun
