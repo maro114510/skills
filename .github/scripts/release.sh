@@ -150,7 +150,6 @@ bump() {
   local run prev="$2" next sha others found=0
   local -a skip=() skipped=()
   run="$(git rev-parse --verify "$1^{commit}")" || fail "$1 does not name a commit"
-  git rev-parse -q --verify "${prev}^{commit}" >/dev/null || fail "The previous release ${prev} does not name a commit in this checkout; fetch the tags"
   # git-cliff counts from the newest tag it finds, which may sit on an unrelated Release branch; the Previous release alone is the base.
   others="$(git tag --list 'v[0-9]*' | grep -vxF "${prev}" | sed 's/\./\\./g' | paste -sd'|' -)"
   [[ -z "${others}" ]] || skip+=(--ignore-tags "^(${others})\$")

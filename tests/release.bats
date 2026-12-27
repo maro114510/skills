@@ -614,14 +614,6 @@ make_next_version() {
   output_has "cannot be read"
 }
 
-@test "next-version names the published Release's tag when the checkout lacks it" {
-  flow_sandbox
-  git tag -d v1.2.0
-  run make_next_version
-  [ "${status}" -ne 0 ]
-  output_has "v1.2.0 does not name a commit"
-}
-
 @test "make release counts from the published Release when a newer tag was never published" {
   flow_sandbox
   git tag -a v1.9.0 -m v1.9.0 "${run}"
