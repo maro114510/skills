@@ -675,16 +675,26 @@ SH
   gate="${tmp}/launch-gate"
   # This perl does not run the watcher until the test opens the gate, so the watcher is still being launched however
   # loaded the host is. It gives up once bats removes the test directory, so a failed test leaves no loop behind.
-  printf '#!/usr/bin/env bash\n[[ "$*" != *oe-watch.sh* ]] || { while [ ! -e "%s" ]; do [ -d "%s" ] || exit 1; sleep 0.05; done; }\nexec "%s" "$@"\n' \
-    "${gate}" "${tmp}" "${real_perl}" >"${tmp}/bin/perl"
+  cat >"${tmp}/bin/perl" <<SH
+#!/usr/bin/env bash
+if [[ "\$*" == *oe-watch.sh* ]]; then
+  date +%s >"${tmp}/launched-at"
+  while [ ! -e "${gate}" ]; do
+    [ -d "${tmp}" ] || exit 1
+    sleep 0.05
+  done
+fi
+exec "${real_perl}" "\$@"
+SH
   chmod +x "${tmp}/bin/perl"
   started="$(date +%s)"
   CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-  elapsed=$(($(date +%s) - started))
+  returned="$(date +%s)"
   [ "${status}" -eq 0 ]
-  # The wait is one second at least, and stays under the default of 10, with the rest left for a loaded host.
-  [ "${elapsed}" -ge 1 ]
-  [ "${elapsed}" -lt 10 ]
+  [ "$((returned - started))" -ge 1 ]
+  # Counted from the watcher's launch, so oe start's earlier steps on a loaded host do not count. The default wait
+  # takes 10 seconds or more, so a shorter one shows that the setting replaced it.
+  [ "$((returned - $(cat "${tmp}/launched-at")))" -lt 10 ]
   first="$(marker_start_id)"
   rm "${tmp}/bin/perl"
   # The record still names oe start as its owner, so the watcher has not taken the record over yet.
