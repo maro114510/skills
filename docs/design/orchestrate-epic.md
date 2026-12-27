@@ -84,9 +84,7 @@ The secret-scan safety condition is handled as an accepted risk.
 
 ## Merge Policy for This Repository
 
-A pull request to `main` that changes `.github/`, `docs/adr/`, `docs/design/`, `formal/`, `AGENTS.md`, or `MISSION.md` needs the repository owner's approval as code owner, because these paths hold the owner's decisions and the rules that guard them. Any other pull request may be merged by the repository's automation once it meets the other rules on `main`. Neither lets the Coordinator or its agents merge.
-
-The owner cannot approve their own pull request, so the owner merges one that touches these paths through the repository admin's bypass.
+A pull request to `main` that changes `.github/`, `docs/adr/`, `docs/design/`, `formal/`, `AGENTS.md`, or `MISSION.md` waits for the repository owner, because these paths hold the owner's decisions and the rules that guard them. Nothing merges by itself on any path: the owner merges, or a session the owner told to, never the Coordinator or its agents. The ruleset asks for the code owner's approval on these paths, but it let an app merge two such pull requests that the owner's own account had opened, so automatic merging is turned off where the app is configured, and the ruleset is no guard against it.
 
 ## Source of Truth
 
@@ -320,7 +318,7 @@ sequenceDiagram
 - A concurrent edit of the PR body, such as a review bot's summary or create-pr's link step, can drop the block, and the Owner then asks
 - A repository whose squash message uses the PR description keeps the block in its history
 - When a commit lands on the base branch after verification, nothing is verified again
-- Workflows the AI changed run with the repository's secrets on the PR branch before the engineer reviews them. The code owner's approval guards only their merge, because GitHub offers a push ruleset's path restriction only for private and internal repositories
+- Workflows the AI changed run with the repository's secrets on the PR branch before the engineer reviews them. The person who merges keeps them only out of `main`, because GitHub offers a push ruleset's path restriction only for private and internal repositories
 - oe does not scan for secrets
 - A comment the AI forgot to mark is read as engineer input
 - Writing the working marker is not atomic, so two sessions on the same Epic can start two agents on one Issue. One host runs an Epic at a time
@@ -330,7 +328,7 @@ sequenceDiagram
 - An agent that needs more than 2 hours is stopped, and its unpushed work is lost. Of 370 measured runs that gave a result, 2 ran longer than 2 hours
 - Agents are harness sessions of their own: they do not appear under the session in the harness, do not inherit its model choice, and are billed apart from it
 - Agents run with every permission their harness can grant without a person, so nothing stops a command an agent runs, in its worktree or anywhere else the host's user can reach. The owner chose this over managing each harness's settings
-- An agent can use the person's GitHub token and the Bot's token, so "The AI never merges and never enables auto-merge", and leaving every other repository of the account alone, rest on the agents' prompts only. The code owner's approval stops only the Bot's token, and only on the paths the merge policy names: the person's token has the admin bypass
+- An agent can use the person's GitHub token and the Bot's token, so "The AI never merges and never enables auto-merge", and leaving every other repository of the account alone, rest on the agents' prompts only. No rule stops either token: the person's has the admin bypass, and the code owner's approval did not hold a merge by an app
 - An agent runs in its worktree, so OpenCode and DeepSeek Harness load the branch's own project configuration, such as its hooks, plugins, and environment, without a trust prompt, and the code under work configures its own Owner and Verifier. Claude Code starts an Owner with every setting source, so the Owner follows the repository's instructions and also loads the branch's own hooks, environment, and MCP servers. It starts a Verifier with only the user's settings, so the code under test never configures its Verifier, and the Verifier works without the repository's CLAUDE.md, CLAUDE.local.md, `.claude/rules`, and project skills, commands, and subagents, and no skill it follows reads the repository's CLAUDE.md or AGENTS.md in their place
 - The watcher leaves the process group of the shell tool's command but not the harness's OS sandbox. A session that runs oe start in its sandbox confines the watcher and the agent to it, and a sandbox that ends with the command, such as bwrap with `--die-with-parent`, kills both, so the marker waits for its expiry. The skill has the session run oe start outside the sandbox
 - A watcher that fails to launch leaves a live marker with no agent, and the Issue is held when the marker expires. oe start reports the failure only when the watcher exits within 10 seconds, before it takes over the run record

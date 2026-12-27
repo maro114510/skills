@@ -84,7 +84,6 @@ STUB
 }
 
 @test "the ruleset requires a pull request, and an approval only from a code owner" {
-  # An app approves and merges pull requests here, so only the paths CODEOWNERS lists wait for the owner.
   # An approval on every pull request would turn each merge of the owner's own into a bypass.
   run jq -e 'any(.rules[]; .type == "pull_request" and .parameters.required_approving_review_count == 0
     and .parameters.require_code_owner_review == true)' "${ruleset}"
@@ -120,7 +119,7 @@ STUB
 }
 
 @test "CODEOWNERS names the repository owner for exactly the paths a person merges" {
-  # A `*` line would hold every pull request for the owner, and a missing line would let an app merge that path.
+  # A `*` line would hold every pull request for the owner.
   run grep -vE '^(#|$)' "${root}/.github/CODEOWNERS"
   [ "${status}" -eq 0 ]
   [ "${output}" = "/.github/ @maro114510
