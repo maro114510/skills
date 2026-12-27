@@ -84,7 +84,7 @@ The secret-scan safety condition is handled as an accepted risk.
 
 ## Merge Policy for This Repository
 
-A pull request to `main` that changes `.github/`, `docs/adr/`, `docs/design/`, or `formal/` needs the repository owner's approval as code owner, because these paths hold the owner's decisions and the rules that guard them. Any other pull request may be merged by the repository's automation once it meets the other rules on `main`. Neither lets the Coordinator or its agents merge.
+A pull request to `main` that changes `.github/`, `docs/adr/`, `docs/design/`, `formal/`, `AGENTS.md`, or `MISSION.md` needs the repository owner's approval as code owner, because these paths hold the owner's decisions and the rules that guard them. Any other pull request may be merged by the repository's automation once it meets the other rules on `main`. Neither lets the Coordinator or its agents merge.
 
 The owner cannot approve their own pull request, so the owner merges one that touches these paths through the repository admin's bypass.
 

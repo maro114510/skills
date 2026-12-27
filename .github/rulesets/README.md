@@ -23,7 +23,7 @@ The script creates each ruleset, or updates the one that carries its name, so th
 
 | Rule | Effect |
 |---|---|
-| `pull_request` | A change reaches `main` only through a pull request. One that touches a path in `.github/CODEOWNERS` also needs the owner's approval, so an app that approves and merges on its own cannot merge a change to a Design Doc, an ADR, the formal model, a workflow, or these settings. Any other pull request needs no approval |
+| `pull_request` | A change reaches `main` only through a pull request. One that touches a path in `.github/CODEOWNERS` also needs the owner's approval, so an app that approves and merges on its own cannot merge a change to a Design Doc, an ADR, the formal model, a workflow, these settings, `AGENTS.md`, or `MISSION.md`. Every Dependabot pull request here changes a workflow, so the owner merges those too. Any other pull request needs no approval |
 | `required_status_checks` | The checks below must pass before merge |
 | `deletion`, `non_fast_forward` | `main` cannot be deleted or force-pushed |
 | Bypass | The Repository admin role bypasses every rule |
