@@ -4,7 +4,7 @@
 # Writes an Owner's question on its Issue as a question record, or records the person's answer to it as an answer record,
 # the person's request to judge the same head again as a re-run request record,
 # or a change the person asks for as a request record.
-# oe ready then waits on the Issue until the person answers, through this command or with an unmarked comment.
+# oe ready then waits on the Issue until the person answers through this command.
 #
 # Usage
 #
@@ -28,7 +28,7 @@
 #   <question>
 #
 #   ---
-#   Answer in the orchestrate-epic session's conversation, or with a comment on this Issue, ...
+#   Answer in the orchestrate-epic session's conversation, ...
 #
 # - The start ID is the one of the working marker in the Issue body, so a person traces the question to that start's run log.
 #   A question written under no marker, under one without a start ID, or when the Issue body cannot be read, has no such line.
@@ -60,7 +60,6 @@
 #   The section is headed `## Decisions`, or `## 決定事項` in ja, and is added at the body's end with a note saying that
 #   each decision takes precedence over the criteria it contradicts, and a later one over an earlier one.
 #   Every other line of the body stays as it was, and a decision already in the section is not appended again.
-#   An answer given as a comment on the Issue never reaches the section.
 #
 #   - <the question's Decision line>
 #     - <the chosen option, or the reply>
@@ -425,10 +424,10 @@ fi
 
 if [[ "${lang}" == ja ]]; then
   heading="### このIssueを担当するorchestrate-epicのエージェントからの質問"
-  closing="orchestrate-epicのセッションの会話か、このIssueへのコメントで回答してください。選択肢の記号でも自由な文章でも構いません。次のエージェントが回答を読んで作業を再開します。"
+  closing="orchestrate-epicのセッションの会話で回答してください。選択肢の記号でも自由な文章でも構いません。次のエージェントが回答を読んで作業を再開します。"
 else
   heading="### Question from the orchestrate-epic agent working on this Issue"
-  closing="Answer in the orchestrate-epic session's conversation, or with a comment on this Issue, by an option's letter or in your own words. The next agent reads it and resumes the work."
+  closing="Answer in the orchestrate-epic session's conversation, by an option's letter or in your own words. The next agent reads it and resumes the work."
 fi
 # The start ID names the start this question came from, so a person traces it to that start's run log.
 # It only traces the question, so a body or marker that cannot be read leaves it out instead of losing the question.

@@ -20,16 +20,12 @@ def indexes(f): . as $a | [range(0; length) | select($a[.] | f)];
 # | answer, rerun | The position of the latest answer and of the latest re-run request, or null |
 # | answered_at, rerun_at | The epoch seconds of those two, or null |
 #
-# - A wait is a hold or a question record, and an answer is an answer record, or engineer input after the first wait.
+# - A wait is a hold or a question record, and an answer is an answer record.
 # - The latest wait is open while it is newer than every answer and every re-run request.
 def wait_state:
   . as $comments
-  | indexes(record("question") or record("hold")) as $waits
-  | ($waits | first) as $first_wait
-  | [range(0; length) | . as $i
-      | select($comments[$i] | record("answer") or ($first_wait != null and $i > $first_wait and engineer_input))] as $answers
-  | ($waits | last) as $wait
-  | ($answers | last) as $answer
+  | (indexes(record("question") or record("hold")) | last) as $wait
+  | (indexes(record("answer")) | last) as $answer
   | (indexes(record("rerun")) | last) as $rerun
   | {
       wait: (if $wait == null or ([$answer, $rerun] | map(. // -1) | max) > $wait then null else $wait end),

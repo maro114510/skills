@@ -179,7 +179,7 @@ JSON
     "branch": true,
     "comments": [
       {"by": "OWNER", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"},
-      {"by": "OWNER", "at": "07:20", "body": "Use option A"}
+      {"by": "OWNER", "at": "07:20", "body": "<!-- oe:answer -->\nUse option A"}
     ]
   }]
 }

@@ -12,7 +12,7 @@
 #
 # - Parts come in this order, separated by blank lines, and a label ends with a colon, or a full-width one in ja.
 # - An option is a bullet `- A. <label>`, lettered A, B, C, D in order, with one indented bullet under it saying how it fares.
-#   The letter is what the person answers with, in the session's conversation or on the Issue.
+#   The letter is what the person answers with, in the session's conversation.
 # - The language check is coarse on purpose: an en question holds no Japanese letter, and a ja Decision holds one.
 #
 # Neither the template's line-length caps nor its rules for the reader are checked, because no rule tells them apart from good text.
