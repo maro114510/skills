@@ -58,7 +58,7 @@ flowchart TB
 | Intent | What a person wants changed and why. Arrives as conversation, an Issue, or a retrospective finding |
 | Need | What the requester wants achieved in the users' world. A means the requester names is not one |
 | Requirement | A verifiable condition, observable at the boundary between the system and its users, that the change must meet to satisfy the Need or to keep what works today |
-| Constraint | A way of building that the requester mandates, with its source and reason |
+| Constraint | A way of building that the requester or the owner mandates, with its source and reason |
 | Session | An interactive harness session a person runs |
 | Design | The intended boundary of a change, recorded in a Design Doc when the boundary changes. The owner explicitly agrees to the changed boundary; see Development Flow in AGENTS.md |
 | Epic | A parent Issue grouping work that needs coordination. Its existence grants no authority |
@@ -200,11 +200,11 @@ sequenceDiagram
 
 A change can meet every Requirement and still miss its Need, so the two are written apart, as the owner decided on [the line between them](https://github.com/maro114510/skills/discussions/640#discussioncomment-20195778) and on [an unsettled Need](https://github.com/maro114510/skills/issues/1167#issuecomment-8125793759).
 
-- An Issue keeps the Need with the requester's original words, or with a summary that says it is one where its readers may not see them. A repair states the failing case instead, which is its Need and its check at once.
+- An Issue keeps the Need with the requester's original words, or with a summary that says it is one where its readers may not see them. When those words name a failing case, that case is the Need and its check.
 - How to build is written only as a Constraint, apart from the Requirements.
 - A Need inferred from a stated means is marked unsettled until the requester confirms it. When the owner is the requester, approving the Issues confirms it. Otherwise work starts only if the owner decides so, and the mark stays.
 - A settled Need lives in the Issue or the Design Doc, never only in a conversation log. A target state and the transition to it are written apart, and operating procedures are neither.
-- Each Need gets the observation that will show it is met, from the requester's own examples where there are any: an acceptance criterion, Expected behavior, or, when only real use can show it, a person's Issue. The requester judges that Issue. It keeps no other Issue open, and stays open until the Need is met.
+- Each Need gets the observation that will show it is met, from the requester's own examples where there are any: an acceptance criterion, Expected behavior, or, when only real use can show it, a person's Issue. The requester judges that Issue. It keeps no other Issue open, and stays open until the Need is met. An unmet Need is a new Intent.
 
 ## Verifying a merged Feature
 
