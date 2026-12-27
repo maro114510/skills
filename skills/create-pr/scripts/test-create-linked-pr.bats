@@ -642,8 +642,7 @@ refute_called() { ! called "$1"; }
   [ "${rc}" -eq 0 ]
   has_line "https://github.com/o/r/pull/7"
   has_line "NOTICE: not known yet whether https://github.com/o/r/pull/7 conflicts with its base main"
-  # invoke sets LINK_POLL_ATTEMPTS=3.
-  [ "$(grep -c -- "--jq .mergeable" "${STUB_DIR}/log")" -eq 3 ]
+  [ "$(grep -c -- "--jq .mergeable" "${STUB_DIR}/log")" -eq 5 ]
 }
 
 @test "a new PR without a conflict prints only its URL" {
@@ -654,12 +653,11 @@ refute_called() { ! called "$1"; }
   [ "${out}" = "https://github.com/o/r/pull/7" ]
 }
 
-@test "a failed merge state read warns once and still exits 0 with the PR URL" {
+@test "a failed merge state read leaves it not known yet and still exits 0 with the PR URL" {
   stub_state "Just a change."
   touch "${STUB_DIR}/pr_view_fail"
   create
   [ "${rc}" -eq 0 ]
   has_line "https://github.com/o/r/pull/7"
-  has_line "WARN: could not read whether https://github.com/o/r/pull/7 conflicts with its base main: gh: Not Found (HTTP 404)"
-  [ "$(grep -c -- "--jq .mergeable" "${STUB_DIR}/log")" -eq 1 ]
+  has_line "NOTICE: not known yet whether https://github.com/o/r/pull/7 conflicts with its base main"
 }

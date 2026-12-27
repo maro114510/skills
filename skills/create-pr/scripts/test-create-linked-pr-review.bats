@@ -68,7 +68,7 @@ EOF
   git -C "${repo}" remote add origin https://github.com/o/r.git
 
   echo '{"default_branch":"main","owner":{"login":"o"}}' >"${fixtures}/GET_repos_o_r.json"
-  echo '{"node_id":"PR_7","mergeable":true}' >"${fixtures}/GET_repos_o_r_pulls_7.json"
+  echo '{"node_id":"PR_7"}' >"${fixtures}/GET_repos_o_r_pulls_7.json"
   echo '{"closingIssuesReferences":[{"number":12}]}' >"${fixtures}/GET_pr-view.json"
   echo '{}' >"${fixtures}/POST_repos_o_r_pulls_7_requested_reviewers.json"
   printf 'Summary\n\nCloses #12\n' >"${tmp}/body"
