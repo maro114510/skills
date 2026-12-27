@@ -7,7 +7,7 @@ For `ja`, write every template line the owner or an Issue reader sees in natural
 Translate only the wording: keep every section, field, and line a template shows, in its order, and drop nothing it says, such as "can start in parallel" on a wave.
 Two things are not translated freely:
 
-- Write each Issue body heading and the confirmation tag exactly as this table gives it, because `pr-verify` finds the verification section by its heading.
+- Write each Issue body heading and the confirmation tag exactly as this table gives it, because `pr-verify` finds the verification section by its heading, and `feature-verify` the Expected behavior.
 - Keep the word `Wave`, Mermaid syntax, `{{Tn}}` tokens, `(creation failed)`, and the `created-by` marker as they are.
 
 | `en` | `ja` |
@@ -25,6 +25,7 @@ Two things are not translated freely:
 | Target State | 理想状態 |
 | Verification | 検証方法 |
 | What to do | やること |
+| Expected behavior | 期待する動作 |
 | [NEEDS CONFIRMATION] | [要確認] |
 
 ## Step 1.5: Clarification Question Format
@@ -69,6 +70,7 @@ In any Mermaid node label, a double quote in a title must be written as `#quot;`
 **Scope (not included)**: <only if applicable: items the source defers, puts out of scope, or assigns to another Epic, and exclusions the conversation named. Give each item left out of the source with the wording that excludes it, as "<item> — source: "<excluding wording>"". Omit this line entirely if there are none>
 **Target state**: <what must be true when every child Issue is done, in one line>
 **Verification**: <how to confirm the whole Epic is done, built from the children's verification below, plus any check of the whole Epic that a person runs>
+**Verification Issue**: none, because the tools that run an Epic cannot yet tell it apart from work to implement
 
 (Only when no Epic is created, write this section in place of the Epic section above)
 
@@ -136,11 +138,20 @@ Only when the plan explicitly requires a manual verification tied to an implemen
 - Background: <why the verification needs a person, such as a real device no CI runner has, in one line>
 - What to do: <manual verification the plan requires> / <bullet>
 
+### Verification Issues (K total; standalone)
+
+Only when there is no Epic and the source states behavior that only a run of the product shows. Omit this section when there is none.
+
+#### V1: <title naming what works, in the source's terms, never how it was built> (Blocked by: T1, T2)
+- Expected behavior: <what a user or caller observes, in the source's own terms> / <bullet>
+
+Approving this summary approves this Expected behavior. It is your consent to verify it after the merge and to make at most two repairs.
+
 Only when you have additions beyond the source, write the next section and the closing line that starts with "Additions are included". With no additions, write neither.
 
 ### Proposed additions
-None of these is in the Tn entries above.
-- A1: <requirement, spec, or check to add, or a new task> — for: <Tn or new task> — reason: <one line>
+None of these is in the entries above.
+- A1: <requirement, spec, check, or Expected behavior to add, or a new task> — for: <Tn, Vn, or new task> — reason: <one line>
 
 OK to proceed to writing the Issue bodies with this structure, dependencies, requirement/spec, and verification drafts?
 Additions are included only when your reply names them, such as "include A1". An approval that names no addition includes none of them.
@@ -290,6 +301,18 @@ Every `Pn` uses this shape. It is not a sub-issue of the Epic; Step 5 sets its b
 <!-- created-by: create-github-issues -->
 ````
 
+## Verification Issue body (Step 4)
+
+Every `Vn` uses this shape, with nothing else in it. Step 5 sets its blocked-by relations.
+
+````markdown
+## Expected behavior
+
+- {What a user or caller observes, as approved in Step 3}
+
+<!-- created-by: create-github-issues -->
+````
+
 ## Step 4.5: Body Review Format
 
 Only used when the user explicitly asked to see the full draft (see Step 4.5 in SKILL.md). Show all Issue bodies in the following format and ask for approval:
@@ -337,7 +360,15 @@ Only show the following when a person Issue exists.
 
 ---
 
-I'll create the Issues above. The Epic is created first, then each Tn with the Epic's number as its parent, then — for any container Tn — its Tn.m grandchildren with that Tn's number as their parent, then each person Issue with no parent, blocked by the Issues it waits for, so the creation order is Epic → Tn → Tn.m → person Issue.
+Only show the following when a Verification Issue exists.
+
+### Verification Issue V1: <title>
+
+<Full Verification Issue V1 body>
+
+---
+
+I'll create the Issues above. The Epic is created first, then each Tn with the Epic's number as its parent, then — for any container Tn — its Tn.m grandchildren with that Tn's number as their parent, then each person Issue and each Verification Issue with no parent, blocked by the Issues it waits for, so the creation order is Epic → Tn → Tn.m → person Issue → Verification Issue.
 Let me know which part needs changes. If everything looks good, reply "create them".
 ````
 
@@ -360,9 +391,14 @@ Let me know which part needs changes. If everything looks good, reply "create th
 ### Person Issues (not sub-issues of the Epic)
 - #<number> <title> — blocked by #<number>, #<number>)
 
+(Only when a Verification Issue exists:
+### Verification Issues (standalone)
+- #<number> <title> — blocked by #<number>, #<number>)
+
 (Only when a create failed:
 ### Not created
 - <title>: <the error gh printed>. <Issues that should depend on it, by number> are not blocked by it. Create it by hand with parent #<Epic or container> and blocked-by <its own dependencies, by number>, add it as blocked-by to those Issues, and replace its "(creation failed)" in the Epic body with its number.
-- For a failed person Issue instead: <title>: <the error gh printed>. Create it by hand with no parent and blocked-by <the Issues it waits for, by number>.)
+- For a failed person Issue instead: <title>: <the error gh printed>. Create it by hand with no parent and blocked-by <the Issues it waits for, by number>.
+- For a Verification Issue not created: <title>: <the error gh printed, or the title of the implementation Issue that was not created>. Create it by hand with no parent, once every implementation Issue of its Feature exists, and blocked-by all of them.)
 
 ````
