@@ -230,6 +230,58 @@ refute_called() { ! called "$1"; }
   refute_called "api graphql"
 }
 
+@test "a shorter fence quoted in a longer block does not end it" {
+  stub_state $'````md\n```\nCloses #40\n```\n````\nCloses #12'
+  create
+  [ "${rc}" -eq 0 ]
+  has_line "LINKED #12"
+  refute_called "i=I_40"
+}
+
+@test "only a bare fence of the same character ends a block" {
+  stub_state $'```\n~~~\n```sh\nCloses #40\n``` \nCloses #12\n~~~ a`b\n```\nCloses #41\n~~~~\nCloses #13'
+  create
+  [ "${rc}" -eq 0 ]
+  has_line "LINKED #12"
+  has_line "LINKED #13"
+  refute_called "i=I_4"
+}
+
+@test "a line of code that starts with three backticks opens no block" {
+  stub_state $'```x``` is code\nCloses #12'
+  create
+  [ "${rc}" -eq 0 ]
+  has_line "LINKED #12"
+}
+
+@test "an issue with open sub-issues after a block that quotes another fence is still rewritten" {
+  stub_state $'```\n~~~\nCloses #12\n```\nCloses #12'
+  echo 2 >"${STUB_DIR}/open.12"
+  create
+  [ "${rc}" -eq 0 ]
+  [ "$(head -n 5 "${STUB_DIR}/created_body")" = $'```\n~~~\nCloses #12\n```\nRelated #12 (2 open sub-issues remain)' ]
+  refute_called "api graphql"
+}
+
+@test "keywords in an HTML comment are ignored and left as they were" {
+  stub_state $'<!-- Name the issue, such as\nCloses #12\n\n```\n-->\nCloses #12\n<!-- one line -->\nCloses #13'
+  echo 2 >"${STUB_DIR}/open.12"
+  create
+  [ "${rc}" -eq 0 ]
+  [ "$(head -n 8 "${STUB_DIR}/created_body")" = $'<!-- Name the issue, such as\nCloses #12\n\n```\n-->\nRelated #12 (2 open sub-issues remain)\n<!-- one line -->\nCloses #13' ]
+  has_line "LINKED #13"
+  refute_called "i=I_12"
+}
+
+@test "a comment mark inside a block, inside a line, or in indented code hides nothing" {
+  stub_state $'```\n<!--\n```\nCloses #12\nWrite `<!--` here\nCloses #13\n\n    <!-- code\n\nCloses #14'
+  create
+  [ "${rc}" -eq 0 ]
+  has_line "LINKED #12"
+  has_line "LINKED #13"
+  has_line "LINKED #14"
+}
+
 @test "non-default base keeps Closes and skips linking" {
   stub_state $'Body\nCloses #12'
   create --base develop
