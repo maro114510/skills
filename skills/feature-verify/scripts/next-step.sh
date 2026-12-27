@@ -81,13 +81,17 @@ read_issue="$(gh api graphql -f query="${query}" -F owner="${owner}" -F repo="${
 decide='
 def marked($kind): (.body // "") | split("\n") | any(sub("\\s+$"; "") == "<!-- feature-verify:\($kind) -->");
 
-# The top-level items of the list under the heading, each with its nested lines.
+# The top-level items of every list under the heading, each with its nested lines. level is that of the heading, or 0
+# outside its section, so a subheading does not end the section.
 def behaviors:
-  reduce ((. // "") | split("\n")[] | sub("\\s+$"; "")) as $line ({on: false, fence: false, items: []};
+  reduce ((. // "") | split("\n")[] | sub("\\s+$"; "")) as $line ({level: 0, fence: false, items: []};
     ($line | test("^\\s*(```|~~~)")) as $mark
     | if (.fence | not) and ($line | test("^#{1,6}\\s")) then
-        .on = ($line | test("^#{1,6}\\s+(expected behavior|期待する動作)[\\s#]*$"; "i"))
-      elif .on | not then .
+        ($line | capture("^(?<marks>#+)").marks | length) as $level
+        | if $line | test("^#+\\s+(expected behavior|期待する動作)[\\s#]*$"; "i") then .level = $level
+          elif $level <= .level then .level = 0
+          else . end
+      elif .level == 0 then .
       elif (.fence | not) and ($line | test("^([-*+]|[0-9]+[.)])\\s+\\S")) then
         .items += [$line | sub("^([-*+]|[0-9]+[.)])\\s+"; "")]
       elif (.items | length) == 0 or ((.fence | not) and ($line | test("^\\s*<!--.*-->$"))) then .
