@@ -107,6 +107,7 @@ check_forms() { # <file> <pattern> <count>
   git init -q "${repo}"
   git -C "${repo}" config user.name t
   git -C "${repo}" config user.email t@example.com
+  git -C "${repo}" config commit.cleanup strip # A person can set this, and it drops lines that start with a hash.
   echo x >"${repo}/file"
   git -C "${repo}" add file
   form="$(forms "${skills}/commit/SKILL.md" 'git commit' | tr '\0' '\n' | fill)"
