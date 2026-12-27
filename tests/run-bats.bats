@@ -142,6 +142,14 @@ cases_suite() {
   [[ "$(cat "${marks}/all")" == *"a (b) [c] {d} | e + f*g?"* ]] || false
 }
 
+@test "the CI workflow runs every shard from 1 to its total, so no case is skipped" {
+  workflow="${BATS_TEST_DIRNAME}/../.github/workflows/lint-shell.yml"
+  shards="$(sed -n -E 's/^ *shard: \[(.*)\]$/\1/p' "${workflow}" | tr -d ' ' | tr ',' '\n')"
+  total="$(sed -n -E 's/^ *total: \[([0-9]+)\]$/\1/p' "${workflow}")"
+  [ -n "${total}" ]
+  [ "${shards}" = "$(seq 1 "${total}")" ]
+}
+
 @test "run-bats with a shard reports a failing indented case with an escaped quote in its title" {
   printf '%s\n' '@test "passing case" { true; }' '  @test "failure with a \"quote\"" { false; }' \
     >"${repo}/tests/top level.bats"

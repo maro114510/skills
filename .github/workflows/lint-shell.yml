@@ -34,7 +34,7 @@ concurrency:
 
 jobs:
   # Test files are discovered, so adding one needs no workflow change.
-  # The shards split every suite's cases between parallel runners; the shard list length must equal total,
+  # The shards split every suite's cases between parallel runners; the shard list runs from 1 to total, as tests/run-bats.bats checks,
   # and every shard runs the same command as a local full run with a shard argument, so all of them pass or fail together.
   bats-tests:
     name: Bats script tests (${{ matrix.shard }}/${{ matrix.total }})
