@@ -7,7 +7,8 @@ The build fails when:
 
 - the checked text of the Design Docs no longer has the recorded hash
 - the Design Doc as written breaks a property with any event path other than a known counterexample below
-- a switch no longer breaks the property it names, or a property has no switch
+- a switch no longer breaks the property it names in its stage, or a property has no switch
+- a search stopped for any reason but the bound of its stage
 -/
 
 namespace OE
@@ -65,10 +66,28 @@ def View.name : View → String
   | .codeFault => "a person who sees a fault in the code"
   | .noFault => "a person who sees no fault in the code"
 
-def explored (cfg : Config) : IO Graph :=
-  match explore cfg (limit := 40000000) with
-  | .ok g => pure g
+/-- `design-verification.md` § The Model: how many agent starts can still write at once, and how far the
+search goes. -/
+structure Stage where
+  writers : Nat
+  limit : Nat
+  /-- Reaching `limit` fails the build, instead of ending the search as the stage's bound. -/
+  exhaustive : Bool
+  deriving BEq
+
+/-- Its limit only ends a model that grew out of hand, before it fills the memory of the host. -/
+def oneWriter : Stage := { writers := 1, limit := 4000000, exhaustive := true }
+
+def twoWriters : Stage := { writers := 2, limit := 1000000, exhaustive := false }
+
+/-- The graph of a search that ended as its stage allows, or on the first break of `stopOn`. -/
+def explored (stage : Stage) (cfg : Config) (stopOn : Option Property := none) : IO Graph := do
+  match explore cfg stage.limit stopOn with
   | .error e => throw (IO.userError e)
+  | .ok g =>
+    let atBound := !stage.exhaustive && g.size ≥ stage.limit
+    if g.complete || atBound || g.broken.any (some ·.1 == stopOn) then return g
+    throw (IO.userError s!"the search stopped at {g.size} states and did not see every state")
 
 def showPath (path : List String) : String :=
   String.intercalate "\n" ((path.zip (List.range path.length)).map fun (e, i) => s!"  {i + 1}. {e}")
@@ -83,49 +102,60 @@ structure Known where
   fix : Switches → Switches := id
 
 /-- What a search of `cfg` finds for each property: the labels of the path that breaks it, and whether the
-known counterexample's path breaks it. Only these leave the function, so the graph is freed before the
+known counterexample's path breaks it, as far as the search can tell. Only these leave the function, so the graph is freed before the
 next search starts. -/
-def judge (known : List Known) (cfg : Config) :
-    IO (Nat × List (Property × Option (List String) × Option Known × Bool)) := do
-  let g ← explored cfg
+def judge (known : List Known) (stage : Stage) (cfg : Config) :
+    IO (Nat × Bool × List (Property × Option (List String) × Option Known × Bool)) := do
+  let g ← explored stage cfg
   let rows := Property.all.map fun p =>
     let expected := known.find? fun k => k.view == cfg.view && k.skew == cfg.skew && k.property == p
-    let replayed := expected.any fun k => (replay cfg g k.path).any (p.breaksOn cfg g)
+    -- A search that stopped may not reach the path, or not see that no event after it helps.
+    let unsettled := !g.complete && (p == .noDeadEnd || p == .startsBounded)
+    let replayed := expected.any fun k =>
+      match replay cfg g k.path with
+      | some path => p.breaksOn cfg g path || unsettled
+      | none => !g.complete
     (p, (p.check g).map (labels cfg g), expected, replayed)
-  return (g.size, rows)
+  return (g.size, g.complete, rows)
 
 /-- The labels of the path that breaks `p` in a search of `cfg`, with the graph freed on return. -/
-def breakPath (p : Property) (cfg : Config) : IO (Option (List String)) := do
-  let g ← explored cfg
+def breakPath (p : Property) (stage : Stage) (cfg : Config) (stopOn : Option Property := none) :
+    IO (Option (List String)) := do
+  let g ← explored stage cfg stopOn
   return (p.check g).map (labels cfg g)
 
 /-- A known counterexample passes only when its path is a run that breaks its property, and its fix makes
-the property hold, so it hides no other violation of the property, however short. -/
-def checkKnown (known : List Known) (view : View) (skew : Bool) (sw : Switches) (label : String) :
-    IO Unit := do
-  let cfg : Config := { view, skew, sw }
-  let (size, rows) ← judge known cfg
-  IO.println s!"{label}, for {view.name}{if skew then ", with clock skew" else ""}: {size} states, with at most {cfg.maxAgents} starts that can still write"
+the property hold, so it hides no other violation of the property, however short. A search that stopped at
+its bound may not settle whether the path breaks the property, and then the fix alone decides. -/
+def checkKnown (known : List Known) (stage : Stage) (view : View) (skew : Bool) (sw : Switches)
+    (label : String) : IO Unit := do
+  let cfg : Config := { view, skew, sw, maxAgents := stage.writers }
+  let (size, complete, rows) ← judge known stage cfg
+  let extent := if complete then s!"all {size} states" else s!"only the first {size} states"
+  let holds := if complete then "holds" else "no break in these states"
+  IO.println s!"{label}, for {view.name}{if skew then ", with clock skew" else ""}, with at most {stage.writers} starts that can still write: {extent}"
   let mut failed := false
   for (p, found, expected, replayed) in rows do
     match found, expected with
-    | none, none => IO.println s!"  holds: {p.name}"
-    | some path, some k =>
-      if !replayed then
-        failed := true
-        IO.println s!"  BREAKS: {p.name}, and the known path does not break it\n{showPath path}"
-      else
-        match ← breakPath p { cfg with sw := k.fix sw } with
-        | none => IO.println s!"  known counterexample: {p.name}\n{showPath path}"
-        | some other =>
-          failed := true
-          IO.println s!"  BREAKS: {p.name}, on a path the known one's fix leaves\n{showPath other}"
+    | none, none => IO.println s!"  {holds}: {p.name}"
     | some path, none =>
       failed := true
       IO.println s!"  BREAKS: {p.name}\n{showPath path}"
-    | none, some _ =>
-      failed := true
-      IO.println s!"  holds, but a counterexample is recorded as known: {p.name}"
+    | _, some k =>
+      if found.isSome && !replayed then
+        failed := true
+        IO.println s!"  BREAKS: {p.name}, and the known path does not break it\n{showPath (found.getD [])}"
+      else if found.isNone && complete then
+        failed := true
+        IO.println s!"  holds, but a counterexample is recorded as known: {p.name}"
+      else
+        match ← breakPath p stage { cfg with sw := k.fix sw } with
+        | none => match found with
+          | some path => IO.println s!"  known counterexample: {p.name}\n{showPath path}"
+          | none => IO.println s!"  {holds}, with the known counterexample fixed: {p.name}"
+        | some other =>
+          failed := true
+          IO.println s!"  BREAKS: {p.name}, on a path the known one's fix leaves\n{showPath other}"
   if failed then throw (IO.userError s!"{label}: a property breaks other than as known")
 
 /-- A switch and the property it must break: the property holds on the Design Doc as written and breaks
@@ -134,24 +164,29 @@ structure Breaker where
   name : String
   view : View
   property : Property
+  /-- The cheapest stage that can show the break. A late write by a replaced start needs two writers. -/
+  stage : Stage := oneWriter
   on : Switches → Switches
 
 def breakers : List Breaker := [
   { name := "Row 6 is gone", view := .noFault, property := .noDoubleStart,
     on := ({ · with ignoreLiveMarker := true }) },
   { name := "oe end writes into any marker", view := .codeFault, property := .resultBelongsToStart,
+    stage := twoWriters,
     on := ({ · with endAnyMarker := true }) },
   { name := "Row 8 has no cap", view := .codeFault, property := .startsBounded,
     on := ({ · with noFailureCap := true }) },
   { name := "Known defect: a re-run request loses to an older working marker", view := .noFault,
     property := .inputTakesEffect, on := ({ · with inputKeepsMarker := true }) },
   { name := "Known defect: a late verdict from an older Verifier counts for a newer start", view := .noFault,
-    property := .resultBelongsToStart, on := ({ · with verdictFromAnyStart := true }) },
+    property := .resultBelongsToStart, stage := twoWriters,
+    on := ({ · with verdictFromAnyStart := true }) },
   { name := "Known defect: an answer that changes no code loops forever", view := .noFault,
     property := .noDeadEnd, on := ({ · with noRerun := true }) },
   -- The counterexamples this model found in the Design Doc before it was fixed: each switch undoes one fix.
   { name := "Fixed defect: a late push from an expired Owner gives a newer Owner its result",
-    view := .codeFault, property := .resultBelongsToStart, on := ({ · with ownerResultFromAnyStart := true }) },
+    view := .codeFault, property := .resultBelongsToStart, stage := twoWriters,
+    on := ({ · with ownerResultFromAnyStart := true }) },
   { name := "Fixed defect: a re-run request after an answer that changes no code starts an Owner",
     view := .noFault, property := .inputTakesEffect, on := ({ · with answerOutlivesRerun := true }) },
   { name := "Fixed defect: a head with no verdict takes no re-run request", view := .noFault,
@@ -165,7 +200,8 @@ def breakers : List Breaker := [
   { name := "oe verdict marks ready on a success that verified nothing", view := .codeFault,
     property := .readyOnlyWhenJudged, on := ({ · with markReadyOnAnySuccess := true }) },
   { name := "oe verdict marks ready whatever start the marker holds", view := .codeFault,
-    property := .notReadyWhileRepaired, on := ({ · with markReadyFromAnyStart := true }) },
+    property := .notReadyWhileRepaired, stage := twoWriters,
+    on := ({ · with markReadyFromAnyStart := true }) },
   { name := "oe verdict marks ready over the person's draft", view := .codeFault,
     property := .personDraftHolds, on := ({ · with markReadyOverPersonDraft := true }) },
   { name := "Fixed defect: a merged PR whose branch GitHub deleted is no PR", view := .codeFault,
@@ -173,25 +209,33 @@ def breakers : List Breaker := [
   { name := "Rejected fix: any answer after the merge releases the merged PR", view := .codeFault,
     property := .noRedoAfterMerge, on := ({ · with anyAnswerReleases := true }) },
   { name := "Rejected fix: an answer to any wait after the merge's hold releases the merged PR",
-    view := .codeFault, property := .noRedoAfterMerge, on := ({ · with answerAfterMergeHoldReleases := true }) },
+    view := .codeFault, property := .noRedoAfterMerge, stage := twoWriters,
+    on := ({ · with answerAfterMergeHoldReleases := true }) },
   { name := "No answer releases a merged PR", view := .codeFault, property := .noDeadEnd,
     on := ({ · with neverReleases := true }) }
 ]
 
-/-- A switch is checked on the Design Doc with the fix of each known counterexample of its view applied, so
-a known counterexample does not hide what the switch breaks. -/
+/-- The Design Doc with the fix of each known counterexample of the view applied, so a known counterexample
+does not hide what a switch breaks. -/
+def fixed (known : List Known) (view : View) : Switches :=
+  (known.filter fun k => k.view == view && !k.skew).foldl (fun sw k => k.fix sw) {}
+
+/-- `held` names the properties that hold without the switch. -/
+def checkBreaker (known : List Known) (held : List Property) (b : Breaker) : IO Unit := do
+  if !held.contains b.property then
+    throw (IO.userError s!"switch \"{b.name}\": {b.property.name} already breaks without it")
+  let cfg : Config := { view := b.view, sw := b.on (fixed known b.view), maxAgents := b.stage.writers }
+  match ← breakPath b.property b.stage cfg (stopOn := b.property) with
+  | some path => IO.println s!"switch \"{b.name}\" breaks {b.property.name}\n{showPath path}"
+  | none => throw (IO.userError s!"switch \"{b.name}\" no longer breaks {b.property.name}")
+
 def checkBreakers (known : List Known) : IO Unit := do
   for p in Property.all do
     if !breakers.any (·.property == p) then throw (IO.userError s!"no switch breaks {p.name}")
-  for b in breakers do
-    let fixed := (known.filter fun k => k.view == b.view && !k.skew).foldl (fun sw k => k.fix sw) {}
-    let base : Config := { view := b.view, sw := fixed }
-    if (b.property.check (← explored base)).isSome then
-      throw (IO.userError s!"switch \"{b.name}\": {b.property.name} already breaks without it")
-    let cfg : Config := { view := b.view, sw := b.on fixed }
-    let g ← explored cfg
-    match (b.property.check g).map (labels cfg g) with
-    | some path => IO.println s!"switch \"{b.name}\" breaks {b.property.name}\n{showPath path}"
-    | none => throw (IO.userError s!"switch \"{b.name}\" no longer breaks {b.property.name}")
+  for stage in [oneWriter, twoWriters] do
+    for view in [View.codeFault, .noFault] do
+      let (_, _, rows) ← judge [] stage { view, sw := fixed known view, maxAgents := stage.writers }
+      let held := rows.filterMap fun (p, found, _) => if found.isNone then some p else none
+      for b in breakers.filter fun b => b.stage == stage && b.view == view do checkBreaker known held b
 
 end OE

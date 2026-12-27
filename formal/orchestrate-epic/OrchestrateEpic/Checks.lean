@@ -35,9 +35,14 @@ end OE
 
 open OE
 
-#eval checkKnown known .codeFault false {} "The Design Doc as written"
-#eval checkKnown known .noFault false {} "The Design Doc as written"
-#eval checkKnown known .codeFault true {} "The Design Doc as written"
-#eval checkKnown known .noFault true {} "The Design Doc as written"
+#eval checkKnown known oneWriter .codeFault false {} "The Design Doc as written"
+#eval checkKnown known oneWriter .noFault false {} "The Design Doc as written"
+#eval checkKnown known oneWriter .codeFault true {} "The Design Doc as written"
+#eval checkKnown known oneWriter .noFault true {} "The Design Doc as written"
+
+#eval checkKnown known twoWriters .codeFault false {} "The Design Doc as written"
+#eval checkKnown known twoWriters .noFault false {} "The Design Doc as written"
+#eval checkKnown known twoWriters .codeFault true {} "The Design Doc as written"
+#eval checkKnown known twoWriters .noFault true {} "The Design Doc as written"
 
 #eval checkBreakers known

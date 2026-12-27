@@ -96,7 +96,7 @@ def Property.brokenBy (cfg : Config) (s : St) (e : Event) (t : St) : Property �
 structure Graph where
   /-- Every state found, as `pack` writes it. -/
   packed : Array ByteArray
-  /-- Outgoing events of each state, by state index. -/
+  /-- Outgoing events of each state, by state index. A search that stopped has none for the last states. -/
   edges : Array (Array (Event × Nat))
   /-- The event that first reached each state in breadth-first order, so a path back is a shortest one. -/
   parent : Array (Option (Nat × Event))
@@ -108,8 +108,17 @@ def Graph.size (g : Graph) : Nat := g.packed.size
 
 def Graph.state (g : Graph) (i : Nat) : St := unpack g.packed[i]!
 
-/-- Breadth-first search over every reachable state. Fails past `limit` states. -/
-def explore (cfg : Config) (limit : Nat := 400000) : Except String Graph := Id.run do
+/-- Whether the search took every event of state `i`. -/
+def Graph.expanded (g : Graph) (i : Nat) : Bool := i < g.edges.size
+
+/-- Whether the graph holds every reachable state. -/
+def Graph.complete (g : Graph) : Bool := g.edges.size == g.size
+
+def Graph.out (g : Graph) (i : Nat) : Array (Event × Nat) := g.edges.getD i #[]
+
+/-- Breadth-first search over the reachable states. It stops once it found `limit` states, or once an event
+broke `stopOn`. -/
+def explore (cfg : Config) (limit : Nat) (stopOn : Option Property := none) : Except String Graph := Id.run do
   let s0 := pack (normalize init)
   let mut index : Std.HashMap ByteArray Nat := Std.HashMap.emptyWithCapacity.insert s0 0
   let mut packed : Array ByteArray := #[s0]
@@ -117,8 +126,7 @@ def explore (cfg : Config) (limit : Nat := 400000) : Except String Graph := Id.r
   let mut edges : Array (Array (Event × Nat)) := #[]
   let mut broken : List (Property × Nat × Event × Nat) := []
   let mut i := 0
-  while i < packed.size do
-    if packed.size > limit then return .error s!"more than {limit} states"
+  while i < packed.size && packed.size < limit && !broken.any (some ·.1 == stopOn) do
     let s := unpack packed[i]!
     let mut out : Array (Event × Nat) := #[]
     for (e, t) in step cfg s do
@@ -156,7 +164,7 @@ def Graph.pathBetween (g : Graph) (ok : Event → Bool) (src dst : Nat) : Option
   while i < queue.size do
     let u := queue[i]!
     i := i + 1
-    for (e, v) in g.edges[u]! do
+    for (e, v) in g.out u do
       if !ok e || prev.contains v || v == src then continue
       prev := prev.insert v (u, e)
       if v == dst then
@@ -178,14 +186,15 @@ def Event.helps : Event → Bool
   | _ => true
 
 /-- An Issue can reach completion through a closing merge or by the person closing it when the merge
-hold asks whether any work remains. The graph contains only the replies allowed by the chosen view. -/
+hold asks whether any work remains. The graph contains only the replies allowed by the chosen view. A state
+whose events the search did not take may complete, so a search that stopped reports no false dead end. -/
 def canComplete (g : Graph) : Array Bool := Id.run do
   let n := g.size
   let mut back : Array (Array Nat) := Array.replicate n #[]
   for i in [0:n] do
-    for (e, j) in g.edges[i]! do
+    for (e, j) in g.out i do
       if e.helps then back := back.modify j (·.push i)
-  let mut good : Array Bool := (Array.range n).map (g.state · |>.completed)
+  let mut good : Array Bool := (Array.range n).map fun i => !g.expanded i || (g.state i).completed
   let mut queue : Array Nat := (Array.range n).filter (good[·]!)
   let mut k := 0
   while k < queue.size do
@@ -209,7 +218,7 @@ def noDeadEnd (g : Graph) : Option Path :=
 algorithm, iterative so a long path does not overflow the stack. -/
 def components (g : Graph) : Array Nat := Id.run do
   let n := g.size
-  let fwd (i : Nat) : Array Nat := (g.edges[i]!.filter (!·.1.isInput)).map (·.2)
+  let fwd (i : Nat) : Array Nat := ((g.out i).filter (!·.1.isInput)).map (·.2)
   let mut back : Array (Array Nat) := Array.replicate n #[]
   for i in [0:n] do
     for j in fwd i do back := back.modify j (·.push i)
@@ -252,7 +261,7 @@ are not the person's input holds a start. The path ends by going round that cycl
 def startsBounded (g : Graph) : Option Path := Id.run do
   let comp := components g
   for i in [0:g.size] do
-    for (e, j) in g.edges[i]! do
+    for (e, j) in g.out i do
       if e.isStart && comp[i]! == comp[j]! then
         let back := (g.pathBetween (!·.isInput) j i).getD []
         return some (g.pathTo i ++ [(e, j)] ++ back)
