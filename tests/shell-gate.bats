@@ -123,3 +123,72 @@ decide() {
   [ "${status}" -eq 2 ]
   [ -z "${output}" ]
 }
+
+# judge <decide result> <needed> [<job>=<result>]...: runs the gate on the results as the workflow's needs context holds them.
+judge() {
+  local result="$1" needed="$2" job needs
+  shift 2
+  needs="$(jq -n --arg result "${result}" --arg needed "${needed}" '{decide: {result: $result, outputs: {needed: $needed}}}')"
+  for job in "$@"; do
+    needs="$(jq --arg id "${job%%=*}" --arg result "${job#*=}" '.[$id] = {result: $result, outputs: {}}' <<<"${needs}")"
+  done
+  NEEDS="${needs}" run "${gate}" gate
+}
+
+@test "gate passes when the tests were needed and every job succeeded" {
+  judge success true bats-tests=success shellcheck=success
+  [ "${status}" -eq 0 ]
+}
+
+@test "gate passes when no tests were needed and every job was skipped" {
+  judge success false bats-tests=skipped shellcheck=skipped
+  [ "${status}" -eq 0 ]
+}
+
+@test "gate fails and names the job when one job did not succeed though the tests were needed" {
+  for result in failure cancelled skipped "" unknown; do
+    judge success true shellcheck=success bats-tests="${result}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"bats-tests"* ]] || false
+    [[ "${output}" != *"shellcheck"* ]] || false
+  done
+}
+
+@test "gate fails when a job failed or was cancelled though no tests were needed" {
+  for result in failure cancelled "" unknown; do
+    judge success false shellcheck=skipped bats-tests="${result}"
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"bats-tests"* ]] || false
+  done
+}
+
+@test "gate fails when the decision did not succeed, whatever it answered and the jobs did" {
+  for result in failure cancelled skipped ""; do
+    for needed in true false ""; do
+      for job in success skipped; do
+        judge "${result}" "${needed}" bats-tests="${job}"
+        [ "${status}" -eq 1 ]
+        [[ "${output}" == *"decide"* ]] || false
+      done
+    done
+  done
+}
+
+@test "gate fails when the decision succeeded without a true or false answer" {
+  for needed in "" yes False; do
+    judge success "${needed}" bats-tests=skipped
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"decide"* ]] || false
+  done
+}
+
+@test "gate fails when the results are missing, are not JSON, or hold no job besides the decision" {
+  judge success false
+  [ "${status}" -eq 1 ]
+  for needs in "" "{}" "not json" "[]" "null"; do
+    NEEDS="${needs}" run "${gate}" gate
+    [ "${status}" -eq 1 ]
+  done
+  run env -u NEEDS "${gate}" gate
+  [ "${status}" -eq 1 ]
+}
