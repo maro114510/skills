@@ -68,10 +68,10 @@ instance : Pack Verdict where
   get := return { time := ← Pack.get, success := ← Pack.get, src := ← Pack.get, nothing := ← Pack.get }
 
 instance : Pack Commit where
-  put b c := put (put (put (put (put (put (put (put b c.sha) c.pushedAt) c.src) c.ci) c.fixed) c.mayFail)
-    c.verdict) c.meetsRequest
+  put b c := put (put (put (put (put (put (put (put (put b c.sha) c.pushedAt) c.src) c.ci) c.fixed) c.mayFail)
+    c.rerun) c.verdict) c.meetsRequest
   get := return { sha := ← Pack.get, pushedAt := ← Pack.get, src := ← Pack.get, ci := ← Pack.get,
-                  fixed := ← Pack.get, mayFail := ← Pack.get, verdict := ← Pack.get,
+                  fixed := ← Pack.get, mayFail := ← Pack.get, rerun := ← Pack.get, verdict := ← Pack.get,
                   meetsRequest := ← Pack.get }
 
 instance : Pack Marker where

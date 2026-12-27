@@ -47,6 +47,9 @@ structure Commit where
   fixed : Bool
   /-- Its check can fail: it is the first commit pushed after a repair starts. -/
   mayFail : Bool
+  /-- Its failed check was rerun, by oe or by the person: DD: "GitHub counts the attempts of a run, whoever
+  reran it". -/
+  rerun : Bool := false
   /-- The latest verify status other than pending. -/
   verdict : Option Verdict
   /-- Pushed by an Owner that read every request not cancelled since, so DD: "each request in it is judged
@@ -155,9 +158,6 @@ structure Switches where
   /-- Restores a defect the Design Doc fixed: oe question accepts a re-run request only while the head has
   a failure verdict. -/
   rerunOnlyOnFailure : Bool := false
-  /-- A Design Doc change that removes a known defect: a re-run request also reruns a failed check on the
-  PR's head, so a check that failed for a cause outside the code no longer holds the Issue for good. -/
-  rerunRerunsCi : Bool := false
   /-- Breaks "Ready only when judged": oe verdict marks the PR ready on a success that verified nothing. -/
   markReadyOnAnySuccess : Bool := false
   /-- Breaks "Not ready while repaired": oe verdict marks the PR ready whatever start the marker holds. -/
@@ -274,7 +274,7 @@ def markerLive (cfg : Config) (s : St) : Bool :=
 
 /-! ## The next-action table -/
 
-inductive Action | done | waitPerson | waitAgent | hold | startOwner | startVerifier | waitCi | waitMerge
+inductive Action | done | waitPerson | waitAgent | hold | startOwner | startVerifier | rerunCi | waitCi | waitMerge
   deriving BEq, Repr
 
 def Action.name : Action → String
@@ -284,6 +284,7 @@ def Action.name : Action → String
   | .hold => "hold the Issue"
   | .startOwner => "start an Owner"
   | .startVerifier => "start a Verifier"
+  | .rerunCi => "rerun the failed check"
   | .waitCi => "wait for CI"
   | .waitMerge => "wait for an engineer to merge"
 
@@ -304,14 +305,12 @@ def sinceAnswer (s : St) : List Commit := s.commits.filter (newer ·.pushedAt (c
 
 def failedCheck (c : Commit) : Bool := c.ci == .failure
 
-/-- DD: "Repair signals" -/
-def repairSignal (cfg : Config) (s : St) : Bool :=
+/-- DD: "Repair signals", other than "A check on the PR's head SHA failed" -/
+def signalBesidesCheck (cfg : Config) (s : St) : Bool :=
   match head? s with
   -- DD: "No PR exists yet"
   | none => true
   | some h =>
-    -- DD: "A check on the PR's head SHA failed"
-    failedCheck h ||
     -- DD: "The PR's head SHA has a failure verdict, no re-run request came since the latest answer, and
     -- no other commit of the PR committed since the latest answer had a failure verdict"
     ((headVerdict s).any (!·.success) && !rerunSinceAnswer s &&
@@ -319,6 +318,15 @@ def repairSignal (cfg : Config) (s : St) : Bool :=
     -- DD: "Since the PR's head was pushed, one of these was given" and "An answer recorded through oe, unless
     -- a re-run request came after it", where a request counts as an answer
     ((countedAt s).any (· > h.pushedAt) && (cfg.sw.answerOutlivesRerun || !rerunSinceAnswer s))
+
+/-- DD: "Repair signals" -/
+def repairSignal (cfg : Config) (s : St) : Bool :=
+  (head? s).any failedCheck || signalBesidesCheck cfg s
+
+/-- DD: "Row 8 does so when failed checks are the only repair signal and each belongs to a GitHub Actions run
+on its first attempt". A head has one check, so waiting for the rest of its run is not modeled. -/
+def rerunAllowed (cfg : Config) (s : St) : Bool :=
+  (head? s).any (fun h => failedCheck h && !h.rerun) && !signalBesidesCheck cfg s
 
 /-- DD: "For each Issue, oe ready reads this table from the top and outputs the action of the first row
 that matches." Rows 4 and 5 are absent: the Issue has no dependency. Of row 3, only a PR merged with the
@@ -336,10 +344,12 @@ def decide (cfg : Config) (s : St) : Decision :=
   else if !cfg.sw.ignoreLiveMarker && markerLive cfg s then ⟨6, .waitAgent⟩
   -- DD row 7: "The working marker ended or expired with no result | Hold the Issue"
   else if s.marker.any (markerState cfg s · == .endedNoResult) then ⟨7, .hold⟩
-  -- DD row 8: "A repair signal below is present | Hold the Issue when `repair_cap` commits of the PR since the latest
-  -- answer had a failed check. Otherwise start an Owner". The model takes `repair_cap` as 3.
+  -- DD row 8: "A repair signal below is present | Rerun the failed checks when Check rerun below allows it.
+  -- Otherwise hold the Issue when `repair_cap` commits of the PR since the latest answer had a failed check.
+  -- Otherwise start an Owner". The model takes `repair_cap` as 3.
   else if repairSignal cfg s then
-    if !cfg.sw.noFailureCap && ((sinceAnswer s).filter failedCheck).length ≥ 3 then ⟨8, .hold⟩
+    if rerunAllowed cfg s then ⟨8, .rerunCi⟩
+    else if !cfg.sw.noFailureCap && ((sinceAnswer s).filter failedCheck).length ≥ 3 then ⟨8, .hold⟩
     else ⟨8, .startOwner⟩
   else match head? s with
     | none => ⟨8, .startOwner⟩
@@ -378,6 +388,7 @@ inductive Event
   | agentEnd (agent : Nat)
   | agentDies (agent : Nat)
   | ci (sha : Nat) (success : Bool)
+  | personRerunsCi (sha : Nat)
   | grace
   | expire
   | answer (k : Kind)
@@ -392,7 +403,7 @@ inductive Event
 /-- The person's own inputs, which "Starts are bounded" counts between. DD: "Engineer input is only ... an
 answer or a request the session records through oe" -/
 def Event.isInput : Event → Bool
-  | .answer _ | .rerun | .request | .merge _ | .closeCompleted | .personDrafts => true
+  | .answer _ | .rerun | .request | .merge _ | .closeCompleted | .personDrafts | .personRerunsCi _ => true
   | _ => false
 
 def Event.isStart : Event → Bool
@@ -409,6 +420,7 @@ def Event.label : Event → String
   | .agentEnd a => s!"start {a} ends, and its watcher runs oe end"
   | .agentDies a => s!"start {a} dies without writing"
   | .ci sha ok => s!"CI on commit {sha} {if ok then "succeeds" else "fails"}"
+  | .personRerunsCi sha => s!"the person reruns the failed check on commit {sha}"
   | .grace => "marker_grace passes after the marker's end"
   | .expire => "marker_ttl passes since the marker's start"
   | .answer k => match k with
@@ -541,9 +553,17 @@ def agentEvents (cfg : Config) (s : St) (a : Agent) : List (Event × St) :=
     if a.emitted then [] else [(.agentDies a.id, { s with agents := s.agents.filter (·.id != a.id) })]
   writes ++ ending ++ dies
 
+/-- A rerun sets the head's check pending, so it can succeed or fail again. DD: "The failed checks of that SHA
+then count as they are" after a refused rerun, which is the state a rerun that fails again leaves. -/
+def rerunCheck (s : St) : St :=
+  match head? s with
+  | some h => setHead (tick s).1 { h with ci := .pending, rerun := true }
+  | none => s
+
 def sessionEvents (cfg : Config) (s : St) : List (Event × St) :=
   let d := decide cfg s
   match d.action with
+  | .rerunCi => [(.read d, rerunCheck s)]
   | .startOwner => [(.read d, start cfg s .owner)]
   | .startVerifier => [(.read d, start cfg s .verifier)]
   -- DD: "oe hold writes that question on the Issue as a hold record".
@@ -554,8 +574,7 @@ def sessionEvents (cfg : Config) (s : St) : List (Event × St) :=
   | _ => []
 
 /-- A check can fail for a cause outside the code, whatever the person's view, but only on a commit
-`mayFail` marks, which keeps the state space small. A person rerunning a failed check is left out: with
-it, the checks ran past 20 minutes. -/
+`mayFail` marks, which keeps the state space small. -/
 def ciEvents (s : St) : List (Event × St) :=
   s.commits.foldr (init := []) fun c acc =>
     if c.ci != .pending then acc else
@@ -617,12 +636,13 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
         [(.closeCompleted, { s with completed := true })]
       else if rerunAccepted cfg s then
         let (s', t) := tick s
-        let s' := if cfg.sw.rerunRerunsCi then
-            { s' with commits := s'.commits.map fun c =>
-                if some c.sha == (head? s').map (·.sha) && c.ci == .failure then { c with ci := .pending } else c }
-          else s'
         [(.rerun, { cancelRequest cfg s' with rerunAt := some t, decided := true })]
       else [answer .noCode]
+  -- DD: "A person can rerun a check on GitHub at any time", whatever their view. Only while the Issue waits on
+  -- them, as design-verification.md § Scope says, which keeps the state space small.
+  let rerunCi := (head? s).toList.filterMap fun h =>
+    if failedCheck h && (decide cfg s).action == .waitPerson then some (.personRerunsCi h.sha, rerunCheck s)
+    else none
   -- DD: "Approves and merges a PR that oe marked ready for review"
   -- A merge that leaves the Issue open happens on a repository that deletes the branch on merge, the case
   -- in which the branch no longer tells which PR is the Issue's.
@@ -646,7 +666,7 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
                                agents := s'.agents.map fun a =>
                                  if a.role == .owner then { a with meetsRequest := false } else a,
                                commits := s'.commits.map ({ · with meetsRequest := false }) })]
-  replies ++ merge ++ hold ++ request
+  replies ++ rerunCi ++ merge ++ hold ++ request
 
 /-! ## Keeping the state space finite
 
@@ -733,6 +753,8 @@ def normalize (s : St) : St :=
       let compared := if isHead then [answer, request, start] else [answer, request]
       { c with sha := sha c.sha, pushedAt := time compared c.pushedAt, src := id c.src,
                verdict := c.verdict.map fun v => { v with time := time [s.rerunAt] v.time, src := id v.src },
+               -- Only the rule for a failed or pending check on the head reads whether it was rerun.
+               rerun := c.rerun && isHead && c.ci != .success
                meetsRequest := c.meetsRequest || !isHead }
     -- No rule reads the end time, only whether there is one.
     marker := s.marker.map fun m =>
@@ -767,6 +789,7 @@ def renumber (s : St) : Event → Event :=
   | .agentEnd a => .agentEnd (id a)
   | .agentDies a => .agentDies (id a)
   | .ci sha ok => .ci (shaRank s sha) ok
+  | .personRerunsCi sha => .personRerunsCi (shaRank s sha)
   | e => e
 
 def init : St := {}

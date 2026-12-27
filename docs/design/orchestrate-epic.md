@@ -38,6 +38,7 @@ oe starts each agent only through oe start, edits no code, never merges a PR, an
 | oe ready | Reads GitHub and prints each Issue's next action, with the oe command that carries it out and the Issue's title | A local cache of each open Issue's line, per repository and Epic, which only saves reads |
 | oe start | Runs every step that starts an Owner or a Verifier for one Issue, writes the working marker, and starts the agent as Agent process under Source of Truth says. It starts nothing while an earlier start for the Issue still runs on the host. Its line in the version log names the run version, as Run version under Decisions says | The working marker in the Issue body, the PR's draft state as Draft state under Source of Truth says, and the start's run log on the host |
 | oe wait | Blocks until oe ready's next actions change, reading GitHub as Polling and Rate limit under Decisions say | oe ready's local cache |
+| oe rerun-ci | Reruns the failed checks of a PR's head once, as Check rerun under Source of Truth says | The next attempt of each workflow run, or a commit status when GitHub refuses |
 | oe hold | Records the hold question supplied by oe ready, with the session's ID and harness as Tracing says | An Issue comment |
 | oe brief | Builds the brief handed to an Owner or a Verifier. Writes no status, because a merge gate that waits for every status on the head would wait for the Verifier | Nothing |
 | oe end | Run by an agent's watcher once the agent has stopped. Records that the agent ended, then removes its worktree through oe worktree. The command names the marker's start time and unique start ID. The record is keyed by the ID, takes its time from GitHub, and states the run's facts as End record under Tracing says. Local cleanup checks the same ID under the worktree lock | An Issue comment and the matching local worktree and branch |
@@ -100,8 +101,9 @@ flowchart TB
   Owner -->|"Push"| CI["Waiting for CI"]
   Owner -->|"Ends, or its marker expires, with no PR push"| Person
   CI -->|"Success"| Verify["Verifier working"]
-  CI -->|"Failed check, fewer than repair_cap failed commits"| Owner
-  CI -->|"Failed check that reaches repair_cap failed commits, or no checks after no_checks_grace"| Person
+  CI -->|"Failed check, and oe reruns it once"| CI
+  CI -->|"Failed check after that, fewer than repair_cap failed commits"| Owner
+  CI -->|"Failed check after that, at repair_cap failed commits, or no checks after no_checks_grace"| Person
   Verify -->|"Success, and oe marks the PR ready"| Merge["Waiting for the merge"]
   Verify -->|"First failure since the latest answer"| Owner
   Verify -->|"Any other failure, a success that leaves the PR a draft, or it ends or its marker expires with no verdict"| Person
@@ -126,7 +128,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
 | 5 | A dependency is not completed | Wait for the dependencies |
 | 6 | The working marker is live | Wait for the agent |
 | 7 | The working marker ended or expired with no result | Hold the Issue |
-| 8 | A repair signal below is present | Hold the Issue when `repair_cap` commits of the PR since the latest answer had a failed check. Otherwise start an Owner |
+| 8 | A repair signal below is present | Rerun the failed checks when Check rerun below allows it. Otherwise hold the Issue when `repair_cap` commits of the PR since the latest answer had a failed check. Otherwise start an Owner |
 | 9 | A check on the PR's head SHA is pending, or the SHA has had no checks for less than `no_checks_grace` | Wait for CI |
 | 10 | The PR's head SHA still has no checks after `no_checks_grace` | Hold the Issue |
 | 11 | The PR's head SHA has no verdict | Start a Verifier |
@@ -166,6 +168,13 @@ For each Issue, oe ready reads this table from the top and outputs the action of
     - An answer recorded through oe, unless a re-run request came after it
     - A Changes requested review that covers the PR's head SHA
     - A review-thread comment that is engineer input and its thread's last comment, in a thread that is unresolved and not outdated
+- Check rerun
+  - oe reruns the failed checks of a commit once by itself, without reading why they failed. A check that then passes is no failed check, so it does not count toward row 8's cap and starts no Owner
+  - Row 8 does so when failed checks are the only repair signal and each belongs to a GitHub Actions run on its first attempt. GitHub counts the attempts of a run, whoever reran it, so nothing else records that the rerun was used. With any other signal, or a failed check that is not from GitHub Actions, an Owner has to act anyway, and oe reruns nothing
+  - While such a run still goes on, the next action is to wait for CI, so one rerun covers every failed job of the run
+  - When GitHub refuses the rerun, as it does when the App lacks `actions: write` or the run is older than 30 days, oe rerun-ci writes an `oe/rerun` status with the reason on the SHA. The failed checks of that SHA then count as they are. Like the verify status, this one is never counted as a CI check
+  - The session shows the rerun as the Issue's next action and asks the person nothing
+  - A person can rerun a check on GitHub at any time, and its latest result counts. When the Issue waits on them, it goes on once they also ask for a re-run
 - Counting
   - The PR is the first of these, read from the PRs opened from the branch:
     - The latest open PR
@@ -186,7 +195,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - oe question accepts it while the Issue waits on the person and the PR's head has no success verdict that verified something, as Counting reads it, or the PR is a draft, so a head held with no verdict, or after an answer that changes no code, can still be judged without an Owner, and a judged head an Owner left unchanged can be marked ready again. An earlier agent that still runs cannot count, because oe start starts no later agent while it runs, as Working marker says
   - oe question refuses it while the Issue's PR is merged, because a merged PR's head is never judged again
   - A re-run request newer than the latest answer replaces it, so the answer no longer starts an Owner
-  - It starts a Verifier only when no row above row 11 matches. A failed check or a conflict that came after the hold still starts an Owner at row 8, because judging a head that must change anyway is wasted
+  - It starts a Verifier only when no row above row 11 matches. A failed check or a conflict that came after the hold is still decided at row 8, because judging a head that may have to change is wasted
   - It may carry a decision, which goes into the decisions section as an answer's does, so an answer that changes no code reaches the Verifier without an Owner start
 - Findings
   - oe verdict replaces one folded block in the PR body, between fixed markers, before it writes the status, so a verdict never exists without its findings
@@ -242,6 +251,7 @@ Every write oe makes to GitHub is a record on its Issue or PR, so an agent readi
 | An Owner's question | pr-owner, through oe question | An Issue comment with the question marker and the start ID of the marker it was written under | The Issue's comments |
 | A hold | The session, through oe hold | An Issue comment with the hold marker, its question, the session's ID and harness, and for a merged PR at row 3 that PR's number | The Issue's comments |
 | An answer, a request, or a re-run request | The session, through oe question | An Issue comment with its marker and the session's ID and harness, and the decision it carries in the Issue body's decisions section | The Issue's comments, the Issue body, and GraphQL `userContentEdits` on the Issue for earlier sections |
+| A check rerun | The session, through oe rerun-ci | The next attempt of the workflow run, or an `oe/rerun` status on the SHA with the reason GitHub refused | The run's attempts and the SHA's commit statuses |
 | A verdict | pr-verify, through oe verdict | An `oe/verify` status on the SHA with its state, the findings block in the PR body, and marking the PR ready for review | The SHA's commit statuses, the PR body, GraphQL `userContentEdits` on the PR for earlier blocks, and the PR's timeline |
 
 - Issue and PR
@@ -349,6 +359,7 @@ sequenceDiagram
 - A PR can be ready on an unjudged head, and nothing shows it: the person marked it ready, pushed, or updated its branch; a push landed between oe verdict's last head read and the mark, which takes no expected head; or oe start could not convert it to a draft
 - A verdict that an earlier Verifier writes after a re-run request, before the replacement starts, counts for that request until the replacement writes its own. It is on the same SHA, but its Verifier never read a decision the request carries
 - A read between oe verdict's success and its mark holds the Issue, and the person replies though the PR then becomes ready
+- A check that fails on the code runs twice, a test that fails now and then is hidden more easily, and a failed job with an effect outside GitHub can have it twice
 - Marking ready requests the code owners' reviews when a verdict succeeds, and reruns CI or review automation that runs on ready for review, whose failure starts a repair Owner. Whether marking ready again after a repair requests the code owners again is unconfirmed
 
 ## Decisions
@@ -371,6 +382,7 @@ sequenceDiagram
 | Findings | In the PR body, never a comment: no oe code read the comment, and the person found it hard to read and no help in deciding. A check run is out, because the GitHub App has no `checks:write` |
 | Draft state | Ready for review marks a judged head, because a merge often came seconds to minutes after CI, before a Verifier ended. A verdict required as a status check is out: the person keeps the right to merge any time, and a repository's rules may belong to another team. The opt-out exists because marking ready asks the code owners, who may be another team, to review at oe's timing |
 | Review request | When the agents' bot opens a PR, the step that creates it requests a review from the owner of each Issue the PR closes: its assignees other than the bot and the PR's author, else its author unless it is one of them. Without a bot nothing is requested, and a failed request is reported while the PR stays open. The owner decided on the Issue's owner, over a new git config key or the login of the token outside the bot, because PRs with success verdicts waited unnoticed while the bot's drafts requested nobody. The request is made where the PR is created, so the Owner keeps writing to GitHub only through its own commands |
+| A failed check | Rerun once before it counts, because checks that failed for a cause outside the code started Owners with nothing to change: 5 of the 76 Owner starts of one Epic. Reading the cause is out, because GitHub shows it only for a job that never got a runner |
 | A failure verdict | Repaired by an Owner once per answer, because the person wants the agents to fix it and to be asked only when stuck. Two failures are never compared by criterion, because comparing a model's wording is unreliable |
 | Starting agents | Through oe start, which oe ready prints for each line that starts an agent, because a session that lost the skill to a compaction rebuilt the steps from memory and passed the Epic number as the Issue |
 | A start that no retry fixes | When oe start fails for a cause that stays until a person fixes it, such as a command missing on the host, only the conversation shows the error, and nothing on GitHub says why the Issue does not start. It is no hold, because an answer to a hold starts an Owner and enters the decisions section, and one cause on the host would hold every Issue that can start |
