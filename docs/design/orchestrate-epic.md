@@ -340,8 +340,7 @@ sequenceDiagram
 - A start whose end was never recorded is traced only through that edit history: the host stopped, the watcher was killed in a way it cannot catch, oe end found another start's marker, or its retries ran out
 - Anyone with write access can delete a record comment, and nothing notices
 - The details behind each record stay on the host that ran each start, so they are lost with that host's logs, and a review from another host has GitHub alone
-- oe ready reads only the newest PR with an Issue's branch name, so a newer PR from a fork with that name hides the Issue's own PR
-- oe ready reads the 5 newest PRs with an Issue's branch name, so a merged PR that 5 newer PRs with that name follow is no longer read, and an Owner starts the Issue over
+- oe ready reads the 5 newest PRs with an Issue's branch name, those from forks included, so an open or merged PR that 5 newer PRs with that name follow is no longer read, and an Owner starts the Issue over
 - A person who marks a PR ready by hand and merges it while an Owner runs lets that Owner push the deleted branch again and open a new PR from it, which is the PR from then on. The work goes on with no question about the merge, and after a squash merge the new PR carries the merged changes again
 - oe ready reads an Issue again only when its head's checks change, so a check that ends late on an earlier commit of the PR is noticed only at the next change, and row 8's cap can let one more repair start
 - An agent runs with the session's identity, so it could record an answer, a request, or a re-run request through oe, and with it a decision the Verifier follows over the criteria
