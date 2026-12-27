@@ -56,6 +56,10 @@ flowchart TB
 | Concept | Definition |
 |---|---|
 | Intent | What a person wants changed and why. Arrives as conversation, an Issue, or a retrospective finding |
+| Need | What the requester wants achieved in the users' world through the change. An Intent often names a means instead, and a means is not a Need |
+| Requirement | A verifiable condition the change must meet to satisfy the Need |
+| Specification | The behavior or properties the system has after the change, written to meet the Requirements |
+| Constraint | A mandated way of building, with its source and its reason |
 | Session | An interactive harness session a person runs |
 | Design | The intended boundary of a change, recorded in a Design Doc when the boundary changes. The owner explicitly agrees to the changed boundary; see Development Flow in AGENTS.md |
 | Epic | A parent Issue grouping work that needs coordination. Its existence grants no authority |
@@ -192,6 +196,32 @@ sequenceDiagram
     R->>G: Record the answer
     R->>O: Start a new Owner with the Ticket and the answer
 ```
+
+## From a Need to its check
+
+A change can meet every Requirement and still miss its Need, so an Issue states the Need apart from the Requirements. What else it may state depends on the boundary between the system and its users, callers included, as [the owner decided](https://github.com/maro114510/skills/discussions/640#discussioncomment-20195778).
+
+| Statement | Written as |
+|---|---|
+| Observable at that boundary | A Requirement or a Specification |
+| Inside it, and mandated | A Constraint, kept apart from both. Work that changes only the inside, such as a refactor, is stated this way |
+| Inside it, and mandated by nobody | Not written. The Owner chooses |
+| The target state, and the transition to it | Apart from each other |
+| An operating procedure | Neither a Need nor a Requirement |
+
+- The requester's original words are kept with the Need. Where the Issue's readers may not see them, a summary that says it is one stands in.
+- A Need inferred from a stated means is marked unsettled until the requester confirms it. The mark stops no work, and the owner approves the Issues with it in view.
+- A settled Need lives in the text of the Issue or the Design Doc, never only in a conversation log.
+
+When the Issues are written, each Need gets the observation that will show it is met, taken from the requester's own examples where there are any. The observation goes to the first row that can show it, so none is left without a holder.
+
+| What can show it | Held as | Checked by |
+|---|---|---|
+| Code and tests | An acceptance criterion of a Ticket | The Verifier, before the merge |
+| A run in an isolated environment | Expected behavior | The Feature Verifier, as Verifying a merged Feature defines |
+| Only real use or operation | A person's Issue, agreed before work starts | The requester, once the change is in use |
+
+The person's Issue keeps neither a Ticket nor an Epic open, and stays open itself until the requester finds the Need met. A Need found unmet is a new Intent, because the consent to repair covers only the Expected behavior.
 
 ## Verifying a merged Feature
 
