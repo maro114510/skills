@@ -150,6 +150,7 @@ bump() {
   local run prev="$2" next sha others found=0
   local -a skip=() skipped=()
   run="$(git rev-parse --verify "$1^{commit}")" || fail "$1 does not name a commit"
+  git rev-parse -q --verify "${prev}^{commit}" >/dev/null || fail "The previous release ${prev} does not name a commit in this checkout; fetch the tags"
   # git-cliff counts from the newest tag it finds, which may sit on an unrelated Release branch; the Previous release alone is the base.
   others="$(git tag --list 'v[0-9]*' | grep -vxF "${prev}" | sed 's/\./\\./g' | paste -sd'|' -)"
   [[ -z "${others}" ]] || skip+=(--ignore-tags "^(${others})\$")
@@ -176,7 +177,13 @@ bump() {
 
 # previous prints the tag of the Previous release, leaving out the tag $1 when one is given.
 previous() {
-  fail "previous is not implemented"
+  local tags prev
+  # Read before filtering: a grep that matches nothing also fails, and must not be confused with a failed read.
+  tags="$(gh release list --limit 1000 --json tagName,isDraft,isPrerelease \
+    --jq '.[] | select(.isDraft | not) | select(.isPrerelease | not) | .tagName')" || fail "The GitHub Releases cannot be read"
+  prev="$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"${tags}" | grep -vxF -e "$1" | sort -V | tail -n 1)"
+  [[ -n "${prev}" ]] || fail "No published v<major>.<minor>.<patch> GitHub Release found${1:+ other than $1}"
+  echo "${prev}"
 }
 
 usage() {
