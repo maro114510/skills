@@ -15,6 +15,10 @@
 #
 # The block sits between the owner-notes and owner-notes-end markers, where an earlier block was, or at the body's end.
 # Every other line stays as it is. A start marker whose end marker is gone is text, because dropping what follows it could lose a person's words.
+# An item is one line of the list, with a word joiner inside each Issue reference, mention, task box, and HTML tag, so quoting one has no effect.
+#
+# oe verdict and review bots edit the same body, so the body is read again right before the write, and a change in between starts over from the new body.
+# GitHub has no conditional write for a body, so a change that lands between that read and the write is still lost.
 #
 # Output
 #
@@ -52,6 +56,8 @@ fail() {
 [[ "$2" =~ ^[1-9][0-9]*$ ]] || usage "Invalid Issue number: $2"
 repo="$1"
 branch="${branch_prefix}$2"
+# Times the body may change under this command before it gives up.
+max_tries=5
 notes="$(cat)" || usage "Cannot read the notes from stdin"
 bot_env "${repo}" || fail "cannot act as the Bot on ${repo}"
 
@@ -76,7 +82,11 @@ with_notes() {
     --arg start "$(record_marker owner-notes)" --arg end "$(record_marker owner-notes-end)" '
     def bare: sub("\r$"; "");
     ($body | if test("\r\n") then "\r" else "" end) as $cr
-    | [$notes | split("\n")[] | bare | sub("^\\s*([-*]\\s+)?"; "") | select(test("\\S")) | "- \(.)"] as $items
+    | [$notes | split("\n")[] | bare | sub("^\\s*([-*]\\s+)?"; "") | select(test("\\S"))
+        # Defangs what would take effect: a reference after a closing keyword, a mention, a task item, and HTML, a marker included.
+        | gsub("(?<p>#|gh-|/issues/)(?<d>[0-9])"; "\(.p)\u2060\(.d)"; "i") | gsub("@(?<w>[A-Za-z0-9])"; "@\u2060\(.w)")
+        | sub("^\\[(?<box>[ xX])\\]"; "[\u2060\(.box)]") | gsub("<(?<t>[A-Za-z/!?])"; "<\u2060\(.t)")
+        | "- \(.)"] as $items
     | (if $items == [] then [] else
         [$start, "**Owner notes: what no check shows**", ""] + $items + [$end] | map(. + $cr) end) as $block
     # The body without its blocks, and the line the first of them started at. An end marker closes the nearest start marker above it.
@@ -98,11 +108,19 @@ with_notes() {
 }
 
 body="$(read_body)" || fail "reading the body of PR #${pr} failed, so nothing was written: $(head -n1 "${err}")"
-updated="$(with_notes "${body}")" || fail "building the notes for PR #${pr} failed, so nothing was written"
-if [[ "${updated}" == "${body}" ]]; then
-  printf 'unchanged\t%s\n' "${pr}"
-  exit 0
-fi
-gh api -X PATCH "repos/${repo}/pulls/${pr}" -f body="${updated%.}" --jq '.number' >/dev/null 2>"${err}" ||
-  fail "writing the notes in the body of PR #${pr} failed: $(head -n1 "${err}")"
-printf 'written\t%s\n' "${pr}"
+for ((try = 1; try <= max_tries; try++)); do
+  updated="$(with_notes "${body}")" || fail "building the notes for PR #${pr} failed, so nothing was written"
+  if [[ "${updated}" == "${body}" ]]; then
+    printf 'unchanged\t%s\n' "${pr}"
+    exit 0
+  fi
+  latest="$(read_body)" || fail "reading the body of PR #${pr} again failed, so nothing was written: $(head -n1 "${err}")"
+  if [[ "${latest}" == "${body}" ]]; then
+    gh api -X PATCH "repos/${repo}/pulls/${pr}" -f body="${updated%.}" --jq '.number' >/dev/null 2>"${err}" ||
+      fail "writing the notes in the body of PR #${pr} failed: $(head -n1 "${err}")"
+    printf 'written\t%s\n' "${pr}"
+    exit 0
+  fi
+  body="${latest}"
+done
+fail "the body of PR #${pr} changed after each of ${max_tries} reads, so nothing was written"
