@@ -31,6 +31,7 @@ The Request is `$ARGUMENTS` with every answer the caller relays from an earlier 
 ### Questions
 
 A caller that can reach a person shows the Questions to them, and one that cannot writes them where it has to. Either way it runs this skill again with the answers in the Request.
+When the caller is the person's own session, returning the Result does not end its turn: in the same turn it asks the Questions with the harness's question tool, then runs this skill again with the answers.
 
 - Read `references/question.md` in full, and write each question as it says.
 - Raise every open triggered item before any repository mutation, the one blocking the work first.
@@ -100,6 +101,8 @@ An item is open only if it survives the Phase 1 lookup and its remaining reading
 | 2 | Premise in doubt | The request conflicts with what you observed: the bug does not reproduce, the target does not exist or already behaves as desired, the change cannot achieve its stated goal, or the request needs more than one change unit, as Split Check below says |
 | 3 | Sources contradict | The Issue body, comments, Epic, repository instructions, caller prompt, or criteria disagree with each other, and no later statement by the same author resolves it |
 | 4 | Unsettled critical decision | No source settles a decision where a wrong choice could cause a security exposure, data loss or corruption, financial harm, an irreversible change, or a broken public interface. Only an explicit statement or an established repository convention settles one, never your own inference |
+
+An Issue whose Verification says only that its behavior is verified after the merge lacks no criterion: never ask for or derive one for its requirements, here or in Phase 6.9. Build them, check them as far as tests and a run of the product allow, and list each in Built as `verified after the merge`, never as satisfied, or as unsatisfied with `failure observed` when that check saw it fail.
 
 Decide everything else yourself. Follow repository conventions, prefer the smallest reversible option within scope, and record the choice in the decision log.
 

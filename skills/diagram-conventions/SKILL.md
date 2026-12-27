@@ -91,13 +91,13 @@ Repeat until every check passes.
 ### 7. Validate the Mermaid
 
 Run `command -v mmdc npx`, which prints each one found; if neither, mark it unvalidated.
-Otherwise render from standard input with `mmdc`, or, when only npx is found, with `npx -y -p @mermaid-js/mermaid-cli@12 mmdc`, which may fetch into the npx cache; install nothing globally or into the target repository.
+Otherwise write the Mermaid source with your file-writing tool into a unique temporary file outside the repository, from `mktemp`, and never into shell command text, including a heredoc, because a line in it can end the command and run the rest. Render that file with `mmdc`, or, when only npx is found, with `npx -y -p @mermaid-js/mermaid-cli@12 mmdc`, which may fetch into the npx cache; install nothing globally or into the target repository.
 
 ```bash
-mmdc -q -i - -o - -e svg >/dev/null <<'MERMAID'
-<Mermaid source>
-MERMAID
+mmdc -q -i "<Mermaid source file>" -o - -e svg >/dev/null
 ```
+
+Remove the file after the last render, whatever the result.
 
 A non-zero exit naming a source position, such as `Parse error on line 2` or `Lexical error`, or `UnknownDiagramError`, is a diagram error: fix it, recheck step 6, and rerender.
 Any other failure, such as a missing browser, a crash, or a failed fetch, is a tool failure: keep the diagram and mark it unvalidated with the reason.

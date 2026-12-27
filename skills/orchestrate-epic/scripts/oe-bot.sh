@@ -131,8 +131,8 @@ bot_env() {
   bot_export_token "$1"
 }
 
-# Puts a fresh Bot token in GH_TOKEN for the steps a start runs, so the branch, the assignee, and the
-# pending status they write carry the Bot, and does nothing outside an opted-in clone.
+# Puts a fresh Bot token in GH_TOKEN for the steps a start runs, so the branch and the assignee they
+# write carry the Bot, and does nothing outside an opted-in clone.
 bot_env_start() {
   local login
   login="$(bot_login)" || return 1

@@ -13,9 +13,9 @@ help: ## Show available commands.
 
 next-version: check-version ## Show the next SemVer inferred from Conventional Commits.
 	@set -e; \
-	previous="$$(git tag --list 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | sort -V | tail -n 1 || true)"; \
-	test -n "$$previous" || { printf '%s\n' 'No v<major>.<minor>.<patch> release tag found.'; exit 1; }; \
-	bash "$(RELEASE_SCRIPT).github/scripts/release.sh" bump HEAD "$$previous"
+	script="$(RELEASE_SCRIPT).github/scripts/release.sh"; \
+	previous="$$(bash "$$script" previous)"; \
+	bash "$$script" bump HEAD "$$previous"
 
 check-version: ## Check that plugin and marketplace manifest versions match.
 	@plugin_version="$$(sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' $(PLUGIN_MANIFEST) | head -n 1)"; \
@@ -49,8 +49,7 @@ release: ## Cut a release from the Run commit RUN=<commit>: a Release branch wit
 	git fetch --tags origin; \
 	run="$$(git rev-parse --verify "$(RUN)^{commit}")" || { printf 'Not a commit: %s\n' '$(RUN)'; exit 1; }; \
 	git merge-base --is-ancestor "$$run" origin/main || { printf 'The Run commit %s is not reachable from origin/main.\n' "$$run"; exit 1; }; \
-	previous="$$(git tag --list 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$$' | sort -V | tail -n 1 || true)"; \
-	test -n "$$previous" || { printf '%s\n' 'No v<major>.<minor>.<patch> release tag found.'; exit 1; }; \
+	previous="$$(bash "$$script" previous)"; \
 	version="$$(bash "$$script" bump "$$run" "$$previous")"; \
 	major="$${version%%.*}"; \
 	tag="v$$version"; \

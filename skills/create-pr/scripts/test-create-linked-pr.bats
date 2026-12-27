@@ -27,6 +27,7 @@ teardown() {
 # - create_fail, pr_view_fail, link_noop, web_fail, meta_fail, user_fail: force that failure
 # - refs: linked issue numbers. lag: reads that still return the old list
 # - gql_exhausted: every GraphQL call fails on the rate limit
+# - mergeable: the PR's mergeable answers, one line per read with the last one repeating, true when absent; an empty line is null
 # - app: gh acts as a GitHub App installation, which cannot read its user but can list its installation's repositories
 # The script must use REST wherever REST can do the job, so a GraphQL-only subcommand that has a REST equivalent always fails here.
 make_stubs() {
@@ -110,7 +111,17 @@ case "${args}" in
       echo "gh: Not Found (HTTP 404)" >&2
       exit 1
     }
-    echo PR_7
+    case "${args}" in
+    *".mergeable"*)
+      if [[ -f "${d}/mergeable" ]]; then
+        head -n 1 "${d}/mergeable"
+        if [[ "$(wc -l <"${d}/mergeable")" -gt 1 ]]; then sed -i.bak 1d "${d}/mergeable"; fi
+      else
+        echo true
+      fi
+      ;;
+    *) echo PR_7 ;;
+    esac
     ;;
   esac
   ;;
@@ -593,4 +604,60 @@ refute_called() { ! called "$1"; }
   create --owner orchestrate-epic
   [ "${rc}" -eq 2 ]
   refute_called "POST .*/pulls "
+}
+
+@test "a new PR that conflicts with its base prints one WARN line and still exits 0" {
+  stub_state $'Closes #12'
+  echo false >"${STUB_DIR}/mergeable"
+  create
+  [ "${rc}" -eq 0 ]
+  has_line "https://github.com/o/r/pull/7"
+  has_line "LINKED #12"
+  has_line "WARN: https://github.com/o/r/pull/7 conflicts with its base main"
+  [ "$(grep -c "conflicts with" <<<"${out}")" -eq 1 ]
+}
+
+@test "a conflict keeps exit 3 when a link is also missing" {
+  stub_state $'Closes #12'
+  touch "${STUB_DIR}/link_noop"
+  echo false >"${STUB_DIR}/mergeable"
+  create
+  [ "${rc}" -eq 3 ]
+  has_line "LINK_MISSING #12"
+  has_line "WARN: https://github.com/o/r/pull/7 conflicts with its base main"
+}
+
+@test "a conflict GitHub computes only by the second read is still warned about" {
+  stub_state "Just a change."
+  printf '\nfalse\n' >"${STUB_DIR}/mergeable"
+  create
+  [ "${rc}" -eq 0 ]
+  has_line "WARN: https://github.com/o/r/pull/7 conflicts with its base main"
+}
+
+@test "a merge state that stays unknown is said to be not known yet after the bounded reads" {
+  stub_state "Just a change."
+  echo >"${STUB_DIR}/mergeable"
+  create
+  [ "${rc}" -eq 0 ]
+  has_line "https://github.com/o/r/pull/7"
+  has_line "NOTICE: not known yet whether https://github.com/o/r/pull/7 conflicts with its base main"
+  [ "$(grep -c -- "--jq .mergeable" "${STUB_DIR}/log")" -eq 5 ]
+}
+
+@test "a new PR without a conflict prints only its URL" {
+  stub_state "Just a change."
+  echo true >"${STUB_DIR}/mergeable"
+  create
+  [ "${rc}" -eq 0 ]
+  [ "${out}" = "https://github.com/o/r/pull/7" ]
+}
+
+@test "a failed merge state read leaves it not known yet and still exits 0 with the PR URL" {
+  stub_state "Just a change."
+  touch "${STUB_DIR}/pr_view_fail"
+  create
+  [ "${rc}" -eq 0 ]
+  has_line "https://github.com/o/r/pull/7"
+  has_line "NOTICE: not known yet whether https://github.com/o/r/pull/7 conflicts with its base main"
 }

@@ -21,7 +21,7 @@ The lines to show are each line of the output that starts with `REVIEW_REQUESTED
 
 ## Finish
 
-Run nothing more: the output holds the PR URL and every link, and `--web` already opened it.
+Run nothing more except removing the description file: the output holds the PR URL and every link, and `--web` already opened it.
 Show the PR URL, whether it is draft or ready, each issue as `Closes` and linked or `Related`, and each of the Lines to Show: a `REVIEW_REQUESTED` line as the reviewer it names, a `LINK_MISSING` line as the issue it names still unlinked after the rerun, and every other line verbatim.
 If a `NOTICE` rewrote an issue to `Related` while a commit footer still says `Closes` for it, warn that merging would still close the issue through that footer, even with a squash merge under GitHub's default message; edit the squash message or reword the footer before merging.
 If a `NOTICE` kept `Closes` unlinked on a non-default base, tell the user to run `create-linked-pr.sh --link <url>` once the PR is retargeted to the default branch.

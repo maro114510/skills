@@ -11,23 +11,22 @@
 # - <worktree> is the path oe worktree add printed: the Issue branch for an Owner, its head detached for a Verifier.
 # - <reason> is the reason oe ready gave for starting the Owner.
 #
-# | Role | Checks | Writes | Prints |
-# |---|---|---|---|
-# | owner | The worktree is on the Issue branch | Nothing | repo, issue, base, worktree, and the reason |
-# | verifier | The worktree HEAD is detached at the head of the Issue branch's open PR | A pending verify_context status on that SHA | repo, issue, sha, base, worktree |
+# | Role | Checks | Prints |
+# |---|---|---|
+# | owner | The worktree is on the Issue branch | repo, issue, base, worktree, and the reason |
+# | verifier | The worktree HEAD is detached at the head of the Issue branch's open PR | repo, issue, sha, base, worktree |
 #
-# - The pending status shows on the PR that a Verifier runs; oe ready never reads it.
-# - The status is written before the brief is printed, so a failed write starts no Verifier.
+# - It writes nothing to GitHub. A status on the head would hold a merge gate that waits for every status until the Verifier ends.
 # - The brief is one line, as pr-owner and pr-verify read it.
 #
 # Exit codes
 #
-# | Code | Meaning | Changed on GitHub |
-# |---|---|---|
-# | 0 | The brief was printed | verifier: the pending status |
-# | 1 | A GitHub read or write failed | Nothing |
-# | 2 | The arguments are invalid, or the worktree is not in the state the role needs | Nothing |
-# | 4 | verifier: the branch has no open PR, or its head is not the worktree HEAD | Nothing |
+# | Code | Meaning |
+# |---|---|
+# | 0 | The brief was printed |
+# | 1 | A GitHub read failed |
+# | 2 | The arguments are invalid, or the worktree is not in the state the role needs |
+# | 4 | verifier: the branch has no open PR, or its head is not the worktree HEAD |
 set -uo pipefail
 
 # A repository selected by the caller's environment must never reach these commands.
@@ -99,7 +98,4 @@ head="${found#*$'\t'}"
 [[ -n "${pr}" ]] || refuse "${branch} has no open pull request on ${repo}"
 [[ "${head}" == "${sha}" ]] || refuse "PR #${pr} head is ${head}, not the worktree HEAD ${sha}"
 
-gh api -X POST "repos/${repo}/statuses/${sha}" -f state=pending -f context="${verify_context}" \
-  -f description="Verifier started on PR #${pr}" --jq '.state' >/dev/null 2>"${err}" ||
-  fail "writing the pending ${verify_context} status on ${sha} failed, so no Verifier may start: $(head -n1 "${err}")"
 printf 'repo %s issue %s sha %s base %s worktree %s\n' "${repo}" "${n}" "${sha}" "${base}" "${wt}"

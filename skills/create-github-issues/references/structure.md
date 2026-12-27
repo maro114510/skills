@@ -20,12 +20,23 @@ SKILL.md Step 2 reads this file in full before it structures any task.
 ## Person Issues
 
 - An implementation Issue, a non-container `Tn` or a `Tn.m`, holds only work and checks observable from a checkout of the repository or from CI, without a human's credentials.
-- A manual verification that the plan explicitly requires and that is tied to an implementation Issue, such as a check on a real device, another machine, or an environment, becomes its own person Issue with a temporary ID `P1`, `P2`, ..., instead of an item in a `Tn`. No other human activity becomes a person Issue.
+- A manual verification that the plan explicitly requires and that is tied to an implementation Issue, such as a check on a real device, another machine, or an environment, becomes its own person Issue with a temporary ID `P1`, `P2`, ..., instead of an item in a `Tn`, unless it goes into a Verification Issue as § Verification Issues says. No other human activity becomes a person Issue.
 - Deployment and other operational work is repository-specific, often automated and otherwise scheduled at a person's discretion, so it never becomes a person Issue and is never written into an implementation Issue's Verification.
 - A person Issue is blocked by the implementation Issues it waits for, and is not a sub-issue of the Epic or of any `Tn`. Its `blocked_by` lists those `Tn` or `Tn.m`.
 - Moving a source item into a person Issue is not an addition, and its `blocked_by` edge is not an inferred dependency, so neither needs the additions list.
 - A check of the whole Epic that a person runs may stay in the Epic's Verification instead.
 - Step 3 lists each person Issue with the Issues it waits for, outside the waves.
+
+## Verification Issues
+
+- Expected behavior is what a user or caller observes once the work is done and only a run of the product shows: no check from a checkout or CI can show it, and a run in an isolated environment can. A behavior a test can show stays in its `Tn`, and one that needs a real payment, device, or account stays a person Issue.
+- It comes only from the source, as a requirement does, and is written in the source's own terms, naming no implementation. Each `Tn` that builds it also keeps it as a requirement, because its implementer never reads the Verification Issue. Holding a source item in both is not an addition.
+- It is never written into an implementation Issue's Target State or Verification.
+- When a Verification Issue holds everything a `Tn` requires, propose no stand-in check for that `Tn`. Its Target State is only the line "CI passes on the change.", and its Verification only the line "The behavior of this Issue is verified after the merge."
+- With no Epic, each Feature that has Expected behavior gets one Verification Issue with a temporary ID `V1`, `V2`, ..., which holds all of it. A Feature is one standalone Issue, or the standalone Issues of this run that together make one behavior work.
+- A Verification Issue has no parent, and its `blocked_by` lists every implementation Issue of its Feature. These edges are not inferred dependencies, so they need no additions list.
+- With an Epic, create no Verification Issue, because `oe ready` cannot tell it apart from work for an Owner, and say so in Step 3. A manual verification the plan explicitly requires stays a person Issue, and any other Expected behavior goes into the Epic's Verification.
+- Step 3 lists each Verification Issue with the Issues it waits for, outside the waves.
 
 ## Dependency extraction
 
