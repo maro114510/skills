@@ -1,4 +1,4 @@
-# The paths only a person merges. The main ruleset requires the owner's approval on them.
+# The paths only a person merges. The main ruleset asks for the owner's approval on them, which .github/rulesets/README.md says is no guard.
 /.github/ @maro114510
 /docs/adr/ @maro114510
 /docs/design/ @maro114510

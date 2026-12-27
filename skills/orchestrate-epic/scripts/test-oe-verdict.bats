@@ -7,6 +7,8 @@
 # - A pull request's head SHA is named by its number unless head_sha sets it: PR 15's is 38 b's then 15.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
+load testdata/version-helpers
+
 setup() {
   bats_require_minimum_version 1.5.0
   # oe ready keeps its cache here, so the cache never outlives a test.
@@ -16,6 +18,8 @@ setup() {
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
   printf '#!/usr/bin/env bash\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' "${BATS_TEST_DIRNAME}" >"${BATS_TEST_TMPDIR}/bin/gh"
   chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
+  # Some tests run in a clone, where the version log asks for the install record and the harness version.
+  fake_version_commands "${BATS_TEST_TMPDIR}/bin"
   export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
   export OE_GITHUB="${BATS_TEST_TMPDIR}/github.json"
   # 2027-01-15 08:00 UTC

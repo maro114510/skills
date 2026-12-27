@@ -18,6 +18,12 @@
 # Every mode that waits ends once FAKE_AGENT_DIR is gone, so a test run that was cut short leaves no fake agent behind.
 set -uo pipefail
 
+# The version log asks every harness for its version, which starts no agent.
+if [[ "$*" == --version ]]; then
+  echo "9.8.7 (fake)"
+  exit 0
+fi
+
 d="${FAKE_AGENT_DIR:?}"
 mkdir -p "${d}"
 basename "$0" >"${d}/name"

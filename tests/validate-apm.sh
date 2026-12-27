@@ -106,7 +106,11 @@ for target in "${targets[@]}"; do
 
   case "${target}" in
   claude)
-    check_shared_links "${target}" "${project_dir}/.claude/skills"
+    # APM 0.38.0 and later install a Claude Code plugin whole, instead of copying each skill to .claude/skills.
+    deployed_skills="${project_dir}/.claude/skills"
+    plugin_skills="${project_dir}/.agents/plugins/skills/skills"
+    [[ -d "${plugin_skills}" ]] && deployed_skills="${plugin_skills}"
+    check_shared_links "${target}" "${deployed_skills}"
     ;;
   codex)
     check_codex "${project_dir}"
