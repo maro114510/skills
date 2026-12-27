@@ -59,7 +59,7 @@ flowchart TB
 | Session | An interactive harness session a person runs |
 | Design | The intended boundary of a change, recorded in a Design Doc when the boundary changes. The owner explicitly agrees to the changed boundary; see Development Flow in AGENTS.md |
 | Epic | A parent Issue grouping work that needs coordination. Its existence grants no authority |
-| Ticket | An independently verifiable Issue. At least one acceptance criterion observes the Ticket's own behavior, and a whole suite or existing tests passing is owned by CI and never counts as that criterion. The Coordinator acts on children of the Epic it was started on |
+| Ticket | An independently verifiable Issue. At least one acceptance criterion observes the Ticket's own behavior, and a whole suite or existing tests passing is owned by CI and never counts as that criterion. The one exception is a Ticket whose whole behavior a Verification Issue holds: it says so in place of a criterion, and only CI and review check it before the merge. The Coordinator acts on children of the Epic it was started on |
 | Mandate | Authority to work without a person present. It comes from one of two consents: a running Coordinator holds it for the agreed scope of a Ticket under its open Epic, and an open Verification Issue holds it for verifying its Expected behavior and repairing within it. An Issue edit does not extend that authority |
 | Operator | The person who starts a Coordinator on an Epic. Starting it is the consent to unattended work on the Epic's Tickets, and ending it stops new starts |
 | Working marker | One hidden line at the end of a Ticket's body that marks an Owner or a Verifier at work, as `orchestrate-epic.md` defines. No agent starts on the Ticket while it is live |
@@ -67,7 +67,7 @@ flowchart TB
 | Executor | A harness session in its non-interactive mode that oe start runs for one agent step, with no person present, under a watcher that bounds it and records its end |
 | Owner | The agent that implements or repairs one Ticket in its own worktree and pushes a branch, as `orchestrate-epic.md` defines |
 | Verifier | The agent that judges one pull request head against the Ticket's acceptance criteria, as `orchestrate-epic.md` defines |
-| Feature | What one Epic, or one Ticket outside an Epic, is meant to make work |
+| Feature | What one Epic, one Ticket outside an Epic, or several such Tickets that make one behavior work only together, is meant to make work |
 | Expected behavior | What a user or caller observes once the Feature works. The owner approves it when the Issues are written, and that approval is the consent to verify it after the merge and to make at most two repairs. It names no implementation |
 | Verification Issue | The Issue that holds one Feature's Expected behavior and nothing about how it was built. It is blocked by every implementation Ticket of the Feature and stays open until the behavior is observed to hold. An Epic's is a child of that Epic, so the Epic is not complete while its Feature is unverified. It is no Ticket: no Owner and no Verifier starts on it |
 | Feature Verifier | The agent that checks one Feature on the default branch after its Tickets have merged, as Verifying a merged Feature defines |
