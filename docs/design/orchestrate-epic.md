@@ -107,6 +107,7 @@ flowchart TB
   Verify -->|"Success, and oe marks the PR ready"| Merge["Waiting for the merge"]
   Verify -->|"First failure since the latest answer"| Owner
   Verify -->|"Any other failure, a success that leaves the PR a draft, or it ends or its marker expires with no verdict"| Person
+  Merge -->|"Failed check, and oe reruns it once"| CI
   Merge -->|"Repair signal, fewer than repair_cap failed commits"| Owner
   Merge -->|"Repair signal at repair_cap failed commits"| Person
   Merge -->|"Engineer merges"| Done["Done"]
@@ -128,7 +129,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
 | 5 | A dependency is not completed | Wait for the dependencies |
 | 6 | The working marker is live | Wait for the agent |
 | 7 | The working marker ended or expired with no result | Hold the Issue |
-| 8 | A repair signal below is present | Rerun the failed checks when Check rerun below allows it. Otherwise hold the Issue when `repair_cap` commits of the PR since the latest answer had a failed check. Otherwise start an Owner |
+| 8 | A repair signal below is present | Rerun each failed check that Check rerun below allows. When there is none, hold the Issue when `repair_cap` commits of the PR since the latest answer had a failed check. Otherwise start an Owner |
 | 9 | A check on the PR's head SHA is pending, or the SHA has had no checks for less than `no_checks_grace` | Wait for CI |
 | 10 | The PR's head SHA still has no checks after `no_checks_grace` | Hold the Issue |
 | 11 | The PR's head SHA has no verdict | Start a Verifier |
@@ -169,10 +170,10 @@ For each Issue, oe ready reads this table from the top and outputs the action of
     - A Changes requested review that covers the PR's head SHA
     - A review-thread comment that is engineer input and its thread's last comment, in a thread that is unresolved and not outdated
 - Check rerun
-  - oe reruns the failed checks of a commit once by itself, without reading why they failed. A check that then passes is no failed check, so it does not count toward row 8's cap and starts no Owner
-  - Row 8 does so when failed checks are the only repair signal and each belongs to a GitHub Actions run on its first attempt. GitHub counts the attempts of a run, whoever reran it, so nothing else records that the rerun was used. With any other signal, or a failed check that is not from GitHub Actions, an Owner has to act anyway, and oe reruns nothing
-  - While such a run still goes on, the next action is to wait for CI, so one rerun covers every failed job of the run
-  - When GitHub refuses the rerun, as it does when the App lacks `actions: write` or the run is older than 30 days, oe rerun-ci writes an `oe/rerun` status with the reason on the SHA. The failed checks of that SHA then count as they are. Like the verify status, this one is never counted as a CI check
+  - oe reruns each failed check of a commit once by itself, without reading why it failed. A check that then passes is no failed check, so it does not count toward row 8's cap and starts no Owner
+  - Row 8 allows it for a check of a GitHub Actions run on its first attempt. GitHub counts the attempts of a run, whoever reran it, so nothing else records that the rerun was used. A failed check that is not from GitHub Actions counts at once
+  - Until such a run ends, its failed checks are pending, so one rerun covers every failed job of the run
+  - When GitHub refuses the rerun, as it does when the App lacks `actions: write` or the run is older than 30 days, oe rerun-ci writes an `oe/rerun` status, in the state success and with the reason, on the SHA. The failed checks of that SHA then count as they are. Like the verify status, this one is never counted as a CI check
   - The session shows the rerun as the Issue's next action and asks the person nothing
   - A person can rerun a check on GitHub at any time, and its latest result counts. When the Issue waits on them, it goes on once they also ask for a re-run
 - Counting
@@ -360,7 +361,7 @@ sequenceDiagram
 - A verdict that an earlier Verifier writes after a re-run request, before the replacement starts, counts for that request until the replacement writes its own. It is on the same SHA, but its Verifier never read a decision the request carries
 - A read between oe verdict's success and its mark holds the Issue, and the person replies though the PR then becomes ready
 - A check that fails on the code runs twice, a test that fails now and then is hidden more easily, and a failed job with an effect outside GitHub can have it twice
-- Marking ready requests the code owners' reviews when a verdict succeeds, and reruns CI or review automation that runs on ready for review, whose failure starts a repair Owner. Whether marking ready again after a repair requests the code owners again is unconfirmed
+- Marking ready requests the code owners' reviews when a verdict succeeds, and reruns CI or review automation that runs on ready for review, whose failure starts a repair Owner when the rerun fails too. Whether marking ready again after a repair requests the code owners again is unconfirmed
 
 ## Decisions
 

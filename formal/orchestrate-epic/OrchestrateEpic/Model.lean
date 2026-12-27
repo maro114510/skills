@@ -305,12 +305,14 @@ def sinceAnswer (s : St) : List Commit := s.commits.filter (newer ·.pushedAt (c
 
 def failedCheck (c : Commit) : Bool := c.ci == .failure
 
-/-- DD: "Repair signals", other than "A check on the PR's head SHA failed" -/
-def signalBesidesCheck (cfg : Config) (s : St) : Bool :=
+/-- DD: "Repair signals" -/
+def repairSignal (cfg : Config) (s : St) : Bool :=
   match head? s with
   -- DD: "No PR exists yet"
   | none => true
   | some h =>
+    -- DD: "A check on the PR's head SHA failed"
+    failedCheck h ||
     -- DD: "The PR's head SHA has a failure verdict, no re-run request came since the latest answer, and
     -- no other commit of the PR committed since the latest answer had a failure verdict"
     ((headVerdict s).any (!·.success) && !rerunSinceAnswer s &&
@@ -319,14 +321,9 @@ def signalBesidesCheck (cfg : Config) (s : St) : Bool :=
     -- a re-run request came after it", where a request counts as an answer
     ((countedAt s).any (· > h.pushedAt) && (cfg.sw.answerOutlivesRerun || !rerunSinceAnswer s))
 
-/-- DD: "Repair signals" -/
-def repairSignal (cfg : Config) (s : St) : Bool :=
-  (head? s).any failedCheck || signalBesidesCheck cfg s
-
-/-- DD: "Row 8 does so when failed checks are the only repair signal and each belongs to a GitHub Actions run
-on its first attempt". A head has one check, so waiting for the rest of its run is not modeled. -/
-def rerunAllowed (cfg : Config) (s : St) : Bool :=
-  (head? s).any (fun h => failedCheck h && !h.rerun) && !signalBesidesCheck cfg s
+/-- DD: "Row 8 allows it for a check of a GitHub Actions run on its first attempt". A head has one check, so
+waiting for the rest of its run is not modeled. -/
+def rerunAllowed (s : St) : Bool := (head? s).any fun h => failedCheck h && !h.rerun
 
 /-- DD: "For each Issue, oe ready reads this table from the top and outputs the action of the first row
 that matches." Rows 4 and 5 are absent: the Issue has no dependency. Of row 3, only a PR merged with the
@@ -344,11 +341,11 @@ def decide (cfg : Config) (s : St) : Decision :=
   else if !cfg.sw.ignoreLiveMarker && markerLive cfg s then ⟨6, .waitAgent⟩
   -- DD row 7: "The working marker ended or expired with no result | Hold the Issue"
   else if s.marker.any (markerState cfg s · == .endedNoResult) then ⟨7, .hold⟩
-  -- DD row 8: "A repair signal below is present | Rerun the failed checks when Check rerun below allows it.
-  -- Otherwise hold the Issue when `repair_cap` commits of the PR since the latest answer had a failed check.
+  -- DD row 8: "A repair signal below is present | Rerun each failed check that Check rerun below allows.
+  -- When there is none, hold the Issue when `repair_cap` commits of the PR since the latest answer had a failed check.
   -- Otherwise start an Owner". The model takes `repair_cap` as 3.
   else if repairSignal cfg s then
-    if rerunAllowed cfg s then ⟨8, .rerunCi⟩
+    if rerunAllowed s then ⟨8, .rerunCi⟩
     else if !cfg.sw.noFailureCap && ((sinceAnswer s).filter failedCheck).length ≥ 3 then ⟨8, .hold⟩
     else ⟨8, .startOwner⟩
   else match head? s with

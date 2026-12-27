@@ -135,8 +135,9 @@ end OE.Tests
   let passed ← reads (toRepairPush ++ (failsTwice "2").dropLast ++ ["CI on commit 2 succeeds"])
   expect "a check that passes after oe's rerun starts no Owner"
     (passed == ["oe ready row 11: start a Verifier"]) (toString passed)
-  let asked ← reads (toRepairPush ++ ["CI on commit 2 fails", "the person requests a change"])
-  expect "oe reruns nothing when the person asked for a change since the push"
+  let asked ← reads (toRepairPush ++ ["CI on commit 2 fails", "the person requests a change",
+    "oe ready row 8: rerun the failed check"])
+  expect "a change the person asked for starts an Owner while the rerun goes on"
     (asked == ["oe ready row 8: start an Owner"]) (toString asked)
 
 #eval show IO Unit from do
