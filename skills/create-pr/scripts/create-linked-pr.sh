@@ -10,7 +10,8 @@
 # A PR the agents' bot, git config skills.bot, opens requests a review from each issue it closes: the assignees other than the bot and the PR's author, else the issue's author unless it is one of them.
 # That request prints REVIEW_REQUESTED <login>, a NOTICE when nobody is left, and a WARN when it fails; neither changes the exit.
 # After creating, it polls the PR's merge state: a WARN when the PR conflicts with its base, a NOTICE when the read fails or GitHub has not computed it by the last poll, and nothing without a conflict; none changes the exit.
-# A PR it creates has a body ending with the line <!-- created-by: create-pr -->, added once; --link adds none.
+# A PR it creates starts with a body that ends with the line <!-- created-by: create-pr -->, added once; --link adds none.
+# oe verdict may append after it later, so a reader looks for it anywhere in the body.
 # Everything but linking goes through REST, because another job can drain the GraphQL limit while REST still has room; with GraphQL exhausted, linking is skipped with a NOTICE and the body keyword remains.
 set -uo pipefail
 
