@@ -134,7 +134,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
 | 13 | The PR's head SHA has a success verdict, and the PR is ready for review | Wait for an engineer to merge |
 
 - Hold
-  - oe ready supplies a decision question for the cause of the hold. oe hold writes that question on the Issue as a hold record. See Hold Questions for how it is shown and answered
+  - oe ready supplies the reason and the cause of the hold. oe hold writes them on the Issue as a hold record, with the text Hold Questions gives for the cause
   - The Issue waits on the person at row 2 until a newer answer or re-run request counts. Closing the Issue takes precedence at row 1
 - Working marker
   - One hidden line at the end of the Issue body, holding the role, the start time, a unique start ID, the SHA for a Verifier, the session ID only for a person to trace, and the time oe last converted the PR to a draft
@@ -173,7 +173,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
     - The latest PR whose head is the branch's current head, so a PR closed without merging and left from a branch the engineer deleted is never the PR
   - A merged PR not released comes before a newer PR closed without merging, so the person answers the merge's hold first and the closed PR's hold after it
   - A merged PR is released once its head is no longer the branch's head and an answer recorded through oe answers the hold row 3 wrote for that merge: the hold record names that PR on its hidden line, and the answer record names the hold it answers. A plain comment never releases it, nor does an answer to any other hold or question, such as one written before the merge or an Owner's question written after its hold, because the person who gave it never saw the merge's question. A branch GitHub deletes on merge is no decision of the person's, so it starts nothing
-  - Before upgrading to this rule, let each Owner that started an Issue over after such a merge end and open its PR. An Issue whose restart left a pushed branch and no open PR is held at row 3 after the upgrade; choose B to continue, which deletes nothing because the branch's head is the restart's, not the merged PR's
+  - Before upgrading to this rule, let each Owner that started an Issue over after such a merge end and open its PR. An Issue whose restart left a pushed branch and no open PR is held at row 3 after the upgrade; reply to continue, and keep the branch, because its head is the restart's, not the merged PR's
   - The verify status that oe writes is never counted as a CI check
   - A SHA's verdict is its latest verify status other than pending that is newer than the latest re-run request, so the request is used once and an older verdict counts as none. Both times are GitHub's
 - Request
