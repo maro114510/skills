@@ -102,7 +102,7 @@ An item is open only if it survives the Phase 1 lookup and its remaining reading
 | 3 | Sources contradict | The Issue body, comments, Epic, repository instructions, caller prompt, or criteria disagree with each other, and no later statement by the same author resolves it |
 | 4 | Unsettled critical decision | No source settles a decision where a wrong choice could cause a security exposure, data loss or corruption, financial harm, an irreversible change, or a broken public interface. Only an explicit statement or an established repository convention settles one, never your own inference |
 
-An Issue whose Verification says only that its behavior is verified after the merge lacks no criterion: never ask for or derive one for its requirements, here or in Phase 6.9. Build them, check them as far as tests and a run of the product allow, and list each in Built as `verified after the merge`, never as satisfied.
+An Issue whose Verification says only that its behavior is verified after the merge lacks no criterion: never ask for or derive one for its requirements, here or in Phase 6.9. Build them, check them as far as tests and a run of the product allow, and list each in Built as `verified after the merge`, never as satisfied, or as unsatisfied with `failure observed` when that check saw it fail.
 
 Decide everything else yourself. Follow repository conventions, prefer the smallest reversible option within scope, and record the choice in the decision log.
 
