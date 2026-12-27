@@ -3,7 +3,7 @@
 Tests for a task that adds, changes, or removes behavior a user or caller can observe.
 Steps only: the rules are in [test-policy.md](../test-policy.md), cited by section.
 
-1. Test list, as § Process and § Writing say. For a removal, an item is what a caller sees once the behavior is gone: the input rejected, the option unknown, or the output absent.
+1. Test list, as § Process and § Writing say. For a removal, an item is what a caller sees once the behavior is gone: the input rejected, the option unknown, or the output absent. Also list the behaviors next to the change that it must keep: other callers of the changed code, other modes or configurations of the same path, and outputs that share its state. Pin each one that no existing test covers, as § Process says for preserved behavior.
 2. Red. Write or change one test and run it on the current code. It fails at its assertion, as § Process says:
 
    | Kind | Test | Fails because |
