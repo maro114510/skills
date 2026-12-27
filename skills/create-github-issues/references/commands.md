@@ -96,7 +96,7 @@ On a failed person Issue, continue with the rest and report it in Step 6.
 
 ### 5.3c Create each Verification Issue
 
-After every `Tn` and `Tn.m`, only when there is no Epic. `--blocked-by` lists the real numbers of every `Tn` or `Tn.m` in its `blocked_by`. Never pass `--parent`. When any of those failed to be created, do not create the Verification Issue, because an open one starts verification as soon as its blockers close; report it in Step 6 instead.
+After every `Tn` and `Tn.m`. `--blocked-by` lists the real numbers of every `Tn` or `Tn.m` in its `blocked_by`. Never pass `--parent`. When any of those failed to be created, do not create the Verification Issue, because an open one starts verification as soon as its blockers close; report it in Step 6 instead.
 
 ```bash
 gh issue create \

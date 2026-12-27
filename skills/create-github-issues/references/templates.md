@@ -140,7 +140,7 @@ Only when the plan explicitly requires a manual verification tied to an implemen
 
 ### Verification Issues (K total; standalone)
 
-Only when there is no Epic and the source states behavior that only a run of the product shows. Omit this section when there is none.
+Only when Step 2 made one. Omit this section when there is none.
 
 #### V1: <title naming what works, in the source's terms, never how it was built> (Blocked by: T1, T2)
 - Expected behavior: <what a user or caller observes, in the source's own terms> / <bullet>
@@ -303,7 +303,7 @@ Every `Pn` uses this shape. It is not a sub-issue of the Epic; Step 5 sets its b
 
 ## Verification Issue body (Step 4)
 
-Every `Vn` uses this shape, with nothing else in it. Step 5 sets its blocked-by relations.
+Every `Vn` uses this shape. Step 5 sets its blocked-by relations.
 
 ````markdown
 ## Expected behavior

@@ -48,7 +48,7 @@ Anything still unresolved is never decided later: it gets the confirmation tag o
 
 Read `references/structure.md` in full first, and follow it.
 Create an Epic only when a `depends_on` edge joins two tasks or the owner asked for one; otherwise every task is a standalone Issue.
-From the context, extract the Epic, if any (title, purpose, scope), and child tasks `T1`, `T2`, ... with title, role, at most 5 requirement bullets and 5 spec bullets, and `depends_on` taken only from what the conversation stated or clearly implied. Move each manual verification the plan explicitly requires into a person Issue `P1`, `P2`, ..., and keep deployment and other operational work out of every Issue, as its § Person Issues says. Move behavior that only a run of the product shows into a Verification Issue `V1`, `V2`, ..., one per Feature and none with an Epic, as its § Verification Issues says. Compute waves by topological order. On a dependency cycle, ask with **AskUserQuestion** instead of breaking it.
+From the context, extract the Epic, if any (title, purpose, scope), and child tasks `T1`, `T2`, ... with title, role, at most 5 requirement bullets and 5 spec bullets, and `depends_on` taken only from what the conversation stated or clearly implied. Move each manual verification the plan explicitly requires into a person Issue `P1`, `P2`, ..., and keep deployment and other operational work out of every Issue, as its § Person Issues says. Move behavior that only a run of the product shows into a Verification Issue `V1`, `V2`, ..., as its § Verification Issues says. Compute waves by topological order. On a dependency cycle, ask with **AskUserQuestion** instead of breaking it.
 
 ## Step 3: Show Summary and Get Approval
 
