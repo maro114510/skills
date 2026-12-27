@@ -9,7 +9,7 @@
 # On a non-default base, Closes stays but nothing is linked, because GitHub honors the keyword only once the PR targets the default branch.
 # A PR the agents' bot, git config skills.bot, opens requests a review from each issue it closes: the assignees other than the bot and the PR's author, else the issue's author unless it is one of them.
 # That request prints REVIEW_REQUESTED <login>, a NOTICE when nobody is left, and a WARN when it fails; neither changes the exit.
-# After creating, it polls the PR's merge state: a WARN when the PR conflicts with its base or the read fails, a NOTICE when GitHub has not computed it by the last poll, and nothing without a conflict; none changes the exit.
+# After creating, it polls the PR's merge state: a WARN when the PR conflicts with its base, a NOTICE when the read fails or GitHub has not computed it by the last poll, and nothing without a conflict; none changes the exit.
 # A PR it creates has a body ending with the line <!-- created-by: create-pr -->, added once; --link adds none.
 # Everything but linking goes through REST, because another job can drain the GraphQL limit while REST still has room; with GraphQL exhausted, linking is skipped with a NOTICE and the body keyword remains.
 set -uo pipefail
@@ -346,11 +346,8 @@ fi
 # Reports whether the new PR conflicts with its base. Last, because GitHub computes that in the background after creation.
 report_conflict() {
   local mergeable attempt
-  for ((attempt = 1; attempt <= attempts; attempt++)); do
-    if ! mergeable="$(gh api "${api_repo}/pulls/${number}" --jq .mergeable 2>"${err}")"; then
-      echo "WARN: could not read whether ${url} conflicts with its base ${base}: $(tr '\n' ' ' <"${err}" | sed 's/[[:space:]]*$//')" >&2
-      return
-    fi
+  for attempt in 1 2 3 4 5; do
+    mergeable="$(gh api "${api_repo}/pulls/${number}" --jq .mergeable 2>/dev/null)" || break
     case "${mergeable}" in
     true) return ;;
     false)
@@ -359,7 +356,7 @@ report_conflict() {
       ;;
     *) ;; # GitHub answers null until it has computed the merge state.
     esac
-    [[ "${attempt}" -lt "${attempts}" ]] && sleep "${interval}"
+    [[ "${attempt}" -lt 5 ]] && sleep "${interval}"
   done
   echo "NOTICE: not known yet whether ${url} conflicts with its base ${base}"
 }
