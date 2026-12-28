@@ -2515,6 +2515,136 @@ JSON
   [ "$(action_of 5)" = start-verifier ]
 }
 
+# A cached line and the checks on the head
+
+# Prints, as JSON, Issue 5 with an open PR whose head holds a cancelled run of gate that a later run replaced,
+# the further check runs $1, and the oe/verify states $2, none by default.
+replaced_cancel_head() {
+  cat <<JSON
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "verdicts": ${2:-[]}, "check_runs": [
+  {"name": "gate", "result": "cancelled", "suite": 1, "workflow": 7, "started": "07:15"},
+  {"name": "gate", "result": "success", "suite": 2, "workflow": 7, "started": "07:16"},
+  $1
+]}]}]}
+JSON
+}
+
+# Prints, as JSON, the check run of $1 with the result $2 in the check suite $3, started at $4, HH:MM.
+run_of() {
+  printf '{"name": "%s", "result": "%s", "suite": %s, "workflow": 7, "started": "%s"}' "$1" "$2" "$3" "$4"
+}
+
+# Prints, as JSON, Issue 5 with an open PR whose head holds the checks $1.
+head_with_checks() {
+  printf '{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": %s}]}]}' "$1"
+}
+
+# Prints, as JSON, Issue 5 whose head failed verification, then got a hold and a re-run request, with the check result $1.
+rerun_requested_head() {
+  cat <<JSON
+{"issues": [{"number": 5, "branch": true,
+  "comments": [
+    {"by": "OWNER", "at": "07:30", "body": "<!-- oe:hold -->\nfailure verdict on bbbbbbb"},
+    {"by": "OWNER", "at": "07:40", "body": "<!-- oe:rerun -->\nJudge it again"}
+  ],
+  "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "$1"}, "verdicts": [{"state": "failure", "at": "07:20"}]}]
+}]}
+JSON
+}
+
+@test "with a cache and a replaced cancelled run on the head, a running check that passes starts a Verifier at the next run" {
+  replaced_cancel_head "$(run_of test in_progress 3 07:17)" | github
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+
+  replaced_cancel_head "$(run_of test success 3 07:17)" | github
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+}
+
+@test "with a cache, a replaced cancelled run, and a success verdict, a check run again that fails starts an Owner at the next run" {
+  replaced_cancel_head "$(run_of test success 3 07:17)" '["success"]' | github
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-merge ]
+
+  replaced_cancel_head "$(run_of test failure 4 07:50)" '["success"]' | github
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+}
+
+@test "with a cache and a replaced cancelled run on the head, a failed check run again that passes starts a Verifier at the next run" {
+  replaced_cancel_head "$(run_of test failure 3 07:17)" | github
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+
+  replaced_cancel_head "$(run_of test success 4 07:50)" | github
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+}
+
+@test "with a cache, a failure verdict, and a re-run request, a running check that passes starts a Verifier at the next run" {
+  rerun_requested_head in_progress | github
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+
+  rerun_requested_head success | github
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+}
+
+@test "with a cache and a replaced cancelled run on the head, a check cancelled while another runs again starts an Owner at the next run" {
+  replaced_cancel_head "$(run_of lint success 3 07:17)" | github
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+
+  replaced_cancel_head "$(run_of gate success 4 07:50),$(run_of lint cancelled 5 07:50)" | github
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+}
+
+@test "with a cache, a check that starts between the reads and passes before the next run leaves no wait for CI" {
+  head_with_checks '{"test": "success"}' | github
+  head_with_checks '{"test": "success", "lint": "in_progress"}' >"${BATS_TEST_TMPDIR}/at-issue-read.json"
+  OE_GITHUB_AT_ISSUE_READ="${BATS_TEST_TMPDIR}/at-issue-read.json" run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+
+  head_with_checks '{"test": "success", "lint": "success"}' | github
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+}
+
+@test "with a cache, a check that passes between the reads while another runs at the next run is waited for" {
+  head_with_checks '{"test": "in_progress"}' | github
+  head_with_checks '{"test": "success"}' >"${BATS_TEST_TMPDIR}/at-issue-read.json"
+  OE_GITHUB_AT_ISSUE_READ="${BATS_TEST_TMPDIR}/at-issue-read.json" run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-verifier ]
+
+  head_with_checks '{"test": "success", "lint": "in_progress"}' | github
+  run bash "${oe}" ready o/r 1
+
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-ci ]
+}
+
 # A PR that moved during the read, and reads GitHub cuts short
 
 @test "a push during the read leaves only its Issue to be read again" {

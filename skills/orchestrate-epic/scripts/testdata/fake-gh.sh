@@ -11,6 +11,8 @@
 # - A call whose arguments contain GH_HANG returns nothing for 30 seconds, far past any read limit a test sets, as if GitHub never answered.
 # - OE_GITHUB_NEXT, when set, names a state file that replaces the state at the second Epic read.
 #   It models GitHub changing between two oe ready runs, at a point the test controls.
+# - OE_GITHUB_AT_ISSUE_READ, when set, names a state file that replaces the state at the next read of one Issue, and is removed by that.
+#   It models GitHub changing between the reads of one oe ready run.
 # - GH_FAIL_EPIC_READ=N fails only the Nth Epic read, as if GitHub were down for one oe ready run.
 #   It also appends each Epic read's epoch second to $OE_GITHUB.epic-read-times, one line per read.
 # - GH_RATE_LIMIT_UNTIL=EPOCH makes every GraphQL call fail as GitHub does with an exhausted bucket until that real epoch second.
@@ -197,6 +199,7 @@ graphql)
     call=head arg="$(jq -r '.number' <<<"${fields}")"
   else
     call=issue arg="${num}"
+    [[ ! -f "${OE_GITHUB_AT_ISSUE_READ:-}" ]] || mv "${OE_GITHUB_AT_ISSUE_READ}" "${OE_GITHUB}"
     echo "${num}" >>"${OE_GITHUB}.issue-reads"
   fi
   ;;
@@ -234,6 +237,8 @@ if [[ "${call}" == issue ]]; then
   selection="${query#*commits(}"
   [[ "${selection%%headRef*}" == *"...HeadChecks"* ]] || commit_pages=false
 fi
+head_state=false
+[[ "${call}" != issue || "${query}" != *"statusCheckRollup { state }"* ]] || head_state=true
 
 if [[ "${call}" == issue_branches ]]; then
   echo "${call}" >>"${OE_GITHUB}.calls"
@@ -242,4 +247,5 @@ else
 fi
 
 jq -n --argjson state "$(cat "${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" --argjson commit_pages "${commit_pages}" \
+  --argjson head_state "${head_state}" \
   -f "${here}/fake-github.jq" | jq -r "${filter}"
