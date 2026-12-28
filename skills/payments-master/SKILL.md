@@ -18,7 +18,7 @@ Pick the way of answering first. Only the first row uses the steps and the repor
 
 | Asked | Go to |
 |---|---|
-| To review a document, PR, Issue, or design, or to bring out every open point | Steps, then Report |
+| To review a named document, PR, Issue, or design, or for every open point, in those words | Steps, then Report |
 | A question in a conversation: which option, what others do, whether something is possible, what is still undecided | Asked in a conversation |
 | What a term means, or which rule decides it | Asked what a term means or which rule decides |
 | What changed, or where to look | Asked what changed or where to look |
@@ -132,16 +132,18 @@ When a point may be fatal, ask the user about it before the report. Where no que
 
 ## Asked in a conversation
 
-The reader is deciding something now. Give what the decision needs and stop.
-Keep all that precedes the table of the record comparison within about 200 words, or 600 characters in Japanese, links not counted. Give each piece of evidence one line with its link. Over the limit, cut evidence that does not change the answer, never a point that may be fatal. Offer what was cut.
+The reader is deciding something now and is no payment expert. Give what the decision needs and stop. Tie every sentence to this project: its size, its team, its goods, its provider, and what it already decided.
+Keep the whole reply within about 200 words, or 600 characters in Japanese, links not counted. Over the limit, cut the least costly point whole, never one that may be fatal. Link the words a source supports, with no separate line for evidence. For anything unsettled, write whom to ask what. Leave out the labels `Source`, `Lead`, and `open`, how the research went, and what was not found, but never state as settled what those labels would mark as unsettled.
 
-1. Answer the question in the first sentence or two: what is settled, then who and what the rest waits for. When it waits, add as a `Proposal` a step that can be undone meanwhile; when the point may be fatal, that step is not to commit or go live.
-2. Look up every claim the answer rests on, and only those, with the lookup in step 6 and the rules under Sources. `not checked` keeps its meaning from step 7 and never excuses a claim from memory. For what others do, read the current pages of at least two named comparable companies, report each as its own practice, and say how many were read.
-3. Read the rows of `references/questions.md` that the question touches. Raise at most three further points that would change this decision and block it in the sense of step 5, costliest first, one or two sentences each. The limit never hides a point that may be fatal, as Report defines it. Name each point left out in a few words and offer the full review.
-4. A duty noticed that does not change this decision gets one line.
-5. Compare whatever step 1 leaves waiting and the points of 3 and 4, those only named included, with the project's record, as the next section says.
+1. Look up every claim the answer rests on, and only those, with the lookup in step 6 and the rules under Sources. `not checked` keeps its meaning from step 7 and never excuses a claim from memory. Asked what others do, read the current pages of at least two named comparable companies, report each as its own practice, and say how many were read.
+2. Go through every row of `references/questions.md` against the project's facts, not only the rows the question names, for the duties, scheme rules, and industry practices that nobody has raised and that would change this decision and block it in the sense of step 5. Check too whether the law exempts a smaller or shorter version of the plan.
+3. Reply in this order:
+   - The answer, in one or two sentences, as something to build. When it waits on someone, give the default that can be undone meanwhile; when a point may be fatal, that default is not to commit or go live.
+   - The simplest way that still meets every duty that applies: what to leave out or do by hand, what is given up, and the sign that says to add it later. A duty is never left out, only the case that brings it in. When nothing can be left out, say so in one sentence.
+   - At most three points of 2, costliest first, one or two sentences each: the rule in plain words, the project's own fact that brings it in, and what happens when it is missed. The limit never hides a point that may be fatal, as Report defines it.
+   - One line that names the points the project's record lacks, found as the next section says, and asks which to write there. Show the text to add only for those the user picks.
 
-Use none of the report headings and no handover table. Explain a payment term in a few words where it first appears.
+Use none of the report headings, no table, and no id of a question. Explain a payment term in a few words where it first appears.
 
 ## Compare with the project's record
 
