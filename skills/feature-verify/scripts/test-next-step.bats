@@ -286,6 +286,14 @@ expect_first_holds() {
   expect_shape_stop
 }
 
+@test "a list whose every item is indented by one space, so that no behavior is read, stops the run for its shape" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n - first\n - second'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n<li>second</li>\n</ul>'
+  next_step
+  expect_shape_stop
+}
+
 @test "a list inside an HTML comment, under the old heading, is not verified in place of the list GitHub shows" {
   blocker 3 COMPLETED
   body=$'## Expected behavior when logged out\n\n- first\n\n<!--\n## Expected behavior\n\n- old -->'
