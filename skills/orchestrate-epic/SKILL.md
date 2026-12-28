@@ -6,7 +6,7 @@ description: >
   State lives on GitHub only, so rerunning with the same Epic resumes from anywhere.
   The AI never merges and never enables auto-merge: an engineer or repository automation merges, and a merged dependency starts the next Issue.
   Invoking it is consent to push branches and open PRs; ending the session stops new starts, and each running agent ends under its watcher.
-  Use when the user runs it to implement an Epic — "Epic を実装して", "この Epic を進めて", "Issue 群を順に実装して", "オーケストレーションして".
+  Use when the user runs it to implement an Epic with three or more Issues in a dependency order — "Epic を実装して", "この Epic を進めて", "Issue 群を順に実装して", "オーケストレーションして". With fewer, implement each Issue directly, which cost less for small changes.
 disable-model-invocation: true
 argument-hint: "epic <number|url> [repo <owner/repo>] [max-agents <n>]"
 ---
