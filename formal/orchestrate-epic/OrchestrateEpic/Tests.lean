@@ -52,8 +52,7 @@ open OE OE.Tests
 
 namespace OE.Tests
 
-/-- Whether `checkKnown` passes. A test turns on `rerunRerunsCi`, the fix of the known dead end, so that
-only the property it tests can break. -/
+/-- Whether `checkKnown` passes. -/
 def passesKnown (known : List Known) (view : View) (sw : Switches) : IO Bool := do
   try checkKnown known view false sw "test"; pure true
   catch _ => pure false
@@ -81,6 +80,12 @@ def toRepairPush : List String := [
   "oe ready row 11: start a Verifier", "Verifier start 2 writes a failure verdict",
   "oe ready row 8: start an Owner", "Owner start 3 pushes"]
 
+/-- The events after which row 8 holds the Issue on its cap: three commits in a row fail their check. -/
+def toThreeFailedChecks : List String := toRepairPush ++ [
+  "CI on commit 2 fails", "oe ready row 8: start an Owner", "Owner start 4 pushes",
+  "CI on commit 3 fails", "oe ready row 8: start an Owner", "Owner start 5 pushes",
+  "CI on commit 4 fails", "oe ready row 8: hold the Issue"]
+
 end OE.Tests
 
 #eval show IO Unit from do
@@ -90,17 +95,21 @@ end OE.Tests
 
 #eval show IO Unit from do
   for view in [View.noFault, .codeFault] do
-    let failedHead := toRepairPush ++ ["CI on commit 2 fails"]
-    let next ← nextLabels { view } failedHead
-    expect s!"{view.name} can rerun the failed check on the PR's head"
-      (next.contains "the person reruns the failed check on commit 2") (toString next)
-    let next ← nextLabels { view } (failedHead ++ ["the person reruns the failed check on commit 2"])
+    let next ← nextLabels { view } toThreeFailedChecks
+    expect s!"{view.name} can rerun the failed check on the PR's head while the Issue waits on them"
+      (next.contains "the person reruns the failed check on commit 4") (toString next)
+    let next ← nextLabels { view } (toThreeFailedChecks ++ ["the person reruns the failed check on commit 4"])
     expect s!"a check that {view.name} reruns is pending, so it can succeed or fail again"
-      (next.contains "CI on commit 2 succeeds" && next.contains "CI on commit 2 fails") (toString next)
+      (next.contains "CI on commit 4 succeeds" && next.contains "CI on commit 4 fails") (toString next)
 
 #eval show IO Unit from do
-  let next ← nextLabels { view := .noFault } (toRepairPush ++ ["CI on commit 2 succeeds"])
-  expect "a check that succeeded on the PR's head cannot be rerun"
+  let next ← nextLabels { view := .noFault } (toRepairPush.dropLast ++ ["Owner start 3 writes a question"])
+  expect "a check that succeeded on the PR's head cannot be rerun while the Issue waits on the person"
+    (!next.any (·.startsWith "the person reruns")) (toString next)
+
+#eval show IO Unit from do
+  let next ← nextLabels { view := .noFault } (toRepairPush ++ ["CI on commit 2 fails"])
+  expect "a failed check cannot be rerun while row 8 starts an Owner to repair it"
     (!next.any (·.startsWith "the person reruns")) (toString next)
 
 #eval show IO Unit from do
@@ -146,7 +155,7 @@ end OE.Tests
 
 -- Two defects break "A result belongs to its start", and the known counterexample is only the shorter.
 #eval show IO Unit from do
-  let sw : Switches := { ownerResultFromAnyStart := true, verdictFromAnyStart := true, rerunRerunsCi := true }
+  let sw : Switches := { ownerResultFromAnyStart := true, verdictFromAnyStart := true }
   let known := [{ view := .noFault, skew := false, property := .resultBelongsToStart,
                   path := lateOwnerWrite "Owner start 1 pushes", fix := ownerFixUndone : Known }]
   expect "checkKnown fails when a known counterexample hides another violation of its property"
@@ -154,7 +163,7 @@ end OE.Tests
 
 -- The late question is as short as the late push, which the search finds first.
 #eval show IO Unit from do
-  let sw : Switches := { ownerResultFromAnyStart := true, rerunRerunsCi := true }
+  let sw : Switches := { ownerResultFromAnyStart := true }
   let known := [{ view := .noFault, skew := false, property := .resultBelongsToStart,
                   path := lateOwnerWrite "Owner start 1 writes a question", fix := ownerFixUndone : Known }]
   expect "checkKnown passes on a known counterexample as short as the one the search finds"
@@ -162,7 +171,7 @@ end OE.Tests
 
 -- The path stops before the late write, so it breaks nothing.
 #eval show IO Unit from do
-  let sw : Switches := { ownerResultFromAnyStart := true, rerunRerunsCi := true }
+  let sw : Switches := { ownerResultFromAnyStart := true }
   let known := [{ view := .noFault, skew := false, property := .resultBelongsToStart,
                   path := (lateOwnerWrite "Owner start 1 pushes").dropLast ++ ["start 1 ends, and its watcher runs oe end"],
                   fix := ownerFixUndone : Known }]

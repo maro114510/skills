@@ -144,9 +144,6 @@ structure Switches where
   /-- Restores a defect the Design Doc fixed: oe question accepts a re-run request only while the head has
   a failure verdict. -/
   rerunOnlyOnFailure : Bool := false
-  /-- A Design Doc change that removes a known defect: a re-run request also reruns a failed check on the
-  PR's head, so a check that failed for a cause outside the code no longer holds the Issue for good. -/
-  rerunRerunsCi : Bool := false
   /-- Breaks "Ready only when judged": oe verdict marks the PR ready on a success that verified nothing. -/
   markReadyOnAnySuccess : Bool := false
   /-- Breaks "Not ready while repaired": oe verdict marks the PR ready whatever start the marker holds. -/
@@ -353,6 +350,7 @@ inductive Event
   | agentEnd (agent : Nat)
   | agentDies (agent : Nat)
   | ci (sha : Nat) (success : Bool)
+  | rerunCi (sha : Nat)
   | grace
   | expire
   | answer (k : Kind)
@@ -365,7 +363,7 @@ inductive Event
 /-- The person's own inputs, which "Starts are bounded" counts between. DD: "Engineer input is only ... an
 answer or a request the session records through oe" -/
 def Event.isInput : Event → Bool
-  | .answer _ | .rerun | .request | .merge | .personDrafts => true
+  | .answer _ | .rerun | .request | .merge | .personDrafts | .rerunCi _ => true
   | _ => false
 
 def Event.isStart : Event → Bool
@@ -382,6 +380,7 @@ def Event.label : Event → String
   | .agentEnd a => s!"start {a} ends, and its watcher runs oe end"
   | .agentDies a => s!"start {a} dies without writing"
   | .ci sha ok => s!"CI on commit {sha} {if ok then "succeeds" else "fails"}"
+  | .rerunCi sha => s!"the person reruns the failed check on commit {sha}"
   | .grace => "2 minutes pass after the marker's end"
   | .expire => "2 hours and 10 minutes pass since the marker's start"
   | .answer k => match k with
@@ -514,8 +513,7 @@ def sessionEvents (cfg : Config) (s : St) : List (Event × St) :=
   | _ => []
 
 /-- A check can fail for a cause outside the code, whatever the person's view, but only on a commit
-`mayFail` marks, which keeps the state space small. A person rerunning a failed check is left out: with
-it, the checks ran past 20 minutes. -/
+`mayFail` marks, which keeps the state space small. A rerun sets the check pending, so it can fail again. -/
 def ciEvents (s : St) : List (Event × St) :=
   s.commits.foldr (init := []) fun c acc =>
     if c.ci != .pending then acc else
@@ -563,12 +561,19 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
     | .noFault =>
       if rerunAccepted cfg s then
         let (s', t) := tick s
-        let s' := if cfg.sw.rerunRerunsCi then
-            { s' with commits := s'.commits.map fun c =>
-                if some c.sha == (head? s').map (·.sha) && c.ci == .failure then { c with ci := .pending } else c }
-          else s'
         [(.rerun, { cancelRequest cfg s' with rerunAt := some t, decided := true })]
       else [answer .noCode]
+  -- A person reruns a failed check on GitHub, whatever their view, since oe never does. Only the head's
+  -- check, and only while the Issue waits on the person, which keeps the state space small: a rerun at any
+  -- time grew it by about a quarter, and design-verification.md § Intent lets finding a defect win over a
+  -- small model only for the kinds listed under Scope, which a rerun's timing is not.
+  let rerunCi := match head? s with
+    | some h =>
+      if h.ci == .failure && (decide cfg s).action == .waitPerson then
+        let (s', _) := tick s
+        [(Event.rerunCi h.sha, setHead s' { h with ci := .pending })]
+      else []
+    | none => []
   -- DD: "Approves and merges a PR that oe marked ready for review"
   let merge := if !s.merged && s.ready then [(Event.merge, { s with merged := true })] else []
   -- DD: "Converts a PR to a draft to hold it". GitHub converts only a PR that is ready for review.
@@ -584,7 +589,7 @@ def personEvents (cfg : Config) (s : St) : List (Event × St) :=
                                agents := s'.agents.map fun a =>
                                  if a.role == .owner then { a with meetsRequest := false } else a,
                                commits := s'.commits.map ({ · with meetsRequest := false }) })]
-  replies ++ merge ++ hold ++ request
+  replies ++ rerunCi ++ merge ++ hold ++ request
 
 /-! ## Keeping the state space finite
 
@@ -705,6 +710,7 @@ def renumber (s : St) : Event → Event :=
   | .agentEnd a => .agentEnd (id a)
   | .agentDies a => .agentDies (id a)
   | .ci sha ok => .ci (shaRank s sha) ok
+  | .rerunCi sha => .rerunCi (shaRank s sha)
   | e => e
 
 def init : St := {}
