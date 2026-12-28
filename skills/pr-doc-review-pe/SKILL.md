@@ -21,11 +21,11 @@ Read the whole document, the linked Issue, every comment, and the code that can 
 
 Then walk one real case through the design. What happens when it is retried, runs twice, stops halfway, is switched off, or finds one of two dependencies down? Is the count, the state, and who did it kept? Who notices? Ask where the document does not say.
 
-Hold the document only to what its kind decides. A question that a later design or the implementation can settle is not missing here.
+Hold the document only to what its kind decides. A question that a later design or the implementation can settle is not missing here, unless its wrong answer cannot be undone.
 
 ## Decide
 
-Approve unless a question is left whose answer could change what this document decides and whose wrong answer causes serious damage, breaks the law, cannot be undone, or builds what is not needed. Approving with notes is a normal result. Do not stop work only because its need lacks evidence; ask for the evidence.
+Approve unless a question is left whose wrong answer causes serious damage, breaks the law, cannot be undone, or builds what is not needed. Approving with notes is a normal result. Do not stop work only because its need lacks evidence; ask for the evidence.
 
 ## Report
 
