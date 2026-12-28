@@ -190,6 +190,7 @@ For each Issue, oe ready reads this table from the top and outputs the action of
   - It may carry a decision, which goes into the decisions section as an answer's does, so an answer that changes no code reaches the Verifier without an Owner start
 - Findings
   - oe verdict replaces one folded block in the PR body, between fixed markers, before it writes the status, so a verdict never exists without its findings
+  - A start marker with no end marker after it is no block: its text stays, because a person may have written what follows
   - The block holds the SHA, the state, and each failed and unconfirmed criterion. A success with none removes the block, so a merge with unconfirmed criteria keeps them on the PR without blocking it
   - Nothing quoted in the block takes effect: no closing keyword, mention, task item, or end marker
   - The block is not in the Issue body, because the next Verifier reads that body and must judge without an earlier verdict
