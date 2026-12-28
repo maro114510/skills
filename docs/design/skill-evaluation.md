@@ -8,7 +8,7 @@ What a skill says has to earn its place, so adding needs proof and shortening do
 |---|---|
 | Any change | A paired comparison shows better results. Lower cost alone is not better |
 | Cut: a change that does nothing but bring instruction text down to fewer tokens, leaves the skill doing the job it is for, says nothing new, and makes no request, advice, prohibition, or trigger stricter or broader | Also when a paired comparison finds no Loss and a Saving |
-| Removal of a skill nobody uses, not even through another skill | Also when the owner agrees. No comparison is needed, because there is no use to compare |
+| Removal of a skill | Also when the owner agrees to remove that skill, knowing its recorded use and what relies on it. No comparison is needed, because only the owner can say whether the need still exists |
 
 Two limits: no Loss says nothing about removed text that no task covers, and a harness that keeps no records says nothing about use.
 
