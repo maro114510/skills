@@ -24,6 +24,7 @@ setup() {
   parent=null
   repo_owner='{"__typename": "User", "login": "o"}'
   body=$'## Expected behavior\n\n- `greet Ann` prints `Hello, Ann`\n- `greet` alone exits 2'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li><code class="notranslate">greet Ann</code> prints <code class="notranslate">Hello, Ann</code></li>\n<li><code class="notranslate">greet</code> alone exits 2</li>\n</ul>'
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
   PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
   cat >"${BATS_TEST_TMPDIR}/bin/gh" <<STUB
@@ -73,9 +74,9 @@ open_guide_issue() {
 # Runs next-step.sh on Verification Issue 9, with the results given.
 next_step() {
   jq -n --argjson blockers "${blockers}" --arg state "${state}" --argjson parent "${parent}" --argjson owner "${repo_owner}" \
-    --arg body "${body}" --argjson more "${more_blockers:-0}" '{data: {viewer: {login: "me"}, repository: {
+    --arg body "${body}" --arg bodyHTML "${body_html}" --argjson more "${more_blockers:-0}" '{data: {viewer: {login: "me"}, repository: {
       owner: $owner, defaultBranchRef: {name: "main"}, issue: {
-        url: "https://github.com/o/r/issues/9", state: $state, body: $body, parent: $parent,
+        url: "https://github.com/o/r/issues/9", state: $state, body: $body, bodyHTML: $bodyHTML, parent: $parent,
         author: {__typename: "User", login: "writer"},
         blockedBy: {totalCount: ($blockers | length + $more), nodes: $blockers}}}}}' >"${BATS_TEST_TMPDIR}/issue.json"
   printf '%s\n' "${open_issues}" >"${BATS_TEST_TMPDIR}/open.json"
@@ -83,6 +84,12 @@ next_step() {
 }
 
 field() { jq -r "$1" <<<"${output}"; }
+
+# Fails unless the step is stop because the body holds more or other than its heading and one list.
+expect_shape_stop() {
+  [ "$(field .step)" = stop ] || return 1
+  [[ "$(field .reason)" == *"must hold only the Expected behavior heading and one list"* ]] || return 1
+}
 
 # --- before any run ---
 
@@ -99,25 +106,29 @@ field() { jq -r "$1" <<<"${output}"; }
 }
 
 @test "the Japanese heading holds the behaviors too" {
-  body=$'## 背景\n\n- 別の話\n\n## 期待する動作\n\n- 挨拶が出る\n'
+  body=$'## 期待する動作\n\n- 挨拶が出る\n'
+  body_html=$'<h2>期待する動作</h2>\n<ul>\n<li>挨拶が出る</li>\n</ul>'
   blocker 3 COMPLETED
   next_step
   [ "$(field .step)" = verify ]
   [ "$(field '.behaviors | map(.text) | join("|")')" = 挨拶が出る ]
 }
 
-@test "a behavior keeps its nested lines and code block, and the section ends at the next heading" {
-  body=$'## Expected behavior\r\n\r\n- `greet -f names` prints:\r\n  ```\r\n  # list\r\n  - Ann\r\n  ```\r\n- second\r\n  - detail\r\n\r\n<!-- created-by: create-github-issues -->\r\n\r\n## Notes\r\n\r\n- not a behavior'
+@test "a body as the create-github-issues template writes it is verified, each behavior keeping its nested lines and code block" {
+  body=$'## Expected behavior\r\n\r\n- `greet -f names` prints:\r\n  ```\r\n  # list\r\n  - Ann\r\n  ```\r\n- second\r\n  - detail\r\n\r\n<!-- created-by: create-github-issues -->'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li><code class="notranslate">greet -f names</code> prints:\n<pre class="notranslate"><code class="notranslate"># list\n- Ann\n</code></pre>\n</li>\n<li>second\n<ul>\n<li>detail</li>\n</ul>\n</li>\n</ul>'
   blocker 3 COMPLETED
   next_step
+  [ "$(field .step)" = verify ]
   [ "$(field '.behaviors | length')" -eq 2 ]
   [ "$(field '.behaviors[0].text')" = $'`greet -f names` prints:\n  ```\n  # list\n  - Ann\n  ```' ]
   [ "$(field '.behaviors[1].text')" = $'second\n  - detail' ]
 }
 
-# Sets the body to two behaviors and a Notes section, where the first behavior holds the indented lines $1.
+# Sets the body to two behaviors, where the first holds the indented lines $1, shown by GitHub as a list of two items.
 first_behavior_holds() {
-  body=$'## Expected behavior\n\n- first\n'"$1"$'\n- second\n\n## Notes\n\n- not a behavior'
+  body=$'## Expected behavior\n\n- first\n'"$1"$'\n- second'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n<li>second</li>\n</ul>'
 }
 
 # Fails unless the step is to verify two behaviors, the first with the lines $1 and the second alone.
@@ -164,51 +175,157 @@ expect_first_holds() {
   expect_first_holds "${block}"
 }
 
-@test "an unindented code block that holds another fence keeps its lines out of the list" {
+@test "an unindented code block between the behaviors, which GitHub shows outside the list, stops the run" {
   blocker 3 COMPLETED
-  for block in $'```\n~~~\n- code\n```' $'````\n```\n- code\n````' $'```\n```greet Ann```\n- code\n```' $'```\n```sh\n- code\n```'; do
-    first_behavior_holds "${block}"
+  blocks=($'```\n~~~\n- code\n```' $'````\n```\n- code\n````' $'```\n```greet Ann```\n- code\n```' $'```\n```sh\n- code\n```')
+  shown=($'~~~\n- code' $'```\n- code' $'```greet Ann```\n- code' $'```sh\n- code')
+  for i in "${!blocks[@]}"; do
+    first_behavior_holds "${blocks[i]}"
+    body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n</ul>\n<pre class="notranslate"><code class="notranslate">'"${shown[i]}"$'\n</code></pre>\n<ul>\n<li>second</li>\n</ul>'
     next_step
-    expect_first_holds "${block}"
+    expect_shape_stop
   done
 }
 
-@test "a code block indented less than the behavior's text stands outside it, so its unindented lines stay code" {
+@test "a code block indented less than the behavior's text, which GitHub shows outside the list, stops the run" {
   blocker 3 COMPLETED
   block=$'  ```\n# comment\n- code\n  ```'
-  body=$'## Expected behavior\n\n1. first\n'"${block}"$'\n2. second\n\n## Notes\n\n- not a behavior'
+  body=$'## Expected behavior\n\n1. first\n'"${block}"$'\n2. second'
+  body_html=$'<h2>Expected behavior</h2>\n<ol>\n<li>first</li>\n</ol>\n<pre class="notranslate"><code class="notranslate"># comment\n- code\n</code></pre>\n<ol start="2">\n<li>second</li>\n</ol>'
   next_step
-  expect_first_holds "${block}"
+  expect_shape_stop
 }
 
 @test "unindented text after a behavior's code block that holds another fence stops the run" {
   blocker 3 COMPLETED
   body=$'## Expected behavior\n\n- first\n  ```\n  ~~~\n  ```\n- second\n\nAll of the above apply only when logged out.'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first\n<pre class="notranslate"><code class="notranslate">~~~\n</code></pre>\n</li>\n<li>second</li>\n</ul>\n<p>All of the above apply only when logged out.</p>'
   next_step
-  [ "$(field .step)" = stop ]
-  [[ "$(field .reason)" == *"outside its list"* ]] || return 1
+  expect_shape_stop
 }
 
 @test "a subheading or text before the list, which could hold a condition no verifier would get, stops the run" {
   blocker 3 COMPLETED
   body=$'## Expected behavior\n\n- first\n\n### When offline\n\n- second'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n</ul>\n<h3>When offline</h3>\n<ul>\n<li>second</li>\n</ul>'
   next_step
-  [ "$(field .step)" = stop ]
-  [[ "$(field .reason)" == *"outside its list"* ]] || return 1
+  expect_shape_stop
   body=$'## Expected behavior\n\nRun `logout` first.\n\n- first'
+  body_html=$'<h2>Expected behavior</h2>\n<p>Run <code class="notranslate">logout</code> first.</p>\n<ul>\n<li>first</li>\n</ul>'
   next_step
-  [ "$(field .step)" = stop ]
+  expect_shape_stop
 }
 
 @test "unindented text between or after the items, which could hold a condition of another item, stops the run" {
   blocker 3 COMPLETED
   body=$'## Expected behavior\n\n- first\n\n**When offline**\n\n- second'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n</ul>\n<p><strong>When offline</strong></p>\n<ul>\n<li>second</li>\n</ul>'
   next_step
-  [ "$(field .step)" = stop ]
+  expect_shape_stop
   body=$'## Expected behavior\n\n- first\nWhen offline:\n- second'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first<br>\nWhen offline:</li>\n<li>second</li>\n</ul>'
   next_step
-  [ "$(field .step)" = stop ]
+  expect_shape_stop
   body=$'## Expected behavior\n\n- first\n- second\n\nAll of the above apply only when logged out.'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n<li>second</li>\n</ul>\n<p>All of the above apply only when logged out.</p>'
+  next_step
+  expect_shape_stop
+}
+
+# --- a body GitHub shows with more, fewer, or other behaviors than its lines read one by one ---
+
+@test "a second heading of the same level, whose list is a behavior too, stops the run" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n\n## Expected behavior when offline\n\n- second'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n</ul>\n<h2>Expected behavior when offline</h2>\n<ul>\n<li>second</li>\n</ul>'
+  next_step
+  expect_shape_stop
+  body=$'## 期待する動作\n\n- first\n\n## 期待する動作（オフライン時）\n\n- second'
+  body_html=$'<h2>期待する動作</h2>\n<ul>\n<li>first</li>\n</ul>\n<h2>期待する動作（オフライン時）</h2>\n<ul>\n<li>second</li>\n</ul>'
+  next_step
+  expect_shape_stop
+}
+
+@test "a code block in an item with an unindented line that starts with a hash and a space stops the run" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n  ```\n# x\n  ```\n- second'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first\n<pre class="notranslate"><code class="notranslate"></code></pre>\n</li>\n</ul>\n<h1>x</h1>\n<pre class="notranslate"><code class="notranslate">- second\n</code></pre>'
+  next_step
+  expect_shape_stop
+}
+
+@test "an HTML comment that an item shows as indented code reaches the verifier with the behavior" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n\n      <!-- only when offline -->\n- second'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>\n<p>first</p>\n<pre class="notranslate"><code class="notranslate">&lt;!-- only when offline --&gt;\n</code></pre>\n</li>\n<li>\n<p>second</p>\n</li>\n</ul>'
+  next_step
+  expect_first_holds $'\n      <!-- only when offline -->'
+}
+
+@test "text after the list indented by one space, which GitHub shows outside the list, stops the run" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n- second\n\n Only when logged out.'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n<li>second</li>\n</ul>\n<p>Only when logged out.</p>'
+  next_step
+  expect_shape_stop
+}
+
+@test "a line after the last item that starts with a hash and a full-width space, which is text of that item, stops the run" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n- second\n#　When offline'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n<li>second<br>\n#　When offline</li>\n</ul>'
+  next_step
+  expect_shape_stop
+}
+
+@test "later items indented by one space, which GitHub shows as items, stop the run" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n - second\n - third'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n<li>second</li>\n<li>third</li>\n</ul>'
+  next_step
+  expect_shape_stop
+}
+
+@test "a list inside an HTML comment, under the old heading, is not verified in place of the list GitHub shows" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior when logged out\n\n- first\n\n<!--\n## Expected behavior\n\n- old -->'
+  body_html=$'<h2>Expected behavior when logged out</h2>\n<ul>\n<li>first</li>\n</ul>\n'
+  next_step
+  expect_shape_stop
+}
+
+@test "another section after the list stops the run" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n- second\n\n## Notes\n\n- not a behavior'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n<li>second</li>\n</ul>\n<h2>Notes</h2>\n<ul>\n<li>not a behavior</li>\n</ul>'
+  next_step
+  expect_shape_stop
+}
+
+@test "an unindented line of two HTML comments, which is not exactly one, stops the run" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n<!-- a --> <!-- b -->\n\n- first'
+  body_html=$'<h2>Expected behavior</h2>\n \n<ul>\n<li>first</li>\n</ul>'
+  next_step
+  expect_shape_stop
+}
+
+@test "a number of ten digits or a marker before a no-break space starts no item" {
+  blocker 3 COMPLETED
+  body=$'## Expected behavior\n\n- first\n1234567890. second'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first<br>\n1234567890. second</li>\n</ul>'
+  next_step
+  expect_shape_stop
+  body=$'## Expected behavior\n\n- first\n-\xc2\xa0second'
+  body_html=$'<h2>Expected behavior</h2>\n<ul>\n<li>first<br>\n-\xc2\xa0second</li>\n</ul>'
+  next_step
+  expect_shape_stop
+}
+
+@test "a no-break space after the hashes starts no heading" {
+  blocker 3 COMPLETED
+  body=$'##\xc2\xa0Expected behavior\n\n- first'
+  body_html=$'<p>##\xc2\xa0Expected behavior</p>\n<ul>\n<li>first</li>\n</ul>'
   next_step
   [ "$(field .step)" = stop ]
 }
@@ -256,6 +373,7 @@ expect_first_holds() {
 
 @test "a body with no list of Expected behavior stops the run" {
   body=$'## Background\n\n- something'
+  body_html=$'<h2>Background</h2>\n<ul>\n<li>something</li>\n</ul>'
   blocker 3 COMPLETED
   next_step
   [ "$(field .step)" = stop ]
