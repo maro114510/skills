@@ -16,6 +16,7 @@
 #   which every oe ready run and every poll of oe wait share, so a wake that runs oe ready and then oe wait reads no unchanged Issue twice.
 #   A later run reads an open Issue again only when what the lighter reads below show has changed, a time that decides its action has passed,
 #   or the version of oe's scripts or skills.bot that made the cached line differ; a missing or unreadable entry is read again too.
+#   It reads it on every run while the state of its head's checks is FAILURE or ERROR.
 #   The cache only saves reads and can be deleted at any time. When it cannot be made or written, a run reads every open Issue.
 # - OE_READY_CACHE names another directory to use as that cache. Entries are still checked against the repository and Epic.
 #
@@ -71,7 +72,11 @@
 #    An open Issue is read again when its update time, its dependencies, its branch, the head of its pull request, that head's verdict or its time,
 #    the verdict or its time on that marker's SHA, or the light read changed,
 #    or at the time next_deadline in oe-ready.jq gives: a head moved during the read, a working marker's end plus 2 minutes or its expiry, or a head's 10 minutes with no checks.
+#    It is also read again while the light read gives FAILURE or ERROR as the state of the head's checks:
+#    a replaced cancelled run or a failed verify status keeps that state while another check finishes or starts again.
 #    Until then its line is the one from the run that read it, so the seconds in its reason are from that run.
+#    Read 5 asks for that state too, and its line is cached only when the two reads got the same one,
+#    so a check that changed between them leaves no line cached under a state it was not decided on.
 #
 # Read 5 holds the last 20 commits of an open pull request and 100 checks of each commit, and one more read per page gives the rest.
 # No read covers the default branch's checks, so its state never decides an action.
@@ -373,6 +378,7 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
         --argjson now "${now}" --arg key "${rules_key}" --arg scope "${cache_scope}" \
         --argjson refs "${branch_refs}" --arg ref "issue_${n}" '
         select(.key == $key and .scope == $scope and .facts == ($facts + {marker: $marker}) and (.deadline == null or $now < .deadline)
+          and ($facts.head.light.checks | . != "FAILURE" and . != "ERROR")
           and ($refs | has($ref)) and .branch_oid == $refs[$ref].target.oid) | .line' "${cache}/${n}.json" 2>/dev/null)" &&
       [[ -n "${line}" ]]; then
       out+="${line}"$'\n'
@@ -405,7 +411,11 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
   [[ "${sha}" == "${marker_sha}" ]] || read_marker_sha "${sha}"
   line="$(jq -r "$(program classify "${pr_heads%,}" "${marker_heads}")" <<<"${response}" 2>"${err}")" ||
     fail "Issue #${n} read failed: $(head -n1 "${err}")"
-  if [[ -n "${facts}" ]]; then
+  # The pull request of the light read is the newest open one of this repository, as issue_state picks it.
+  if [[ -n "${facts}" ]] && jq -e --argjson facts "${facts}" '
+    $facts.head == null or $facts.head.light.checks ==
+      ([.data.repository.pullRequests.nodes[] | select(.state == "OPEN" and .isCrossRepository == false)]
+        | first | .headRef.target.statusCheckRollup.state)' <<<"${response}" >/dev/null 2>&1; then
     facts="$(jq -c --argjson marker "${marker_facts:-null}" '. + {marker: $marker}' <<<"${facts}")" ||
       fail "Issue #${n} read failed"
     deadline="$(jq -r "$(program next_deadline "${pr_heads%,}" "${marker_heads}")" <<<"${response}" 2>"${err}")" ||
