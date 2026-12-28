@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Identify a GitHub PR from an argument and emit `gh pr view` metadata JSON.
-# Used by the pr-review-pe skill in Step 1.
+# Used by the pr-doc-review-pe skill to collect its input.
 #
 # Usage: pr-review-pe-identify-pr.sh [<pr-number-or-url>]
 # Exit codes:
