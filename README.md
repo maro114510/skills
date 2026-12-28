@@ -59,7 +59,7 @@ npx --yes skills add 'maro114510/skills#v1.2.0' --agent claude-code --skill '*' 
 | `orchestrate-epic` | Turn an Epic's child Issues into verified PRs in dependency order, leaving every merge to a human. |
 | `payments-master` | Question an e-commerce payment requirement or design from the merchant side, and route each open point to the source or counterparty that settles it. |
 | `pick-next` | Pick what to work on next in the current repository, and say what waits on you and what is blocked; optionally list open Discussions. |
-| `pr-doc-review-pe` | Review design documents from a Principal Engineer perspective. |
+| `pr-doc-review-pe` | Decide whether to approve a design document, starting from whether to do it at all, and what to ask its author. |
 | `tear-down` | Blank-slate red-team a plan or design instead of defending or polishing it. |
 
 `shared` is not a skill; `skills/shared` holds files that several skills use.
