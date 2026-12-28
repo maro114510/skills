@@ -140,8 +140,7 @@ def heading_and_list($count):
 | def stop($reason): {step: "stop", issue: $issue.url, reason: $reason};
   if $issue.state != "OPEN" then stop("the Verification Issue is closed, which withdraws the consent to verify it")
   elif $issue.parent != null then stop("it is a child of \($issue.parent.url), and this skill does not cover the Feature of an Epic")
-  elif ($texts | length) == 0 then stop("its body has no list under the heading Expected behavior")
-  elif $stray or ($issue.bodyHTML | shown | heading_and_list($texts | length) | not) then
+  elif ($texts | length) == 0 or $stray or ($issue.bodyHTML | shown | heading_and_list($texts | length) | not) then
     stop("its body must hold only the Expected behavior heading and one list; write each condition into the item it belongs to")
   elif ($implementation | length) == 0 then stop("no implementation Issue blocks it, so nothing shows that its Feature has merged")
   elif ($undone | length) > 0 then stop($undone | join("; "))
