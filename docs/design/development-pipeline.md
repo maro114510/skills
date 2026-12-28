@@ -79,7 +79,7 @@ flowchart TB
 | Board | The Coordinator's conversation, the one view that shows every Ticket in a Wait state with the action the person must take, until the person replies or the Coordinator stops. A healthy state takes no space |
 | Mergeable | A pull request whose head has a success verdict and no repair signal, as `orchestrate-epic.md` row 13 defines |
 | Attention | The pipeline's measure. Messages and answers people wrote for a pull request, from Session logs and GitHub comments, per mergeable pull request. Read with the rate of reverts and of changes requested after review |
-| Run version | The commit of this repository that an agent start ran: the resolved commit of the install record for the skills tree oe runs from, read from the start's lines in the version log, as Run version under Decisions in `orchestrate-epic.md` defines it. A start that rule gives no run version is shown with the reason that rule names |
+| Run version | The commit of this repository that an agent start ran: the resolved commit of the install record for the skills tree oe runs from, read from the start's lines in the version log, as Run version under Decisions in `orchestrate-epic.md` defines it. |
 
 | Wait state | `oe ready` action | Person's action |
 |---|---|---|

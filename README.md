@@ -16,7 +16,7 @@ Each install below resolves a release the owner has already run. The owner runs 
 
 ### APM
 
-APM is the recommended route. [APM](https://github.com/microsoft/apm) installs every skill and both agents into Claude Code, Codex, and OpenCode with one command.
+APM is the recommended route. [APM](https://github.com/microsoft/apm) installs every skill into Claude Code, Codex, and OpenCode with one command.
 
 It resolves the newest release within the major version its range names.
 
