@@ -88,6 +88,8 @@ The secret-scan safety condition is handled as an accepted risk.
 
 A pull request to `main` that changes `.github/`, `docs/adr/`, `docs/design/`, `AGENTS.md`, or `MISSION.md` waits for the repository owner, because these paths hold the owner's decisions and the rules that guard them. Nothing merges by itself on any path: the owner merges, or a session the owner told to, never the Coordinator or its agents. The ruleset asks for the code owner's approval on these paths, but it let an app merge two such pull requests that the owner's own account had opened, so automatic merging is turned off where the app is configured, and the ruleset is no guard against it.
 
+Development Flow in [AGENTS.md](../../AGENTS.md#development-flow) says what a session the owner told to merge waits for, and when it asks first.
+
 ## Source of Truth
 
 An Issue moves through the phases in this diagram.
