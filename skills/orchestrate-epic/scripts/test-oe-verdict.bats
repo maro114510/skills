@@ -51,12 +51,11 @@ draft_of() {
 # start ID and the drafted time of its working marker for this PR's head, or - for none.
 issues_with_prs() {
   local n start drafted fields
-  while read -r n start drafted fields; do
-    jq -nc --argjson n "${n}" --arg head "$(head_of "${n}")" --arg start "${start}" --arg drafted "${drafted}" --argjson fields "${fields}" '
-      {number: $n, branch: true,
-        body: (if $start == "-" then "" else "<!-- oe:working role=verifier at=2027-01-15T07:30:00Z sha=\($head)\(if $drafted == "-" then "" else " drafted=2027-01-15T\($drafted):00Z" end) start=\($start) -->" end),
-        pull_requests: [{number: ($n * 10), opened: "07:10", checks: {test: "success"}} + $fields]}'
-  done | jq -s '{issues: .}' | github
+  jq -Rn '{issues: [inputs | capture("^(?<n>[0-9]+) (?<start>[^ ]+) (?<drafted>[^ ]+) (?<fields>.*)$")
+    | (.n | tonumber) as $n | (("b" * (40 - ("\($n * 10)" | length))) + "\($n * 10)") as $head
+    | {number: $n, branch: true,
+        body: (if .start == "-" then "" else "<!-- oe:working role=verifier at=2027-01-15T07:30:00Z sha=\($head)\(if .drafted == "-" then "" else " drafted=2027-01-15T\(.drafted):00Z" end) start=\(.start) -->" end),
+        pull_requests: [{number: ($n * 10), opened: "07:10", checks: {test: "success"}} + (.fields | fromjson)]}]}' | github
 }
 
 # Makes the test's directory a clone whose worktree records the Verifier start $1.
@@ -124,7 +123,7 @@ criterion 2 -> [behavior] ran it; observed ok"
   [ "$(draft_of 9)" = true ]
 
   # The status counts the lines that the size cap cut from the block too.
-  verdict 9 success "$(for i in {1..200}; do printf 'criterion %d -> unconfirmed: blocked by %0300d\n' "${i}" 0; done)
+  verdict 9 success "$(jq -nr 'range(1; 201) | "criterion \(.) -> unconfirmed: blocked by \("0" * 300)"')
 criterion 201 -> [behavior] ran it; observed ok"
   [ "${status}" -eq 0 ]
   [ "$(status_of 9)" = "oe/verify success Verifier success on PR #90, but 200 criteria are unconfirmed" ]

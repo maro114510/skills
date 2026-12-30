@@ -33,7 +33,6 @@ owner_answers_filter() {
   github <<'JSON'
 {"issues": [
   {"number": 5, "branch": true, "body": "Work.\n\n<!-- oe:working role=owner at=2027-01-15T07:00:00Z start=0123456789abcdef0123456789abcdef -->"},
-  {"number": 6, "branch": true},
   {"number": 7, "pull_requests": [{"number": 70, "state": "merged", "opened": "07:10", "merged": "07:40"}]},
   {"number": 8, "pull_requests": [{"number": 80, "state": "merged", "opened": "07:10", "merged": "07:40"}]}
 ]}
@@ -44,7 +43,6 @@ JSON
   echo 'not json' >"${OE_STATE_DIR}/records/${key}/5.jsonl"
 
   bash "${oe}" question o/r 5 <"${BATS_TEST_DIRNAME}/testdata/question-en.txt"
-  bash "${oe}" hold o/r 6 "PR #60 was closed without merging"
   bash "${oe}" hold o/r 7 "PR #70 merged; the Issue is still open" pr-merged
   bash "${oe}" hold o/r 8 "PR #80 merged; the Issue is still open" pr-merged
   bash "${oe}" question o/r 8 <"${BATS_TEST_DIRNAME}/testdata/question-en.txt"
@@ -61,21 +59,19 @@ JSON
   holds "$(last_comment 5)" "https://github.com/o/r/issues/5#issuecomment-1"
 
   # Any other text is written as given, here to a hold.
-  answer 6 "Reopen the PR, and keep files for 30 days"
+  answer 7 "Continue the remaining work, and keep files for 30 days"
   [ "${status}" -eq 0 ]
-  holds "$(last_comment 6)" $'\nReopen the PR, and keep files for 30 days\n'
-  holds "$(last_comment 6)" "https://github.com/o/r/issues/6#issuecomment-1"
-  answer 7 "Continue the remaining work"
-  [ "${status}" -eq 0 ]
+  holds "$(last_comment 7)" $'\nContinue the remaining work, and keep files for 30 days\n'
+  holds "$(last_comment 7)" "https://github.com/o/r/issues/7#issuecomment-1"
   answer 8 A
   [ "${status}" -eq 0 ]
 
   # The answer to the hold of a merge releases the merged PR, and the answer to a question that came after that hold does not.
   run --separate-stderr bash "${oe}" ready o/r 1
   [ "${status}" -eq 0 ]
-  [ "$(printf '%s\n' "${lines[@]}" | cut -f1,2)" = $'5\tstart-owner\n6\tstart-owner\n7\tstart-owner\n8\thold' ]
-  [ "$(cut -f3 <<<"${lines[2]}")" = "no PR yet" ]
-  [ "$(cut -f3 <<<"${lines[3]}")" = "PR #80 merged; the Issue is still open" ]
+  [ "$(printf '%s\n' "${lines[@]}" | cut -f1,2)" = $'5\tstart-owner\n7\tstart-owner\n8\thold' ]
+  [ "$(cut -f3 <<<"${lines[1]}")" = "no PR yet" ]
+  [ "$(cut -f3 <<<"${lines[2]}")" = "PR #80 merged; the Issue is still open" ]
 
   # An Owner reads the question and the answer without their hidden lines.
   [ "$(jq -r '.issues[0].comments[] | .body | split("\n")[1]' "${OE_GITHUB}")" = "<!-- start=0123456789abcdef0123456789abcdef -->

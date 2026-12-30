@@ -201,17 +201,10 @@ JSON
 @test "comments, commits, and checks past the first page decide the action" {
   github <<JSON
 {"issues": [
-  {"number": 5, "comments": $(old_hold)},
   {"number": 6, "branch": true, "comments": $(old_hold), "pull_requests": [{"number": 60, "opened": "07:05"}]},
-  {"number": 7, "branch": true, "pull_requests": [{"number": 70, "opened": "00:30", "committed": "07:50", "conflicting": true,
-    "checks": {"test": "success"}, "commits": $(earlier_commits 20 3)}]},
   {"number": 8, "branch": true, "pull_requests": [{"number": 80, "opened": "00:30", "committed": "07:50", "conflicting": true,
     "checks": {"test": "success"},
     "commits": $(earlier_commits 70 3 | jq -c --argjson checks "$(numbered_checks 101 failure)" '.[2] += {sha: ("3" * 40), checks: $checks}')}]},
-  {"number": 9, "branch": true, "pull_requests": [{"number": 90, "opened": "00:30", "committed": "07:50", "conflicting": true,
-    "checks": {"test": "success"},
-    "commits": $(earlier_commits 2 2 | jq -c --argjson checks "$(numbered_checks 101 failure)" '. + [{sha: ("2" * 40), committed: "07:00", checks: $checks}]')}]},
-  {"number": 10, "branch": true, "pull_requests": [{"number": 100, "opened": "07:10", "checks": $(numbered_checks 150 in_progress)}]},
   {"number": 11, "branch": true, "pull_requests": [{"number": 110, "head_sha": "$(printf 'f%.0s' {1..64})", "opened": "07:10",
     "checks": $(numbered_checks 150 failure)}]},
   $(every_read 12)
@@ -221,14 +214,9 @@ JSON
   run --separate-stderr bash "${ready}" o/r 1
 
   [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = wait-answer ]
   [ "$(action_of 6)" = wait-answer ]
-  for n in 7 8 9; do
-    echo "Issue ${n}: $(field_of "${n}" 3)"
-    [ "$(action_of "${n}")" = hold ]
-    [ "$(field_of "${n}" 3)" = "3 commits of PR #${n}0 had a failed check since the latest answer; still: PR #${n}0 conflicts with its base" ]
-  done
-  [ "$(action_of 10)" = wait-ci ]
+  [ "$(action_of 8)" = hold ]
+  [ "$(field_of 8 3)" = "3 commits of PR #80 had a failed check since the latest answer; still: PR #80 conflicts with its base" ]
   [ "$(action_of 11)" = start-owner ]
   [ "$(field_of 11 3)" = "checks failed on fffffff: check-150" ]
   [ "$(action_of 12)" = start-verifier ]

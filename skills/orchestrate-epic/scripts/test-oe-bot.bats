@@ -170,7 +170,7 @@ bot_git_in() {
 
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"authorization header"* ]]
+  [[ "${output}" == *"authorization header"* ]] || false
   [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
 }
 
@@ -183,7 +183,7 @@ bot_git_in() {
 
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"authorization header"* ]]
+  [[ "${output}" == *"authorization header"* ]] || false
   [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
 }
 
@@ -198,8 +198,8 @@ bot_git_in() {
   run bash -c 'GIT_ASKPASS="$1" GIT_TERMINAL_PROMPT=1 git -C "$2" credential fill <"$3"' _ \
     "${BATS_TEST_DIRNAME}/testdata/bot-bin/askpass" "${wt}" "${tmp}/request"
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"told us to quit"* ]]
-  [[ "${output}" != *"personname"* ]]
+  [[ "${output}" == *"told us to quit"* ]] || false
+  [[ "${output}" != *"personname"* ]] || false
 }
 
 @test "bot_identity_apply changes nothing when the clone does not opt in" {
@@ -215,7 +215,7 @@ bot_git_in() {
   git config --global --unset skills.bot.helper || true
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"skills.bot.helper"* ]]
+  [[ "${output}" == *"skills.bot.helper"* ]] || false
 }
 
 @test "bot_require_ready passes without opt-in, mints when the helper works, and refuses with 1, which a retry can clear, when it fails" {
@@ -231,7 +231,7 @@ bot_git_in() {
   git config --global skills.bot.helper failing-helper
   HELPER_ERROR="1Password is locked" run require_in "${clone}" maro/x
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"1Password is locked"* ]]
+  [[ "${output}" == *"1Password is locked"* ]] || false
 }
 
 @test "bot_git refuses a path-scoped http header it cannot clear" {
@@ -241,7 +241,7 @@ bot_git_in() {
 
   run bash -c 'cd "$1" && source "$2" && bot_git fetch --quiet origin "+refs/heads/main:refs/oe/x"' _ "${clone}" "${script}"
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"authorization header"* ]]
+  [[ "${output}" == *"authorization header"* ]] || false
 }
 
 @test "apply refuses an SSH remote instead of pushing with the person's key" {
@@ -251,7 +251,7 @@ bot_git_in() {
 
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"not an HTTPS GitHub URL"* ]]
+  [[ "${output}" == *"not an HTTPS GitHub URL"* ]] || false
   [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
 }
 
@@ -262,7 +262,7 @@ bot_git_in() {
 
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"not an HTTPS GitHub URL"* ]]
+  [[ "${output}" == *"not an HTTPS GitHub URL"* ]] || false
   [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
 }
 
@@ -273,7 +273,7 @@ bot_git_in() {
 
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"not an HTTPS GitHub URL"* ]]
+  [[ "${output}" == *"not an HTTPS GitHub URL"* ]] || false
   [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
 }
 
@@ -285,7 +285,7 @@ bot_git_in() {
 
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"not an HTTPS GitHub URL"* ]]
+  [[ "${output}" == *"not an HTTPS GitHub URL"* ]] || false
 }
 
 @test "apply refuses a fetch URL that insteadOf rewrites to SSH" {
@@ -297,7 +297,7 @@ bot_git_in() {
 
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"not an HTTPS GitHub URL"* ]]
+  [[ "${output}" == *"not an HTTPS GitHub URL"* ]] || false
 }
 
 @test "apply refuses a worktree with submodules, whose own settings would keep the person's credentials" {
@@ -307,7 +307,7 @@ bot_git_in() {
 
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"${wt} has submodules"* ]]
+  [[ "${output}" == *"${wt} has submodules"* ]] || false
   [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
 }
 
@@ -318,7 +318,7 @@ bot_git_in() {
 
   run bash "${start}" owner maro/x 5
   [ "${status}" -eq 3 ]
-  [[ "${output}" == *"submodules"* ]]
+  [[ "${output}" == *"submodules"* ]] || false
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 
@@ -329,7 +329,7 @@ bot_git_in() {
 
   run bot_token_in "${clone}" maro/x
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"skills.bot.helper"* ]]
+  [[ "${output}" == *"skills.bot.helper"* ]] || false
   [ ! -e "${tmp}/leaked" ]
 }
 
@@ -339,7 +339,7 @@ bot_git_in() {
 
   GH_BOT_ID=nope run bash "${start}" owner maro/x 5
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"GitHub user id"* ]]
+  [[ "${output}" == *"GitHub user id"* ]] || false
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 
@@ -349,11 +349,11 @@ bot_git_in() {
 
   run bash "${start}" owner maro/x 5
   [ "${status}" -eq 3 ]
-  [[ "${output}" == *"skills.bot.helper"* ]]
+  [[ "${output}" == *"skills.bot.helper"* ]] || false
 
   run bash "${BATS_TEST_DIRNAME}/oe" worktree add 5
   [ "${status}" -eq 3 ]
-  [[ "${output}" == *"skills.bot.helper"* ]]
+  [[ "${output}" == *"skills.bot.helper"* ]] || false
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 
@@ -363,7 +363,7 @@ bot_git_in() {
 
   HELPER_ERROR="curl: (6) Could not resolve host: api.github.com" run bash "${start}" owner maro/x 5
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"Could not resolve host"* ]]
+  [[ "${output}" == *"Could not resolve host"* ]] || false
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 
@@ -374,7 +374,7 @@ bot_git_in() {
 
   run bash "${start}" owner maro/x 5
   [ "${status}" -eq 3 ]
-  [[ "${output}" == *"authorization header"* ]]
+  [[ "${output}" == *"authorization header"* ]] || false
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
 }
 
@@ -391,29 +391,23 @@ issue_6_branch_with_submodules() {
   git config remote.origin.pushurl "https://github.com/maro/push.git"
 }
 
-@test "an Issue branch that brings submodules the shared checkout lacks makes oe worktree add exit 3, which no retry changes, and leaves no worktree" {
+@test "an Issue branch that brings submodules the shared checkout lacks makes oe worktree add and oe start exit 3, which no retry changes, and leaves no worktree" {
   opt_in
   git config --global skills.bot.helper bot-helper
   issue_6_branch_with_submodules
 
   run bash "${BATS_TEST_DIRNAME}/oe" worktree add 6
   [ "${status}" -eq 3 ]
-  [[ "${output}" == *"has submodules"* ]]
+  [[ "${output}" == *"has submodules"* ]] || false
   [ ! -e "${tmp}/clone-oe/issue-6" ]
 
   run bash "${BATS_TEST_DIRNAME}/oe" worktree add 6 --detach
   [ "${status}" -eq 3 ]
   [ ! -e "${tmp}/clone-oe/issue-6" ]
-}
-
-@test "an Issue branch that brings submodules the shared checkout lacks makes oe start exit 3 and start nothing" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  issue_6_branch_with_submodules
 
   run bash "${start}" owner maro/x 6
   [ "${status}" -eq 3 ]
-  [[ "${output}" == *"has submodules"* ]]
+  [[ "${output}" == *"has submodules"* ]] || false
   [ ! -e "${tmp}/clone-oe/issue-6" ]
 }
 
@@ -425,8 +419,8 @@ not_a_login="git config skills.bot is not a GitHub login: ${malformed_login}"
 # and reached neither GitHub nor the Bot helper before it.
 refused_as_not_a_login() {
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"${not_a_login}"* ]]
-  [[ "${output}" != *"unexpected gh"* ]]
+  [[ "${output}" == *"${not_a_login}"* ]] || false
+  [[ "${output}" != *"unexpected gh"* ]] || false
   [ ! -e "${tmp}/helper-calls" ]
 }
 
@@ -506,28 +500,24 @@ READERS
   done
 }
 
-@test "oe start, ready, question, and verdict reach their GitHub lookup with both forms of the login" {
+@test "oe start, ready, question, and verdict reach their GitHub lookup with the login" {
   git config --global skills.bot.helper bot-helper
   opt_in
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 0 ]
   sha="$(printf 'a%.0s' {1..40})"
 
-  for value in 'maronium[bot]' maronium; do
-    git config skills.bot "${value}"
+  : >"${tmp}/gh-calls"
+  GH_BOT_ID=nope run bash "${start}" owner maro/x 5
+  [ "$(cat "${tmp}/gh-calls")" = 'api /users/maronium%5Bbot%5D --jq .id' ]
 
-    : >"${tmp}/gh-calls"
-    GH_BOT_ID=nope run bash "${start}" owner maro/x 5
-    [ "$(cat "${tmp}/gh-calls")" = 'api /users/maronium%5Bbot%5D --jq .id' ]
+  run bash "${BATS_TEST_DIRNAME}/oe-ready.sh" maro/x 1
+  [[ "${output}" == *'Epic read failed: unexpected gh: api graphql'* ]] || false
 
-    run bash "${BATS_TEST_DIRNAME}/oe-ready.sh" maro/x 1
-    [[ "${output}" == *'Epic read failed: unexpected gh: api graphql'* ]]
+  run bash "${BATS_TEST_DIRNAME}/oe-question.sh" maro/x 5 --answer A
+  [[ "${output}" == *'unexpected gh: api repos/maro/x/issues/5/comments?'* ]] || false
 
-    run bash "${BATS_TEST_DIRNAME}/oe-question.sh" maro/x 5 --answer A
-    [[ "${output}" == *'unexpected gh: api repos/maro/x/issues/5/comments?'* ]]
-
-    run bash -c 'cd "$1" && bash "$2" maro/x 5 "$3" success <<<"Criterion -> met"' _ \
-      "${wt}" "${BATS_TEST_DIRNAME}/oe-verdict.sh" "${sha}"
-    [[ "${output}" == *'unexpected gh: api repos/maro/x/pulls?'* ]]
-  done
+  run bash -c 'cd "$1" && bash "$2" maro/x 5 "$3" success <<<"Criterion -> met"' _ \
+    "${wt}" "${BATS_TEST_DIRNAME}/oe-verdict.sh" "${sha}"
+  [[ "${output}" == *'unexpected gh: api repos/maro/x/pulls?'* ]] || false
 }

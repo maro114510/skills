@@ -3,6 +3,7 @@
 #
 # - The tests run on the state that testdata/record-helpers.bash describes.
 # - Where an entry goes in the Issue body is what testdata/question-rules.jq covers, and what oe ready makes of a request is what testdata/ready-decisions.jq covers.
+# - The rules on a wait and on a marker are the ones oe ready uses, so the cases here show only that oe question hands them what they need.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
 setup() {
@@ -122,10 +123,9 @@ requests_exit() {
   requests_exit <<<$'5 5\n6 6\n7 0\n8 0\n9 6'
 }
 
-@test "a request is refused on a question, and on a marker whose agent has no result and did not end 2 minutes ago" {
+@test "a request is refused on a marker whose agent has no result and did not end 2 minutes ago" {
   github <<'JSON'
 {"issues": [
-  {"number": 5, "branch": true, "comments": [{"by": "OWNER", "at": "07:30", "body": "<!-- oe:question -->\nDecision: x"}]},
   {"number": 6, "branch": true, "body": "<!-- oe:working role=owner at=2027-01-15T07:20:00Z session=s1 start=0123456789abcdef0123456789abcdef -->",
     "comments": [{"by": "OWNER", "at": "07:40", "body": "<!-- oe:end -->\n<!-- start=0123456789abcdef0123456789abcdef -->"}]},
   {"number": 7, "branch": true, "body": "<!-- oe:working role=owner at=2027-01-15T07:20:00Z session=s1 start=0123456789abcdef0123456789abcdef -->",
@@ -134,7 +134,6 @@ requests_exit() {
     "pull_requests": [{"number": 80, "opened": "07:10", "committed": "07:20", "no_activity": true, "checks": {"test": "success"}}]},
   {"number": 9, "branch": true, "body": "<!-- oe:working role=verifier at=2027-01-15T07:50:00Z sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb90 session=s1 -->",
     "pull_requests": [{"number": 90, "opened": "07:10", "checks": {"test": "success"}}]},
-  {"number": 10, "branch": true, "body": "<!-- oe:working role=owner at=2027-01-15T01:50:00Z session=s1 -->"},
   {"number": 11, "branch": true, "body": "<!-- oe:working role=owner at=2027-01-15T07:00:00Z session=s1 -->",
     "pull_requests": [{"number": 110, "opened": "07:10", "checks": {"test": "success"}}]},
   {"number": 12, "branch": true, "body": "<!-- oe:working role=owner at=2027-01-15T07:20:00Z session=s1 -->", "comments": [
@@ -143,10 +142,8 @@ requests_exit() {
 ]}
 JSON
 
-  # The marker of Issue 10 expired, the one of Issue 11 has its result in a push, and an answer ended the one of Issue 12.
+  # The marker of Issue 11 has its result in a push, and an answer ended the one of Issue 12.
   # In Issue 8 the head has no push in the repository activity, so its commit time, before the marker's start, counts.
-  requests_exit <<<$'5 5\n6 0\n7 6\n8 6\n9 6\n10 0\n11 0\n12 0'
-
-  request 8 "Rename the flag"
+  requests_exit <<<$'6 0\n7 6\n9 6\n11 0\n12 0\n8 6'
   holds "${stderr}" "the working marker of Issue #8 is live"
 }

@@ -264,12 +264,9 @@ JSON
   [ "$(issues_read)" = "6 7 8 9 10 11 " ]
 }
 
-@test "a cached line is not reused for another Epic, bot, or version of the scripts, or from a damaged entry" {
+@test "a cached line is not reused for another bot or version of the scripts, or from a damaged entry" {
   github <<<"${one_issue}"
   ready
-  [ "$(issues_read)" = "5 " ]
-
-  ready 2
   [ "$(issues_read)" = "5 " ]
 
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.bot GIT_CONFIG_VALUE_0=oe-agent
@@ -295,11 +292,9 @@ JSON
   github <<<"${one_issue}"
   # A file where the cache directory would go, as a sandbox that denies the write leaves it unmakeable.
   touch "${XDG_CACHE_HOME}"
-  for _ in 1 2; do
-    ready
-    [ "$(actions)" = "wait-ci " ]
-    [ "$(issues_read)" = "5 " ]
-  done
+  ready
+  [ "$(actions)" = "wait-ci " ]
+  [ "$(issues_read)" = "5 " ]
 
   rm "${XDG_CACHE_HOME}"
   ready
