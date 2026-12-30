@@ -57,85 +57,62 @@ snapshot() {
   cat "${shared}/README" "${shared}/staged" "${shared}/untracked"
 }
 
-@test "an Issue worktree checks out the origin branch outside the shared checkout and leaves the shared checkout unchanged" {
+@test "an Issue worktree is made at the origin head outside the shared checkout, replaced with all unpushed work, and removed" {
   before="$(snapshot)"
+  wt="${tmp}/shared-oe/issue-5"
 
-  run --separate-stderr bash "${oe}" worktree add 5
-
+  run --separate-stderr bash "${oe}" worktree add 5 --start-id 0123456789abcdef0123456789abcdef
   [ "${status}" -eq 0 ]
-  [ "${output}" = "${tmp}/shared-oe/issue-5" ]
-  [ "$(git -C "${output}" rev-parse HEAD)" = "${issue_head}" ]
-  [ "$(git -C "${output}" branch --show-current)" = feat/issue-5 ]
-  [ "$(git -C "${output}" rev-parse --abbrev-ref '@{upstream}')" = origin/feat/issue-5 ]
+  [ "${output}" = "${wt}" ]
+  [ "$(git -C "${wt}" rev-parse HEAD)" = "${issue_head}" ]
+  [ "$(git -C "${wt}" branch --show-current)" = feat/issue-5 ]
+  [ "$(git -C "${wt}" rev-parse --abbrev-ref '@{upstream}')" = origin/feat/issue-5 ]
+
+  # A leftover Owner worktree gives way to an Owner's and to a Verifier's, which is detached.
+  for option in "" --detach; do
+    echo unpushed >"${wt}/unpushed"
+    git -C "${wt}" add unpushed
+    git -C "${wt}" commit -q -m unpushed
+    echo dirty >"${wt}/dirty"
+    # shellcheck disable=SC2086 # An empty option is no argument.
+    run --separate-stderr bash "${oe}" worktree add 5 ${option}
+    echo "add 5 ${option}: exit ${status}, ${stderr}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = "${wt}" ]
+    [ "$(git -C "${wt}" rev-parse HEAD)" = "${issue_head}" ]
+    [ -z "$(git -C "${wt}" status --porcelain --untracked-files=all)" ]
+    [ "$(git -C "${wt}" branch --show-current)" = "$([ -n "${option}" ] || echo feat/issue-5)" ]
+  done
+
+  echo dirty >"${wt}/dirty"
+  run --separate-stderr bash "${oe}" worktree remove 5
+  [ "${status}" -eq 0 ]
+  [ ! -e "${wt}" ]
+  [ "$(git -C "${shared}" worktree list --porcelain | grep -c '^worktree ')" -eq 1 ]
   [ "$(snapshot)" = "${before}" ]
 }
 
-@test "an Issue whose branch is not on origin gets the branch created locally from the base, and origin stays without it" {
-  before="$(snapshot)"
-  base_head="$(git -C "${tmp}/seed" rev-parse main)"
-
-  run --separate-stderr bash "${oe}" worktree add 6
-
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "${tmp}/shared-oe/issue-6" ]
-  [ "$(git -C "${output}" branch --show-current)" = feat/issue-6 ]
-  [ "$(git -C "${output}" rev-parse HEAD)" = "${base_head}" ]
-  run git -C "${tmp}/origin.git" rev-parse --verify --quiet refs/heads/feat/issue-6
-  [ "${status}" -ne 0 ]
-  [ "$(snapshot)" = "${before}" ]
-}
-
-@test "a Verifier worktree for an Issue whose branch is not on origin is refused and creates nothing" {
+@test "an Issue whose branch is not on origin gets it created locally from the base for an Owner, and nothing for a Verifier or without origin" {
   before="$(snapshot)"
 
   run --separate-stderr bash "${oe}" worktree add 6 --detach
-
   [ "${status}" -eq 1 ]
-  case "${stderr}" in
-  *"feat/issue-6"*) ;;
-  *) return 1 ;;
-  esac
-  [ ! -e "${tmp}/shared-oe/issue-6" ]
-  [ "$(snapshot)" = "${before}" ]
-}
-
-@test "an origin that cannot be read creates no worktree and no branch" {
+  [ "${stderr}" != "${stderr#*feat/issue-6}" ]
+  run --separate-stderr bash "${oe}" worktree add 6 --detached
+  [ "${status}" -eq 2 ]
   git -C "${shared}" remote set-url origin "${tmp}/missing.git"
-
   run --separate-stderr bash "${oe}" worktree add 6
-
   [ "${status}" -eq 1 ]
   [ ! -e "${tmp}/shared-oe/issue-6" ]
-  run git -C "${shared}" rev-parse --verify --quiet refs/heads/feat/issue-6
-  [ "${status}" -ne 0 ]
-}
+  run -1 git -C "${shared}" rev-parse --verify --quiet refs/heads/feat/issue-6
 
-@test "a leftover Issue worktree is replaced by a fresh one at the origin head, discarding its unpushed work" {
-  wt="$(bash "${oe}" worktree add 5)"
-  echo unpushed >"${wt}/unpushed"
-  git -C "${wt}" add unpushed
-  git -C "${wt}" commit -q -m unpushed
-  echo dirty >"${wt}/dirty"
-  before="$(snapshot)"
-
-  run --separate-stderr bash "${oe}" worktree add 5
-
+  git -C "${shared}" remote set-url origin "${tmp}/origin.git"
+  run --separate-stderr bash "${oe}" worktree add 6
   [ "${status}" -eq 0 ]
-  [ "$(git -C "${wt}" rev-parse HEAD)" = "${issue_head}" ]
-  [ -z "$(git -C "${wt}" status --porcelain --untracked-files=all)" ]
-  [ "$(snapshot)" = "${before}" ]
-}
-
-@test "removing an Issue worktree deletes it and leaves the shared checkout unchanged" {
-  wt="$(bash "${oe}" worktree add 5)"
-  echo dirty >"${wt}/dirty"
-  before="$(snapshot)"
-
-  run --separate-stderr bash "${oe}" worktree remove 5
-
-  [ "${status}" -eq 0 ]
-  [ ! -e "${tmp}/shared-oe/issue-5" ]
-  [ "$(git -C "${shared}" worktree list --porcelain | grep -c '^worktree ')" -eq 1 ]
+  [ "${output}" = "${tmp}/shared-oe/issue-6" ]
+  [ "$(git -C "${output}" branch --show-current)" = feat/issue-6 ]
+  [ "$(git -C "${output}" rev-parse HEAD)" = "$(git -C "${tmp}/seed" rev-parse main)" ]
+  run -1 git -C "${tmp}/origin.git" rev-parse --verify --quiet refs/heads/feat/issue-6
   [ "$(snapshot)" = "${before}" ]
 }
 
@@ -226,39 +203,4 @@ snapshot() {
 
   [ "${status}" -eq 0 ]
   [ "$(git -C "${tmp}/shared-oe/issue-5" rev-parse HEAD)" = "${issue_head}" ]
-}
-
-@test "a Verifier worktree checks out the origin branch head detached and leaves the shared checkout unchanged" {
-  before="$(snapshot)"
-
-  run --separate-stderr bash "${oe}" worktree add 5 --detach
-
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "${tmp}/shared-oe/issue-5" ]
-  [ "$(git -C "${output}" rev-parse HEAD)" = "${issue_head}" ]
-  run git -C "${tmp}/shared-oe/issue-5" symbolic-ref -q HEAD
-  [ "${status}" -ne 0 ]
-  [ "$(snapshot)" = "${before}" ]
-}
-
-@test "a Verifier worktree replaces the Owner worktree left at the path, with its unpushed work" {
-  wt="$(bash "${oe}" worktree add 5 --start-id 0123456789abcdef0123456789abcdef)"
-  echo unpushed >"${wt}/unpushed"
-  git -C "${wt}" add unpushed
-  git -C "${wt}" commit -q -m unpushed
-
-  run --separate-stderr bash "${oe}" worktree add 5 --detach
-
-  [ "${status}" -eq 0 ]
-  [ "$(git -C "${wt}" rev-parse HEAD)" = "${issue_head}" ]
-  [ -z "$(git -C "${wt}" status --porcelain --untracked-files=all)" ]
-  run git -C "${wt}" symbolic-ref -q HEAD
-  [ "${status}" -ne 0 ]
-}
-
-@test "an unknown option to worktree add is refused and creates nothing" {
-  run --separate-stderr bash "${oe}" worktree add 5 --detached
-
-  [ "${status}" -eq 2 ]
-  [ ! -e "${tmp}/shared-oe/issue-5" ]
 }
