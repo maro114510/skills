@@ -260,7 +260,10 @@ JSON
 }
 
 @test "a read cut short exits 1 and prints nothing instead of deciding on a part" {
-  github <<<"{\"issues\": [$(every_read 5)]}"
+  github <<JSON
+{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "00:30", "committed": "07:50",
+  "checks": $(numbered_checks 150 success), "commits": $(earlier_commits 20 0)}]}]}
+JSON
   # The Issue read that holds nothing, then earlier commits and later checks: no data, a page that does not move on, and an empty page.
   while IFS='|' read -r read answer; do
     rm -rf "${XDG_CACHE_HOME}" "${OE_GITHUB}.answered"
