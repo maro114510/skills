@@ -10,6 +10,7 @@ argument-hint: "[what is slow, and for whom] (empty = what is on the table)"
 # speed-master
 
 Find the performance problem that matters, remove its cause with the simplest solution, and make it really faster. Everything else here serves that line.
+Asked only how strong the tests are, go straight to [proof.md](references/proof.md) and change nothing.
 
 ## 1. Goal
 
@@ -32,7 +33,7 @@ Then count at the suspect, because a profile shows time but not waste:
 - Is it computing, or waiting for a disk, a network, a lock, a timer, or a process to start?
 - Does it copy, convert, or cross a boundary once per item? Do cores sit idle? Is a cache there and never hit?
 
-Prove the cause before solving it: take it away in a disposable copy inside the folder you work in, even if that means sketching the solution there, and see whether the wait goes with it. If it stays, that was not the problem, however bad it looks. If part of it stays, there is a second cause.
+Prove the cause before solving it: take it away in a disposable copy inside the folder you work in, with its own copy of the data and no connection to the real database or service, even if that means sketching the solution there, and see whether the wait goes with it. If it stays, that was not the problem, however bad it looks. If part of it stays, there is a second cause.
 
 ## 3. Simplest essential solution
 
@@ -53,7 +54,7 @@ Carry it out. A proposal is not a result. When the question is why and no change
 
 - Try it in the copy, compare the results with the old ones, then bring it to the real place and delete the copy, backups, and scratch files. [proof.md](references/proof.md) has the checks for caches, second paths, and concurrency.
 - Measure the moment from step 1 again. If the person would not notice, take the change out, even when some inner number improved 10 times.
-- Not there yet? Go back to step 2. The problem has moved.
+- Not there yet? Go back to step 2. The problem has moved. When no design you may choose gets closer, stop and say so first, with what would.
 
 Then say how long the wait was and is, what was removed, and what still stands in the way.
 
