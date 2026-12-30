@@ -6,19 +6,29 @@
 
 bats_require_minimum_version 1.5.0
 
+# The fake gh and the Release flow sandbox are made once. Each case works on a copy of the sandbox, so none sees another's changes.
+setup_file() {
+  # A person's own git config never reaches a sandbox: a hook in it would run on every commit.
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  root="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
+  stub_gh
+  build_flow_sandbox
+}
+
 setup() {
   root="$(cd "${BATS_TEST_DIRNAME}/.." && pwd)"
   origin="${BATS_TEST_TMPDIR}/origin.git"
   repo="${BATS_TEST_TMPDIR}/repo"
   releases="${BATS_TEST_TMPDIR}/releases.json"
-  stub_gh
+  export STUB_RELEASES="${releases}"
 }
 
 # stub_gh puts a gh on PATH that answers only `gh release list`, from ${releases} through the caller's own --jq filter,
 # and fails as an unreadable GitHub does while that file is absent. No test reaches the real gh.
+# One file serves every case, because macOS scans each new executable before its first run.
 stub_gh() {
-  mkdir "${BATS_TEST_TMPDIR}/bin"
-  cat >"${BATS_TEST_TMPDIR}/bin/gh" <<'STUB'
+  mkdir "${BATS_FILE_TMPDIR}/bin"
+  cat >"${BATS_FILE_TMPDIR}/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 [[ "$1 $2" = "release list" ]] || { echo "stub gh: unexpected call: $*" >&2; exit 64; }
 [[ -f "${STUB_RELEASES}" ]] || { echo "stub gh: HTTP 502" >&2; exit 1; }
@@ -29,8 +39,8 @@ while [[ $# -gt 0 ]]; do
 done
 exec jq -r "${filter}" "${STUB_RELEASES}"
 STUB
-  chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
-  export STUB_RELEASES="${releases}" PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+  chmod +x "${BATS_FILE_TMPDIR}/bin/gh"
+  export PATH="${BATS_FILE_TMPDIR}/bin:${PATH}"
 }
 
 # github_has_published makes the tags given the only GitHub Releases, each one published.
@@ -40,13 +50,13 @@ github_has_published() {
 
 # Release flow sandbox. main holds the legacy tag v1.2.0, which is its own Run commit, then the Run commit $run and
 # one commit after it, all pushed to a bare $origin. GitHub has v1.2.0 published. Releases are cut on a branch from a Run commit.
-flow_sandbox() {
-  git init -q --bare -b main "${origin}"
-  git init -q -b main "${repo}"
+build_flow_sandbox() {
+  local origin="${BATS_FILE_TMPDIR}/flow/origin.git" repo="${BATS_FILE_TMPDIR}/flow/repo"
+  git init -q --bare -b main --template= "${origin}"
+  git init -q -b main --template= "${repo}"
   cd "${repo}" || return 1
   git config user.name release
   git config user.email release@example.invalid
-  git config core.hooksPath "${repo}/.git/hooks"
   mkdir .claude-plugin
   printf '{"name":"skills","version":"1.2.0"}\n' >.claude-plugin/plugin.json
   printf '{"name":"m","version":"1.2.0","plugins":[{"name":"skills","source":{"source":"github","repo":"o/r","ref":"v1.2.0"}}]}\n' \
@@ -60,11 +70,18 @@ flow_sandbox() {
   git commit -q -m "chore: release v1.2.0"
   git tag -a v1.2.0 -m v1.2.0
   commit_on_main "feat: first run" first
-  run="$(git rev-parse HEAD)"
   commit_on_main "fix: after the run" second
   git remote add origin "${origin}"
   git push -q origin main v1.2.0
   git fetch -q origin
+}
+
+# flow_sandbox gives the case its own copy of that sandbox, whose origin is the copied one, and enters it.
+flow_sandbox() {
+  cp -R "${BATS_FILE_TMPDIR}/flow/." "${BATS_TEST_TMPDIR}/"
+  cd "${repo}" || return 1
+  git remote set-url origin "${origin}"
+  run="$(git rev-parse HEAD^)"
   github_has_published v1.2.0
 }
 
