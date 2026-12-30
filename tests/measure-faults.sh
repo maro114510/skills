@@ -9,6 +9,7 @@
 # - Every suite first runs without a fault, because one that already fails would count every fault as caught.
 # - Works on copies of the tracked files under a temporary directory. A broken script can do anything, so it runs in the
 #   macOS sandbox: no network, no write under /Users, no signal to a process outside, and no agent CLI on PATH.
+#   Only ps runs outside it, because macOS refuses a setuid program inside, and it changes nothing.
 #
 # | Exit | Meaning |
 # |---|---|
@@ -63,7 +64,7 @@ passes() {
     (cd "${copy}" && env -i HOME="${copy}.home" TMPDIR="${copy}.home" LANG=en_US.UTF-8 TERM=dumb PATH="${FAULT_PATH}" \
       perl -e 'my $limit = shift; my $pid = fork // die; if (!$pid) { setpgrp(0, 0); exec @ARGV or die }
         $SIG{ALRM} = $SIG{TERM} = $SIG{INT} = $SIG{HUP} = sub { kill "KILL", -$pid; exit 124 }; alarm $limit; waitpid $pid, 0; exit($? ? 1 : 0)' 900 \
-      sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(deny file-write* (subpath "/Users"))(deny signal)(allow signal (target same-sandbox))' \
+      sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(deny file-write* (subpath "/Users"))(deny signal)(allow signal (target same-sandbox))(allow process-exec (literal "/bin/ps") (with no-sandbox))' \
       bats "${suite}") </dev/null >"${copy}.log" 2>&1 || return 1
   done
 }
