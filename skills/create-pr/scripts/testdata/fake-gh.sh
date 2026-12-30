@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # A stand-in for gh in the tests of create-linked-pr.sh, whose state files are in STUB_DIR:
 # - default, base, body: repo default branch, PR base and PR body
 # - missing: issue numbers that do not exist
@@ -15,6 +15,10 @@
 d="${STUB_DIR}"
 printf '%s\n' "$*" >>"${d}/log"
 args=" $* "
+# read_or <file> <default>: prints the state file, or the default when it is absent, without starting a process.
+read_or() {
+  if [[ -f "${d}/$1" ]]; then printf '%s\n' "$(<"${d}/$1")"; else printf '%s\n' "$2"; fi
+}
 limited() {
   echo "GraphQL: API rate limit already exceeded for user ID 1." >&2
   exit 1
@@ -40,14 +44,14 @@ case "${args}" in
   ;;
 *" pr view "*"closingIssuesReferences"*)
   [[ -f "${d}/gql_exhausted" ]] && limited
-  lag="$(cat "${d}/lag" 2>/dev/null || echo 0)"
+  lag="$(read_or lag 0)"
   if [[ "${lag}" -gt 0 ]]; then
     echo $((lag - 1)) >"${d}/lag"
   elif [[ -f "${d}/pending" ]]; then
     cat "${d}/pending" >>"${d}/refs"
     rm -f "${d}/pending"
   fi
-  cat "${d}/refs" 2>/dev/null
+  [[ ! -f "${d}/refs" ]] || printf '%s\n' "$(<"${d}/refs")"
   ;;
 *" pr create "* | *" pr edit "* | *" pr view "* | *" issue view "* | *" repo view "*) limited ;;
 *" api installation/repositories"*)
@@ -83,7 +87,7 @@ case "${args}" in
   ;;
 *" api "*"/pulls/"*)
   case "${args}" in
-  *".base.ref"*) cat "${d}/base" 2>/dev/null || echo main ;;
+  *".base.ref"*) read_or base main ;;
   *".body"*) cat "${d}/body" ;;
   *)
     [[ -f "${d}/pr_view_fail" ]] && {
@@ -93,8 +97,10 @@ case "${args}" in
     case "${args}" in
     *".mergeable"*)
       if [[ -f "${d}/mergeable" ]]; then
-        head -n 1 "${d}/mergeable"
-        if [[ "$(wc -l <"${d}/mergeable")" -gt 1 ]]; then sed -i.bak 1d "${d}/mergeable"; fi
+        # The first answer goes, unless it is the last one.
+        { IFS= read -r answer && rest="$(cat)"; } <"${d}/mergeable"
+        printf '%s\n' "${answer}"
+        [[ -z "${rest}" ]] || printf '%s\n' "${rest}" >"${d}/mergeable"
       else
         echo true
       fi
@@ -106,16 +112,16 @@ case "${args}" in
   ;;
 *" api "*"/issues/"*)
   for a in "$@"; do [[ "${a}" == repos/*/issues/* ]] && n="${a##*/}"; done
-  if grep -qx -- "${n}" "${d}/missing" 2>/dev/null; then
+  if [[ -f "${d}/missing" && $'\n'"$(<"${d}/missing")"$'\n' == *$'\n'"${n}"$'\n'* ]]; then
     echo "gh: Not Found (HTTP 404)" >&2
     exit 1
   elif [[ -f "${d}/subs_fail" ]]; then
     echo "HTTP 502: Bad Gateway" >&2
     exit 1
   fi
-  printf 'I_%s\t%s\n' "${n}" "$(cat "${d}/open.${n}" 2>/dev/null || echo 0)"
+  printf 'I_%s\t%s\n' "${n}" "$(read_or "open.${n}" 0)"
   ;;
-*" api repos/"*) printf '%s\to\n' "$(cat "${d}/default" 2>/dev/null || echo main)" ;;
+*" api repos/"*) printf '%s\to\n' "$(read_or default main)" ;;
 *)
   echo "stub gh: unexpected call: $*" >&2
   exit 99

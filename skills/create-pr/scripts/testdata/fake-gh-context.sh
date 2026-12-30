@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # A stand-in for gh in the tests of pr-context.sh, whose state files are in STUB_DIR:
 # - default: repo default branch, main when absent
 # - missing: issue numbers that do not exist

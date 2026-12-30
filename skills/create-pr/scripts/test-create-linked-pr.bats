@@ -37,11 +37,12 @@ create() {
   invoke --title t --body-file "${STUB_DIR}/input_body" "${@:2}"
 }
 
-has_line() { grep -qxF -- "$1" <<<"${out}"; }
-lacks() { ! grep -qF -- "$1" <<<"${out}"; }
+# Each check compares in the shell, because a case makes up to ten of them.
+has_line() { [[ $'\n'"${out}"$'\n' == *$'\n'"$1"$'\n'* ]]; }
+lacks() { [[ "${out}" != *"$1"* ]]; }
 called() { grep -q -- "$1" "${STUB_DIR}/log" 2>/dev/null; }
 not_called() { ! called "$1"; }
-created_line() { grep -qxF -- "$1" "${STUB_DIR}/created_body"; }
+created_line() { [[ $'\n'"$(<"${STUB_DIR}/created_body")"$'\n' == *$'\n'"$1"$'\n'* ]]; }
 
 # --- the closing lines of a body ---
 

@@ -65,12 +65,12 @@ describe() {
 
 # Succeeds when the output has a line exactly equal to $1.
 has_line() {
-  printf '%s\n' "${lines[@]}" | grep -qxF -- "$1"
+  case $'\n'"${output}"$'\n' in *$'\n'"$1"$'\n'*) ;; *) return 1 ;; esac
 }
 
 # seen <file> <line>: whether what a fake left holds the exact line. seen_text: the text anywhere.
-seen() { grep -qxF -- "$2" "${SEEN}/$1"; }
-seen_text() { grep -qF -- "$2" "${SEEN}/$1"; }
+seen() { [[ $'\n'"$(<"${SEEN}/$1")"$'\n' == *$'\n'"$2"$'\n'* ]]; }
+seen_text() { [[ "$(<"${SEEN}/$1")" == *"$2"* ]]; }
 
 # Prints the argument after $1.
 argument_after() { grep -A1 -xF -- "$1" "${SEEN}/args" | tail -n 1; }

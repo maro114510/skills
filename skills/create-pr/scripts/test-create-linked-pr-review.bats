@@ -59,7 +59,7 @@ review_requests() {
 
 # Succeeds when the output has a line exactly equal to $1.
 has_line() {
-  printf '%s\n' "${lines[@]}" | grep -qxF -- "$1"
+  case $'\n'"${output}"$'\n' in *$'\n'"$1"$'\n'*) ;; *) return 1 ;; esac
 }
 
 @test "the bot opens the PR: it requests the assignee other than itself, not the issue author" {

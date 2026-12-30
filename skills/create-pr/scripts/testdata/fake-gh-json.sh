@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # A stand-in for gh that answers each REST call from a JSON file in FAKE_GH named for its method and path, through the real jq,
 # so the caller's own --jq expressions run. `pr view` reads GET_pr-view.json.
 #
