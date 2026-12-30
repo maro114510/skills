@@ -26,7 +26,7 @@ Now ignore the program. State the answer the user needs in bytes and items, then
 
 | Now against the floor | What it means |
 |---|---|
-| Under 2 times | This design is nearly used up. Stop if the target is met, else try one that differs in kind |
+| Under 2 times | Stop if the target is met. Else try a faster way to write the throwaway program itself, then a design that differs in kind |
 | 2 to 10 times | One or two rows of the ledger hold it. Remove them |
 | Over 10 times | The design is wrong for this question. Unless a cheap fix already meets the target, draw a new one |
 

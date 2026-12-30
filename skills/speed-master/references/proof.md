@@ -44,7 +44,7 @@ Coverage says a line ran. A mutant that survives says no test noticed the line w
 | Tool | Before the change, on the target file | After it, on the diff |
 |---|---|---|
 | [@mizchi/mutator](https://github.com/mizchi/mutator) for Vitest | `pnpm exec mutator --include src/target.ts` | `pnpm exec mutator --since main` |
-| [cargo-mutants](https://mutants.rs) for Rust | `cargo mutants --file src/target.rs` | `git add -N .` so that new files count, `git diff main > pr.diff`, then `cargo mutants --in-diff pr.diff` |
+| [cargo-mutants](https://mutants.rs) for Rust | `cargo mutants --file src/target.rs` | in the disposable copy, `git add -N .` so that new files count, `git diff main > pr.diff`, then `cargo mutants --in-diff pr.diff` |
 | None for your language | Make the breaks by hand in a throwaway copy, and record each one | The same |
 
 - Asked only to judge the tests, report the survivors and change nothing.
