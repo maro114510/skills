@@ -58,8 +58,20 @@ link_fork_branch() {
   printf '%s\thttps://github.com/fork/r/tree/%s\n' "$1" "$1" >>"${FAKE_GH}/linked"
 }
 
-field() {
-  jq -cr "$1" <<<"${output}"
+# holds <filter> <wanted> [<filter> <wanted>]...: fails unless each jq filter on the output gives the text wanted. One jq reads them all,
+# and a filter that gives no value, or two, shifts the lines and fails too.
+holds() {
+  local filter="" want="" got newline=$'\n'
+  while [ $# -gt 0 ]; do
+    filter="${filter:+${filter}, }(($1) | tostring)"
+    want="${want:+${want}${newline}}$2"
+    shift 2
+  done
+  got="$(jq -r "${filter}" <<<"${output}")"
+  [ "${got}" = "${want}" ] || {
+    printf 'wanted:\n%s\ngot:\n%s\noutput: %s\n' "${want}" "${got}" "${output}"
+    return 1
+  }
 }
 
 expect() {
@@ -78,10 +90,10 @@ canonical() {
   pr_state OPEN feat/x
   run bash "${target}" https://github.com/o/r/pull/7
   expect "${status}" 0
-  expect "$(field .kind)" pr
-  expect "$(field .match)" one
-  expect "$(field '.worktrees')" "[{\"path\":\"$(canonical "${BATS_TEST_TMPDIR}/elsewhere")\",\"branch\":\"feat/x\"}]"
-  expect "$(field '.branches')" '["feat/x"]'
+  holds .kind pr \
+    .match one \
+    '.worktrees' "[{\"path\":\"$(canonical "${BATS_TEST_TMPDIR}/elsewhere")\",\"branch\":\"feat/x\"}]" \
+    '.branches' '["feat/x"]'
 }
 
 @test "a PR whose head branch is checked out in two worktrees reports both as candidates" {
@@ -90,8 +102,8 @@ canonical() {
   pr_state OPEN feat/x
   run bash "${target}" https://github.com/o/r/pull/7
   expect "${status}" 0
-  expect "$(field .match)" many
-  expect "$(field '[.worktrees[].path]')" "[\"$(canonical "${BATS_TEST_TMPDIR}/first")\",\"$(canonical "${BATS_TEST_TMPDIR}/second")\"]"
+  holds .match many \
+    '[.worktrees[].path]' "[\"$(canonical "${BATS_TEST_TMPDIR}/first")\",\"$(canonical "${BATS_TEST_TMPDIR}/second")\"]"
 }
 
 @test "a PR whose head branch is 1.10 does not match a worktree on branch 1.1, which is the same number" {
@@ -99,9 +111,9 @@ canonical() {
   pr_state OPEN 1.10
   run bash "${target}" https://github.com/o/r/pull/7
   expect "${status}" 0
-  expect "$(field .match)" none
-  expect "$(field .worktrees)" '[]'
-  expect "$(field .branches)" '["1.10"]'
+  holds .match none \
+    .worktrees '[]' \
+    .branches '["1.10"]'
 }
 
 @test "a merged PR reports its state as MERGED" {
@@ -109,25 +121,25 @@ canonical() {
   pr_state MERGED feat/x
   run bash "${target}" https://github.com/o/r/pull/7
   expect "${status}" 0
-  expect "$(field .state)" MERGED
+  holds .state MERGED
 }
 
 @test "a PR reports its unresolved thread count, failing checks, and pending check count" {
   pr_state OPEN feat/x
   run bash "${target}" https://github.com/o/r/pull/7
   expect "${status}" 0
-  expect "$(field .unresolvedThreads)" 1
-  expect "$(field .failingChecks)" '[{"name":"lint","url":"https://ci/lint"},{"name":"deploy","url":"https://ci/deploy"}]'
-  expect "$(field .pendingChecks)" 1
+  holds .unresolvedThreads 1 \
+    .failingChecks '[{"name":"lint","url":"https://ci/lint"},{"name":"deploy","url":"https://ci/deploy"}]' \
+    .pendingChecks 1
 }
 
 @test "a PR whose head branch has no worktree reports no match and still names the branch" {
   pr_state OPEN feat/x
   run bash "${target}" https://github.com/o/r/pull/7
   expect "${status}" 0
-  expect "$(field .match)" none
-  expect "$(field .worktrees)" '[]'
-  expect "$(field .branches)" '["feat/x"]'
+  holds .match none \
+    .worktrees '[]' \
+    .branches '["feat/x"]'
 }
 
 @test "an Issue with two linked branches checked out in two worktrees reports both as candidates" {
@@ -136,10 +148,10 @@ canonical() {
   issue_gh OPEN feat/issue-9-a feat/issue-9-a-2
   run bash "${target}" https://github.com/o/r/issues/9
   expect "${status}" 0
-  expect "$(field .kind)" issue
-  expect "$(field .state)" OPEN
-  expect "$(field .match)" many
-  expect "$(field '[.worktrees[].branch]')" '["feat/issue-9-a","feat/issue-9-a-2"]'
+  holds .kind issue \
+    .state OPEN \
+    .match many \
+    '[.worktrees[].branch]' '["feat/issue-9-a","feat/issue-9-a-2"]'
 }
 
 @test "an Issue ignores a worktree branch that carries issue-<N> but that GitHub does not link" {
@@ -147,8 +159,8 @@ canonical() {
   issue_gh OPEN
   run bash "${target}" https://github.com/o/r/issues/9
   expect "${status}" 0
-  expect "$(field .match)" none
-  expect "$(field .branches)" '[]'
+  holds .match none \
+    .branches '[]'
 }
 
 @test "a PR from a fork matches no worktree, even one on a local branch of the same name" {
@@ -156,9 +168,9 @@ canonical() {
   pr_state OPEN feat/x true
   run bash "${target}" https://github.com/o/r/pull/7
   expect "${status}" 0
-  expect "$(field .isCrossRepository)" true
-  expect "$(field .match)" none
-  expect "$(field .worktrees)" '[]'
+  holds .isCrossRepository true \
+    .match none \
+    .worktrees '[]'
 }
 
 @test "an Issue ignores a linked branch that lives in a fork, even with a same-named local worktree" {
@@ -167,8 +179,8 @@ canonical() {
   link_fork_branch feat/issue-9-a
   run bash "${target}" https://github.com/o/r/issues/9
   expect "${status}" 0
-  expect "$(field .match)" none
-  expect "$(field .branches)" '[]'
+  holds .match none \
+    .branches '[]'
 }
 
 @test "a URL for a repository other than this clone's origin exits 3" {
@@ -182,7 +194,7 @@ canonical() {
   pr_state OPEN feat/x
   run bash "${target}" https://github.com/o/r/pull/7
   expect "${status}" 0
-  expect "$(field .number)" 7
+  holds .number 7
 }
 
 @test "an argument that is not a pull request or Issue URL exits 2" {

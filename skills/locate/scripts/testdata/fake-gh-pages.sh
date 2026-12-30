@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # A stand-in for gh that serves pr-state.sh page1.json, page2.json for a comments cursor, and thread.json for a thread node, from
 # FAKE_GH, and adds each call's arguments as one line to calls. It fails while a file fail exists.
 printf '%s\n' "$*" | tr '\n' ' ' >>"${FAKE_GH}/calls"
