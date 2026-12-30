@@ -6,7 +6,7 @@
 
 bats_require_minimum_version 1.5.0
 
-# The fake gh and the Release flow sandbox are made once. Each case works on a copy of the sandbox, so none sees another's changes.
+# The Release flow sandbox is made once. Each case works on a copy of the sandbox, so none sees another's changes.
 setup_file() {
   # A person's own git config never reaches a sandbox: a hook in it would run on every commit.
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -23,23 +23,11 @@ setup() {
   export STUB_RELEASES="${releases}"
 }
 
-# stub_gh puts a gh on PATH that answers only `gh release list`, from ${releases} through the caller's own --jq filter,
-# and fails as an unreadable GitHub does while that file is absent. No test reaches the real gh.
-# One file serves every case, because macOS scans each new executable before its first run.
+# stub_gh puts the fake gh of testdata/fake-gh-releases.sh on PATH, so no test reaches the real one.
+# It is a link to one tracked file, because macOS scans each new executable before its first run.
 stub_gh() {
   mkdir "${BATS_FILE_TMPDIR}/bin"
-  cat >"${BATS_FILE_TMPDIR}/bin/gh" <<'STUB'
-#!/usr/bin/env bash
-[[ "$1 $2" = "release list" ]] || { echo "stub gh: unexpected call: $*" >&2; exit 64; }
-[[ -f "${STUB_RELEASES}" ]] || { echo "stub gh: HTTP 502" >&2; exit 1; }
-filter=.
-while [[ $# -gt 0 ]]; do
-  [[ "$1" != --jq ]] || filter="$2"
-  shift
-done
-exec jq -r "${filter}" "${STUB_RELEASES}"
-STUB
-  chmod +x "${BATS_FILE_TMPDIR}/bin/gh"
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-gh-releases.sh" "${BATS_FILE_TMPDIR}/bin/gh"
   export PATH="${BATS_FILE_TMPDIR}/bin:${PATH}"
 }
 
