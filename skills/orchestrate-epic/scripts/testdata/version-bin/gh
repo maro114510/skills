@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The gh of a test that stops oe while a read hangs: it writes its process ID to the file FAKE_GH_PID names, then never answers.
+echo $$ >"${FAKE_GH_PID:?}"
+exec sleep 1000

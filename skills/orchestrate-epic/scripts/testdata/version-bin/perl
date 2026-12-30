@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The perl of a test where the listing gives no answer: the call that bounds apm ends as if its time had run out,
+# and its time limit goes to the file FAKE_LIMIT names. Every other call runs perl.
+if [[ "${4:-}" == apm ]]; then
+  echo "$3" >"${FAKE_LIMIT:?}"
+  exit 124
+fi
+exec /usr/bin/perl "$@"

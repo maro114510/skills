@@ -1,21 +1,13 @@
 # shellcheck shell=bash
 # Helpers that keep the version log's external commands away from the real host.
 
-# Puts in directory $1 an apm that prints the listing in the file FAKE_APM_LISTING names, or one with no items,
-# after FAKE_APM_DELAY seconds, and each harness command $1 does not hold yet, which reports a fixed version.
+# Links into directory $1 testdata/fake-apm.sh as apm, and testdata/fake-agent.sh, which reports a fixed version, as each
+# harness command $1 does not hold yet. A test that puts a file of its own at one of these paths removes the link first,
+# because a write goes through it into the repository.
 fake_version_commands() {
   local name
-  cat >"$1/apm" <<'SH'
-#!/usr/bin/env bash
-[[ "$*" == "list -g -f json" ]] || exit 2
-sleep "${FAKE_APM_DELAY:-0}"
-[[ -z "${FAKE_APM_LISTING:-}" ]] || exec cat "${FAKE_APM_LISTING}"
-printf '{"items": []}\n'
-SH
-  chmod +x "$1/apm"
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-apm.sh" "$1/apm"
   for name in claude opencode dsh; do
-    [ ! -e "$1/${name}" ] || continue
-    printf '#!/usr/bin/env bash\necho "9.8.7 (fake)"\n' >"$1/${name}"
-    chmod +x "$1/${name}"
+    [ -e "$1/${name}" ] || ln -s "${BATS_TEST_DIRNAME}/testdata/fake-agent.sh" "$1/${name}"
   done
 }

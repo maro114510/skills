@@ -18,8 +18,9 @@
 # Every mode that waits ends once FAKE_AGENT_DIR is gone, so a test run that was cut short leaves no fake agent behind.
 set -uo pipefail
 
-# The version log asks every harness for its version, which starts no agent.
+# The version log asks every harness for its version, which starts no agent. FAKE_VERSION_STATUS makes the answer fail.
 if [[ "$*" == --version ]]; then
+  [[ -z "${FAKE_VERSION_STATUS:-}" ]] || exit "${FAKE_VERSION_STATUS}"
   echo "9.8.7 (fake)"
   exit 0
 fi
