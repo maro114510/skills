@@ -14,7 +14,7 @@ setup() {
 
 # Requests the change $2 on Issue $1.
 request() {
-  run --separate-stderr bash "${oe}" question o/r "$1" --request "$2"
+  run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-question.sh" o/r "$1" --request "$2"
 }
 
 @test "a request is its own record, and its change is appended once to the decisions section" {

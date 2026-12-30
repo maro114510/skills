@@ -15,12 +15,12 @@ setup() {
 ask() {
   local text="${BATS_TEST_DIRNAME}/testdata/question-$1.txt"
   [ "$1" != - ] || text=/dev/stdin
-  run --separate-stderr bash "${oe}" question o/r "$2" <"${text}"
+  run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-question.sh" o/r "$2" <"${text}"
 }
 
 # Requests a re-run on Issue $1, with the decision $2 when given.
 rerun() {
-  run --separate-stderr bash "${oe}" question o/r "$1" --rerun "${@:2}"
+  run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-question.sh" o/r "$1" --rerun "${@:2}"
 }
 
 # Prints the jq program that decides the cases of testdata/question-rules.jq with the rules as they are.

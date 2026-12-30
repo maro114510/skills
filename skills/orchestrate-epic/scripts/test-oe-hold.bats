@@ -15,7 +15,7 @@ setup() {
 
 # Holds Issue $1 with the reason $2, and the cause $3 when given.
 hold() {
-  run --separate-stderr bash "${oe}" hold o/r "$@"
+  run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-hold.sh" o/r "$@"
 }
 
 @test "a hold is one marked comment with its reason, and with the text of its cause when it has one" {

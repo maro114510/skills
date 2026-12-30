@@ -16,7 +16,7 @@ setup() {
 
 # Answers $2 on Issue $1.
 answer() {
-  run --separate-stderr bash "${oe}" question o/r "$1" --answer "$2"
+  run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-question.sh" o/r "$1" --answer "$2"
 }
 
 # Prints the jq filter of pr-owner's Answers read, with <trusted> replaced by the condition its SKILL.md pastes there.

@@ -23,7 +23,7 @@ head_of() {
 
 # Gives the head of Issue $1 the verdict $2 with the findings $3.
 verdict() {
-  run --separate-stderr bash "${oe}" verdict o/r "$1" "$(head_of "$1")" "$2" <<<"$3"
+  run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-verdict.sh" o/r "$1" "$(head_of "$1")" "$2" <<<"$3"
 }
 
 # Prints the newest status written on the head of Issue $1 as its context, state, and description.
@@ -234,7 +234,7 @@ ISSUES
 
   # what it shows | Issue | SHA | state | findings | exit code
   while IFS='|' read -r name n sha state findings code; do
-    run --separate-stderr bash "${oe}" verdict o/r "${n}" "${sha}" "${state}" <<<"${findings}"
+    run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-verdict.sh" o/r "${n}" "${sha}" "${state}" <<<"${findings}"
     echo "${name}: exit ${status}, ${stderr}"
     [ "${status}" -eq "${code}" ]
     cmp before.json "${OE_GITHUB}"
@@ -246,7 +246,7 @@ a state that is no verdict|5|${head}|pending|criterion 1 -> none|2
 CASES
 
   for sha in "$(printf 'f%.0s' {1..41})" "$(printf 'f%.0s' {1..63})" "$(printf 'f%.0s' {1..65})" "$(printf 'F%.0s' {1..40})" "$(printf 'F%.0s' {1..64})"; do
-    run --separate-stderr bash "${oe}" verdict o/r 5 "${sha}" success <<<"${verified}"
+    run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-verdict.sh" o/r 5 "${sha}" success <<<"${verified}"
     [ "${status}" -eq 2 ]
     [ "${stderr_lines[0]}" = "Invalid SHA, expected 40 or 64 hex digits: ${sha}" ]
     cmp before.json "${OE_GITHUB}"

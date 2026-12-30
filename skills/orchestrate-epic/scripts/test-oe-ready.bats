@@ -16,6 +16,8 @@ setup() {
   export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
   export OE_STATE_DIR="${BATS_TEST_TMPDIR}/state"
   oe="${BATS_TEST_DIRNAME}/oe"
+  # Most tests start the script that oe ready runs, without the version log around it.
+  ready="${BATS_TEST_DIRNAME}/oe-ready.sh"
   export PATH="${BATS_TEST_DIRNAME}/testdata/path:${PATH}"
   export OE_GITHUB="${BATS_TEST_TMPDIR}/github.json"
   # A person's own git config never changes what oe ready reads, such as skills.oe.markReady.
@@ -121,11 +123,11 @@ decision_program() {
 @test "an argument or a setting it cannot use exits 2 and prints no line" {
   github <<<'{"issues": [{"number": 5}, {"number": 6}]}'
 
-  OE_NOW='1 + 1' run --separate-stderr bash "${oe}" ready o/r 1
+  OE_NOW='1 + 1' run --separate-stderr bash "${ready}" o/r 1
   [ "${status}" -eq 2 ]
   [ "${stderr_lines[0]}" = 'OE_NOW must be epoch seconds' ]
 
-  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.bot GIT_CONFIG_VALUE_0='bad"login' run --separate-stderr bash "${oe}" ready o/r 1
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.bot GIT_CONFIG_VALUE_0='bad"login' run --separate-stderr bash "${ready}" o/r 1
   [ "${status}" -eq 2 ]
   [ -z "${output}" ]
   [ "${stderr}" != "${stderr#*skills.bot}" ]
@@ -133,7 +135,7 @@ decision_program() {
   # Two arguments that oe ready took once.
   for argument in "--running 6" --facts; do
     # shellcheck disable=SC2086 # The option and its value are two arguments.
-    run --separate-stderr bash "${oe}" ready o/r 1 ${argument}
+    run --separate-stderr bash "${ready}" o/r 1 ${argument}
     echo "${argument}: ${status} ${output}"
     [ "${status}" -eq 2 ]
     [ -z "${output}" ]
@@ -164,7 +166,7 @@ decision_program() {
 }
 JSON
 
-  run --separate-stderr bash "${oe}" ready o/r 1
+  run --separate-stderr bash "${ready}" o/r 1
   chmod 755 "${OE_STATE_DIR}"
 
   [ "${status}" -eq 0 ]
@@ -215,7 +217,7 @@ JSON
 ]}
 JSON
 
-  run --separate-stderr bash "${oe}" ready o/r 1
+  run --separate-stderr bash "${ready}" o/r 1
 
   [ "${status}" -eq 0 ]
   [ "$(action_of 5)" = wait-answer ]
@@ -244,7 +246,7 @@ JSON
       code=0
       started="$(date +%s)"
       GH_HANG="${reads[i]}" OE_READ_TIMEOUT="${read_limit}" XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache${i}" \
-        bash "${oe}" ready o/r 1 >"${i}.out" 2>/dev/null || code=$?
+        bash "${ready}" o/r 1 >"${i}.out" 2>/dev/null || code=$?
       echo "${code} $(($(date +%s) - started))" >"${i}.end"
     ) 3>&- &
   done
@@ -267,7 +269,7 @@ JSON
   # The Issue read that holds nothing, then earlier commits and later checks: no data, a page that does not move on, and an empty page.
   while IFS='|' read -r read answer; do
     rm -rf "${XDG_CACHE_HOME}" "${OE_GITHUB}.answered"
-    GH_ANSWER_TO="${read}" GH_ANSWER="${answer}" run --separate-stderr perl -e 'alarm 20; exec @ARGV' bash "${oe}" ready o/r 1
+    GH_ANSWER_TO="${read}" GH_ANSWER="${answer}" run --separate-stderr perl -e 'alarm 20; exec @ARGV' bash "${ready}" o/r 1
     echo "${read} answered ${answer}: ${status} ${output}"
     read_failed
     [ "$(grep -c '' "${OE_GITHUB}.answered")" -eq 1 ]
@@ -284,7 +286,7 @@ ANSWERS
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "comments": [{"by": "OWNER", "at": "07:20", "body": "<!-- oe:question -->\nWhich option?"}], "older_comments": 150}]}
 JSON
-  run --separate-stderr bash "${oe}" ready o/r 1
+  run --separate-stderr bash "${ready}" o/r 1
   read_failed
   [ "${stderr}" != "${stderr#*holds fewer than its 151 comments}" ]
 }
@@ -294,7 +296,7 @@ JSON
     github <<JSON
 {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "head_sha": "${head}", "opened": "07:10", "checks": {"test": "success"}}]}]}
 JSON
-    run --separate-stderr bash "${oe}" ready o/r 1
+    run --separate-stderr bash "${ready}" o/r 1
     echo "${head}: ${status} ${output}"
     read_failed
     [ "${stderr}" = "oe ready: pull request list unreadable" ]
@@ -303,13 +305,13 @@ JSON
 
 @test "a state that no retry reads differently exits 3 and prints nothing, from the Epic read and from an Issue read" {
   github <<<'{"older_children": 1, "issues": [{"number": 5}]}'
-  run --separate-stderr bash "${oe}" ready o/r 1
+  run --separate-stderr bash "${ready}" o/r 1
   [ "${status}" -eq 3 ]
   [ -z "${output}" ]
   [ "${stderr}" != "${stderr#*more than 1 child Issues}" ]
 
   github <<<'{"issues": [{"number": 5, "blocked_by": [{"number": 7, "state": "completed"}], "older_blocked_by": 100}]}'
-  run --separate-stderr bash "${oe}" ready o/r 1
+  run --separate-stderr bash "${ready}" o/r 1
   [ "${status}" -eq 3 ]
   [ -z "${output}" ]
   [ "${stderr}" != "${stderr#*Issue #5 has more dependencies than one read holds}" ]
@@ -337,7 +339,7 @@ JSON
 @test "with a cache, only an Issue that changed is read again, and every change shows at the next run" {
   export OE_READY_CACHE="${BATS_TEST_TMPDIR}/ready-cache"
   cached_github "Old title" true '[]' '[{"state": "failure", "at": "07:20"}]'
-  run bash "${oe}" ready o/r 1
+  run bash "${ready}" o/r 1
   [ "${status}" -eq 0 ]
   [ "$(printf '%s\n' "${lines[@]}" | cut -f2 | tr '\n' ' ')" = "wait-ci hold wait-agent start-verifier hold " ]
   [ "$(field_of 5 5)" = "Old title" ]
@@ -347,7 +349,7 @@ JSON
   rm "${OE_GITHUB}.issue-reads"
   cached_github "New title" false '[{"state": "success", "at": "07:50"}]' \
     '[{"state": "failure", "at": "07:50"}, {"state": "pending", "at": "07:45"}, {"state": "failure", "at": "07:20"}]'
-  run bash "${oe}" ready o/r 1
+  run bash "${ready}" o/r 1
   [ "${status}" -eq 0 ]
   [ "$(printf '%s\n' "${lines[@]}" | cut -f2 | tr '\n' ' ')" = "wait-ci wait-merge start-verifier hold hold " ]
   [ "$(field_of 5 5)" = "New title" ]
@@ -355,12 +357,12 @@ JSON
   [ "$(tr '\n' ' ' <"${OE_GITHUB}.issue-reads")" = "6 7 8 " ]
 
   # A failed read, here with an HTTP error, does not fall back on the cache.
-  GH_FAIL=IssueBranches run --separate-stderr bash "${oe}" ready o/r 1
+  GH_FAIL=IssueBranches run --separate-stderr bash "${ready}" o/r 1
   read_failed
 
   github <<<"$(jq '.issues |= map(select(.number == 9))' "${OE_GITHUB}")"
   git config --global skills.oe.markReady false
-  run bash "${oe}" ready o/r 1
+  run bash "${ready}" o/r 1
   [ "${status}" -eq 0 ]
   [ "$(action_of 9)" = wait-merge ]
 }
@@ -369,14 +371,14 @@ JSON
   export OE_READY_CACHE="${BATS_TEST_TMPDIR}/shared"
   working='{"issues": [{"number": 5, "body": "<!-- oe:working role=owner at=2027-01-15T07:30:00Z session=s1 -->"}]}'
   github <<<"${working}"
-  run bash "${oe}" ready o/r 1
+  run bash "${ready}" o/r 1
   [ "$(action_of 5)" = wait-agent ]
 
   github <<<'{"issues": [{"number": 5}]}'
-  run bash "${oe}" ready o/other 1
+  run bash "${ready}" o/other 1
   [ "$(action_of 5)" = start-owner ]
 
   github <<<"${working}"
-  run bash "${oe}" ready o/other 2
+  run bash "${ready}" o/other 2
   [ "$(action_of 5)" = wait-agent ]
 }

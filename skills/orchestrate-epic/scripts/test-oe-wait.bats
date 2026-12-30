@@ -9,6 +9,7 @@
 setup() {
   bats_require_minimum_version 1.5.0
   oe="${BATS_TEST_DIRNAME}/oe"
+  scripts="${BATS_TEST_DIRNAME}"
   cd "${BATS_TEST_TMPDIR}" || return 1
   mkdir scripts
   ln -s "${BATS_TEST_DIRNAME}/oe-wait.sh" "${BATS_TEST_DIRNAME}/oe-config.sh" scripts/
@@ -211,7 +212,7 @@ issues_read() {
 
 # Runs oe ready on Epic 1, or on $1, and checks that it succeeds.
 ready() {
-  run --separate-stderr bash "${oe}" ready o/r "${1:-1}"
+  run --separate-stderr bash "${scripts}/oe-ready.sh" o/r "${1:-1}"
   echo "oe ready ${1:-1}: exit ${status}, ${output}, ${stderr}"
   [ "${status}" -eq 0 ]
 }
@@ -285,7 +286,7 @@ JSON
   mkdir oe-next
   cp "${BATS_TEST_DIRNAME}"/oe* oe-next/
   printf '\n# A later version.\n' >>oe-next/oe-ready.sh
-  oe="${PWD}/oe-next/oe" ready
+  scripts="${PWD}/oe-next" ready
   [ "$(actions)" = "wait-ci " ]
   [ "$(issues_read)" = "5 " ]
 }
@@ -307,7 +308,7 @@ JSON
   written="$(dirname "$(find "${XDG_CACHE_HOME}" -name 5.json)")"
   chmod 555 "${written}"
   github_changes '.issues[0].comments = [{by: "NONE", at: "07:30", body: "Thanks"}]'
-  run --separate-stderr bash "${oe}" ready o/r 1
+  run --separate-stderr bash "${scripts}/oe-ready.sh" o/r 1
   chmod 755 "${written}"
   [ "${status}" -eq 0 ]
   [ "$(actions)" = "wait-ci " ]
