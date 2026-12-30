@@ -30,20 +30,25 @@ suite() {
   printf '#!/usr/bin/env bats\n@test "t" {\n  %s\n}\n' "$2" >"${repo}/$1"
 }
 
-@test "run-bats exits 0 and names every suite under skills and tests when all pass" {
+@test "run-bats exits 0 and names only the suites under skills and tests when all pass, without GNU parallel" {
   suite skills/a/scripts/test-a.bats true
   suite tests/top.bats true
+  # A stray format counts only where run-bats looks for suites.
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${repo}/test-root.sh"
   run bash "${runner}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"ok skills/a/scripts/test-a.bats"* ]] || false
-  [[ "${output}" == *"ok tests/top.bats"* ]] || false
+  # Two files run at once, so either may end first. Nothing else is printed, such as a warning about the version.
+  [ "$(sort <<<"${output}")" = "ok skills/a/scripts/test-a.bats
+ok tests/top.bats" ]
+  [ ! -e "${BATS_TEST_TMPDIR}/parallel-used" ]
 }
 
-@test "run-bats exits non-zero and names the failing file when one suite fails" {
+@test "run-bats exits non-zero and names the failing file when one suite fails, also with another bats than the pinned one" {
   suite skills/a/scripts/test-a.bats true
   suite skills/b/scripts/test-b.bats false
-  run bash "${runner}"
+  FAKE_BATS_VERSION=1.2.4 run bash "${runner}"
   [ "${status}" -ne 0 ]
+  [[ "${output}" == *"warning"* ]] || false
   [[ "${output}" == *"FAIL skills/b/scripts/test-b.bats"* ]] || false
   [[ "${output}" != *"FAIL skills/a/scripts/test-a.bats"* ]] || false
 }
@@ -71,15 +76,6 @@ ok skills/a/scripts/test-a.bats
 ok skills/b/scripts/test-b.bats" ]
 }
 
-@test "run-bats never calls GNU parallel" {
-  suite skills/a/scripts/test-a.bats true
-  suite skills/b/scripts/test-b.bats true
-  run bash "${runner}"
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"ok skills/b/scripts/test-b.bats"* ]] || false
-  [ ! -e "${BATS_TEST_TMPDIR}/parallel-used" ]
-}
-
 @test "run-bats prints a warning naming both versions and still exits 0 when the local bats differs from the pinned one" {
   suite tests/top.bats true
   FAKE_BATS_VERSION=1.2.4 run bash "${runner}"
@@ -88,21 +84,6 @@ ok skills/b/scripts/test-b.bats" ]
   [[ "${output}" == *"1.2.4"* ]] || false
   [[ "${output}" == *"1.2.3"* ]] || false
   [[ "${output}" == *"ok tests/top.bats"* ]] || false
-}
-
-@test "run-bats prints no warning when the local bats is the pinned version" {
-  suite tests/top.bats true
-  run bash "${runner}"
-  [ "${status}" -eq 0 ]
-  [[ "${output}" != *"warning"* ]] || false
-}
-
-@test "run-bats still exits non-zero on a failing suite when the local bats differs from the pinned one" {
-  suite tests/top.bats false
-  FAKE_BATS_VERSION=1.2.4 run bash "${runner}"
-  [ "${status}" -ne 0 ]
-  [[ "${output}" == *"warning"* ]] || false
-  [[ "${output}" == *"FAIL tests/top.bats"* ]] || false
 }
 
 @test "run-bats exits 1 and names each stray test-*.sh file under skills and tests" {
@@ -114,14 +95,6 @@ ok skills/b/scripts/test-b.bats" ]
   [[ "${output}" == *"FAIL skills/b/scripts/test-b.sh"* ]] || false
   [[ "${output}" == *"FAIL tests/test-top.sh"* ]] || false
   [[ "${output}" != *"FAIL skills/a/scripts/test-a.bats"* ]] || false
-}
-
-@test "run-bats ignores a test-*.sh file outside skills and tests" {
-  suite skills/a/scripts/test-a.bats true
-  printf '#!/usr/bin/env bash\nexit 0\n' >"${repo}/test-root.sh"
-  run bash "${runner}"
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"ok skills/a/scripts/test-a.bats"* ]] || false
 }
 
 # cases_suite <path> <case name>...: writes a bats file whose case named <case name> appends its own name to $MARKS.
