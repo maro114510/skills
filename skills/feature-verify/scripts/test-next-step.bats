@@ -58,7 +58,9 @@ decides() {
         texts: [.behaviors[]?.text], results: [.behaviors[]?.results | join(" ")], failed: [.failed[]?.text]} end;'
     cat
     echo '| if length == 0 then "no case was read" else .[] end | if type == "string" then . else
-        .want as $want | (.runs // []) as $runs | (.in | decide($runs) | step) as $got
+        .want as $want | (.runs // []) as $runs
+        # Collected, so a rule that gives no answer, or two, is a wrong answer and not a case that leaves the comparison.
+        | ([.in | decide($runs) | step] | if length == 1 then .[0] else {answers: length} end) as $got
         | select(
             ($want | del(.has, .lacks)) != ($got | with_entries(select(.key as $k | $want | has($k))))
             or any($want.has[]?; . as $part | $got.reason // "" | contains($part) | not)

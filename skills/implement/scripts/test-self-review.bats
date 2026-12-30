@@ -247,12 +247,13 @@ result_is() {
 # Mirrors OpenCode's Wildcard.match: `*` and `?` are wildcards, a trailing ` *` also matches nothing, anchored, and the last
 # matching rule wins.
 not_permitted_as() {
-  jq -r --arg commands "$1" --arg want "$2" '
+  jq -rs --arg commands "$1" --arg want "$2" '
+    if length != 1 then "the reviewer got \(length) configs" else .[0] |
     (.permission.bash | to_entries | map({action: .value, re: (.key | gsub("(?<c>[]\\\\.+^${}()|\\[])"; "\\\(.c)")
       | gsub("[*]"; ".*") | gsub("[?]"; ".") | if endswith(" .*") then .[:-3] + "( .*)?" else . end | "^" + . + "$")})) as $rules
     | $commands | split("\n")[] | select(. != "") | . as $command
     | (reduce $rules[] as $rule ("none"; .  as $so_far | if $command | test($rule.re) then $rule.action else $so_far end)) as $action
-    | select($action != $want) | "\($action), not \($want): \($command)"'
+    | select($action != $want) | "\($action), not \($want): \($command)" end'
 }
 
 # OpenCode v2 needs `--standalone` because its shared background service ignores OPENCODE_CONFIG_CONTENT, which would leave its

@@ -38,8 +38,9 @@ picks() {
     # shellcheck disable=SC2016 # The variables are jq's.
     echo ';
       def case($name; $in; pairs):
-        ({repo: "o/r", viewer: "me", limit: 3, issues: [], prs: [], worktrees: [], discussions: null} + $in | pick_jq)
-        | [pairs] | if length == 0 then "\($name): nothing was compared" else .[] end
+        # Collected, so a pick that gives no answer, or two, is a failure and not a case that leaves the comparison.
+        [{repo: "o/r", viewer: "me", limit: 3, issues: [], prs: [], worktrees: [], discussions: null} + $in | pick_jq]
+        | if length != 1 then "\($name): \(length) answers" else .[0] | [pairs] | if length == 0 then "\($name): nothing was compared" else .[] end end
         | select(type == "string" or .[0] != .[1]) | if type == "string" then . else "\($name): got \(.[0] | tojson), wanted \(.[1] | tojson)" end;'
     cat
   } >"${program}"
