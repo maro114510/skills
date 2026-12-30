@@ -60,6 +60,17 @@ suite() {
   [[ "${output}" == *"ok skills/b/scripts/test-b.bats"* ]] || false
 }
 
+@test "run-bats starts the largest file first" {
+  suite "skills/a/scripts/test-a.bats" true
+  suite "skills/b/scripts/test-b.bats" true
+  suite "tests/top level.bats" "true # the longest file, so it starts before the others"
+  BATS_JOBS=1 run bash "${runner}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "ok tests/top level.bats
+ok skills/a/scripts/test-a.bats
+ok skills/b/scripts/test-b.bats" ]
+}
+
 @test "run-bats never calls GNU parallel" {
   suite skills/a/scripts/test-a.bats true
   suite skills/b/scripts/test-b.bats true
