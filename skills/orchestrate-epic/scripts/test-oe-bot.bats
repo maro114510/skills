@@ -76,21 +76,16 @@ require_in() {
   (cd "${1}" && source "${script}" && bot_require_ready "${2}")
 }
 
-@test "bot_login prints the opt-in login without the suffix it carries in REST" {
-  opt_in
-  run bot_login_in "${clone}"
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "maronium" ]
-
-  git config --unset skills.bot
-  run bot_login_in "${clone}"
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "" ]
+bot_git_in() {
+  (cd "${1}" && source "${script}" && bot_git "${@:2}")
 }
 
-@test "bot_identity_apply writes the Bot identity into the worktree only" {
+@test "a worktree given the identity acts as the Bot in its commits, its credentials, and its token, while the clone stays the person's" {
   opt_in
   git config --global skills.bot.helper bot-helper
+  git config --global http.https://github.com/.extraheader "Authorization: Basic OWNER"
+  # An HTTPS push URL may differ from the fetch URL.
+  git remote set-url --push origin "https://github.com/maro/x-push.git"
 
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 0 ]
@@ -100,32 +95,72 @@ require_in() {
   [ "$(git -C "${wt}" config --get credential.https://github.com.useHttpPath)" = "true" ]
   [ "$(git -C "${wt}" config --get-all credential.https://github.com.helper | tail -n3 | tr '\n' ' ')" = " !bot-helper !f() { echo quit=true; }; f " ]
   [ "$(git config user.name)" = "owner" ]
-}
+  # The helper cannot replace an inherited http authorization header, so the worktree resets it.
+  [ "$(git config --get http.https://github.com/.extraheader)" = "Authorization: Basic OWNER" ]
+  [ -z "$(git -C "${wt}" config --get http.https://github.com/.extraheader)" ]
 
-@test "the worktree answers git's credential request with the Bot, not the owner" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  run apply_in "${clone}" "${wt}"
-  [ "${status}" -eq 0 ]
+  (cd "${wt}" && echo content >file && git add file && git commit -q -m change)
+  [ "$(git -C "${wt}" log -1 --format='%an <%ae>')" = "maronium[bot] <123+maronium[bot]@users.noreply.github.com>" ]
 
   printf 'protocol=https\nhost=github.com\npath=maro/x.git\n\n' >"${tmp}/request"
   run bash -c 'git -C "$1" credential fill <"$2"' _ "${wt}" "${tmp}/request"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"password=ghs_test_token"* ]]
-  run cat "${tmp}/helper-calls"
-  [[ "${output}" == *"get"* ]]
+  [ "${output}" != "${output#*password=ghs_test_token}" ]
+  grep -qx get "${tmp}/helper-calls"
   [ ! -e "${tmp}/owner-calls" ]
-}
 
-@test "apply resets an inherited http authorization header the helper cannot replace" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  git config --global http.https://github.com/.extraheader "Authorization: Basic OWNER"
+  # bot_env puts a fresh token in GH_TOKEN only where the identity is carried, and refuses without a helper.
+  run bot_env_in "${wt}" maro/x
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "ghs_test_token" ]
+  grep -qx "token maro/x" "${tmp}/helper-calls"
+  run bot_env_in "${clone}" maro/x
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+  git config --global --unset skills.bot.helper
+  run bot_env_in "${wt}" maro/x
+  [ "${status}" -eq 1 ]
+  [ "${output}" != "${output#*skills.bot.helper}" ]
 
+  # A clone that opts out clears a reused worktree, which gives the person's settings back.
+  git config --unset skills.bot
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 0 ]
-  [ "$(git config --get http.https://github.com/.extraheader)" = "Authorization: Basic OWNER" ]
-  [ -z "$(git -C "${wt}" config --get http.https://github.com/.extraheader)" ]
+  [ "$(git -C "${wt}" config user.name)" = "owner" ]
+  [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
+  [ "$(git -C "${wt}" config --get credential.https://github.com.helper)" = "!owner-helper" ]
+  [ "$(git -C "${wt}" config --get http.https://github.com/.extraheader)" = "Authorization: Basic OWNER" ]
+}
+
+@test "bot_env_start and bot_git act as the Bot in a clone that opts in, and as the person in one that does not" {
+  git config --global skills.bot.helper bot-helper
+  git config --global http.https://github.com/.extraheader "Authorization: Basic OWNER"
+  printf 'protocol=https\nhost=github.com\npath=maro/x.git\n\n' >"${tmp}/request"
+
+  run bot_env_start_in "${clone}" maro/x
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+  run bash -c 'cd "$1" && source "$2" && bot_git config --get credential.https://github.com.helper' _ "${clone}" "${script}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "!owner-helper" ]
+
+  opt_in
+  run bot_env_start_in "${clone}" maro/x
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "ghs_test_token" ]
+  grep -qx "token maro/x" "${tmp}/helper-calls"
+  run bash -c 'cd "$1" && source "$2" && bot_git credential fill <"$3"' _ "${clone}" "${script}" "${tmp}/request"
+  [ "${status}" -eq 0 ]
+  [ "${output}" != "${output#*password=ghs_test_token}" ]
+  [ ! -e "${tmp}/owner-calls" ]
+  run bash -c 'cd "$1" && source "$2" && bot_git config --get-urlmatch http.extraheader https://github.com/maro/x.git' _ "${clone}" "${script}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ]
+
+  git config --global --unset skills.bot.helper
+  run bot_env_start_in "${clone}" maro/x
+  [ "${status}" -eq 1 ]
+  [ "${output}" != "${output#*skills.bot.helper}" ]
 }
 
 @test "apply refuses a path-scoped http header the host reset cannot clear" {
@@ -150,19 +185,6 @@ require_in() {
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"authorization header"* ]]
   [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
-}
-
-@test "clearing the identity gives the inherited http header back" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  git config --global http.https://github.com/.extraheader "Authorization: Basic OWNER"
-  run apply_in "${clone}" "${wt}"
-  [ "${status}" -eq 0 ]
-
-  git config --unset skills.bot
-  run apply_in "${clone}" "${wt}"
-  [ "${status}" -eq 0 ]
-  [ "$(git -C "${wt}" config --get http.https://github.com/.extraheader)" = "Authorization: Basic OWNER" ]
 }
 
 @test "the worktree stops asking once the Bot helper declines, instead of falling back to the person" {
@@ -196,34 +218,6 @@ require_in() {
   [[ "${output}" == *"skills.bot.helper"* ]]
 }
 
-@test "bot_env puts a fresh token in GH_TOKEN only where the identity is carried" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  run apply_in "${clone}" "${wt}"
-  [ "${status}" -eq 0 ]
-
-  run bot_env_in "${wt}" maro/x
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "ghs_test_token" ]
-  grep -q -- "token maro/x" "${tmp}/helper-calls"
-
-  run bot_env_in "${clone}" maro/x
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "" ]
-}
-
-@test "bot_env refuses with a reason when the helper is unset" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  run apply_in "${clone}" "${wt}"
-  [ "${status}" -eq 0 ]
-  git config --global --unset skills.bot.helper || true
-
-  run bot_env_in "${wt}" maro/x
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"skills.bot.helper"* ]]
-}
-
 @test "bot_require_ready passes without opt-in, mints when the helper works, and refuses with 1, which a retry can clear, when it fails" {
   run require_in "${clone}" maro/x
   [ "${status}" -eq 0 ]
@@ -240,27 +234,6 @@ require_in() {
   [[ "${output}" == *"1Password is locked"* ]]
 }
 
-@test "bot_git answers a credential request with the Bot, not the owner" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  printf 'protocol=https\nhost=github.com\npath=maro/x.git\n\n' >"${tmp}/request"
-
-  run bash -c 'cd "$1" && source "$2" && bot_git credential fill <"$3"' _ "${clone}" "${script}" "${tmp}/request"
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"password=ghs_test_token"* ]]
-  [ ! -e "${tmp}/owner-calls" ]
-}
-
-@test "bot_git clears an inherited host-scoped http header" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  git config --global http.https://github.com/.extraheader "Authorization: Basic OWNER"
-
-  run bash -c 'cd "$1" && source "$2" && bot_git config --get-urlmatch http.extraheader https://github.com/maro/x.git' _ "${clone}" "${script}"
-  [ "${status}" -eq 0 ]
-  [ -z "${output}" ]
-}
-
 @test "bot_git refuses a path-scoped http header it cannot clear" {
   opt_in
   git config --global skills.bot.helper bot-helper
@@ -269,49 +242,6 @@ require_in() {
   run bash -c 'cd "$1" && source "$2" && bot_git fetch --quiet origin "+refs/heads/main:refs/oe/x"' _ "${clone}" "${script}"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"authorization header"* ]]
-}
-
-@test "bot_git leaves git alone when the clone does not opt in" {
-  run bash -c 'cd "$1" && source "$2" && bot_git config --get credential.https://github.com.helper' _ "${clone}" "${script}"
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "!owner-helper" ]
-}
-
-@test "bot_env_start puts a Bot token in GH_TOKEN for the steps a start runs" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-
-  run bot_env_start_in "${clone}" maro/x
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "ghs_test_token" ]
-  grep -q -- "token maro/x" "${tmp}/helper-calls"
-}
-
-@test "bot_env_start puts no token in GH_TOKEN when the clone does not opt in" {
-  git config --global skills.bot.helper bot-helper
-
-  run bot_env_start_in "${clone}" maro/x
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "" ]
-}
-
-@test "bot_env_start refuses with a reason when the helper is unset" {
-  opt_in
-  git config --global --unset skills.bot.helper || true
-
-  run bot_env_start_in "${clone}" maro/x
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"skills.bot.helper"* ]]
-}
-
-@test "a commit in the worktree is authored by the Bot" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  run apply_in "${clone}" "${wt}"
-  [ "${status}" -eq 0 ]
-
-  (cd "${wt}" && echo content >file && git add file && git commit -q -m change)
-  [ "$(git -C "${wt}" log -1 --format='%an <%ae>')" = "maronium[bot] <123+maronium[bot]@users.noreply.github.com>" ]
 }
 
 @test "apply refuses an SSH remote instead of pushing with the person's key" {
@@ -368,30 +298,6 @@ require_in() {
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"not an HTTPS GitHub URL"* ]]
-}
-
-@test "apply accepts an HTTPS push URL that differs from the fetch URL" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  git remote set-url --push origin "https://github.com/maro/x-push.git"
-
-  run apply_in "${clone}" "${wt}"
-  [ "${status}" -eq 0 ]
-  [ "$(git -C "${wt}" config --get skills.bot.identity)" = "maronium" ]
-}
-
-@test "apply clears the identity when the clone opts out, so a reused worktree keeps nothing" {
-  opt_in
-  git config --global skills.bot.helper bot-helper
-  run apply_in "${clone}" "${wt}"
-  [ "${status}" -eq 0 ]
-
-  git config --unset skills.bot
-  run apply_in "${clone}" "${wt}"
-  [ "${status}" -eq 0 ]
-  [ "$(git -C "${wt}" config user.name)" = "owner" ]
-  [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
-  [ "$(git -C "${wt}" config --get credential.https://github.com.helper)" = "!owner-helper" ]
 }
 
 @test "apply refuses a worktree with submodules, whose own settings would keep the person's credentials" {
@@ -524,124 +430,71 @@ refused_as_not_a_login() {
   [ ! -e "${tmp}/helper-calls" ]
 }
 
-@test "bot_login prints the same login for the value with and without the [bot] suffix" {
-  git config skills.bot 'maronium[bot]'
+@test "bot_login prints the login without the [bot] suffix it carries in REST, and nothing without opt-in" {
   run bot_login_in "${clone}"
   [ "${status}" -eq 0 ]
-  [ "${output}" = "maronium" ]
-
-  git config skills.bot maronium
-  run bot_login_in "${clone}"
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "maronium" ]
-}
-
-@test "bot_login refuses a value that is not a GitHub login, printing nothing on stdout" {
-  git config skills.bot "${malformed_login}"
-
-  run --separate-stderr bot_login_in "${clone}"
-  [ "${status}" -eq 1 ]
   [ "${output}" = "" ]
-  [ "${stderr}" = "${not_a_login}" ]
+
+  for value in 'maronium[bot]' maronium; do
+    git config skills.bot "${value}"
+    run bot_login_in "${clone}"
+    echo "${value}: ${output}"
+    [ "${status}" -eq 0 ]
+    [ "${output}" = "maronium" ]
+  done
 }
 
-@test "bot_login refuses a bare [bot] suffix, printing nothing on stdout" {
-  git config skills.bot '[bot]'
-
-  run --separate-stderr bot_login_in "${clone}"
-  [ "${status}" -eq 1 ]
-  [ "${output}" = "" ]
-  [ "${stderr}" = 'git config skills.bot is not a GitHub login: [bot]' ]
-}
-
-@test "bot_env_start refuses a value that is not a GitHub login instead of acting as the person" {
-  git config --global skills.bot.helper bot-helper
-  git config skills.bot "${malformed_login}"
-
-  run bot_env_start_in "${clone}" maro/x
-  refused_as_not_a_login
-}
-
-@test "bot_require_ready refuses a value that is not a GitHub login before it asks the helper" {
-  git config --global skills.bot.helper bot-helper
-  git config skills.bot "${malformed_login}"
-
-  run require_in "${clone}" maro/x
-  refused_as_not_a_login
-}
-
-@test "bot_identity_apply refuses a value that is not a GitHub login and writes no identity" {
-  git config --global skills.bot.helper bot-helper
-  git config skills.bot "${malformed_login}"
-
-  run apply_in "${clone}" "${wt}"
-  refused_as_not_a_login
-  [ -z "$(git -C "${wt}" config --get skills.bot.identity)" ]
-  [ "$(git -C "${wt}" config --get user.name)" = "owner" ]
-}
-
-@test "bot_git refuses a value that is not a GitHub login instead of running git as the person" {
-  git config --global skills.bot.helper bot-helper
-  git config skills.bot "${malformed_login}"
-
-  run bash -c 'cd "$1" && source "$2" && bot_git config --get user.name' _ "${clone}" "${script}"
-  refused_as_not_a_login
-  [[ "${output}" != *"owner"* ]]
-}
-
-@test "oe start refuses a value that is not a GitHub login and starts nothing" {
-  git config --global skills.bot.helper bot-helper
-  git config skills.bot "${malformed_login}"
-
-  run bash "${start}" owner maro/x 5
-  refused_as_not_a_login
-  [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
-}
-
-@test "oe ready refuses a value that is not a GitHub login" {
-  git config skills.bot "${malformed_login}"
-
-  run bash "${BATS_TEST_DIRNAME}/oe-ready.sh" maro/x 1
-  refused_as_not_a_login
-}
-
-@test "oe question refuses a value that is not a GitHub login before it writes a question" {
-  git config --global skills.bot.helper bot-helper
-  git config skills.bot "${malformed_login}"
-
-  run bash "${BATS_TEST_DIRNAME}/oe-question.sh" maro/x 5 <<<"What should it do?"
-  refused_as_not_a_login
-}
-
-@test "oe verdict refuses a value that is not a GitHub login in a clone without the Bot identity" {
-  git config --global skills.bot.helper bot-helper
-  git config skills.bot "${malformed_login}"
-
-  run bash "${BATS_TEST_DIRNAME}/oe-verdict.sh" maro/x 5 "$(printf 'a%.0s' {1..40})" success <<<"Criterion -> met"
-  refused_as_not_a_login
-}
-
-@test "oe verdict refuses a bare [bot] suffix before GitHub or the Bot helper" {
-  git config --global skills.bot.helper bot-helper
-  git config skills.bot '[bot]'
-
-  run bash "${BATS_TEST_DIRNAME}/oe-verdict.sh" maro/x 5 "$(printf 'a%.0s' {1..40})" success <<<"Criterion -> met"
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *'git config skills.bot is not a GitHub login: [bot]'* ]]
-  [ ! -e "${tmp}/gh-calls" ]
-  [ ! -e "${tmp}/helper-calls" ]
-}
-
-@test "oe verdict refuses a value that is not a GitHub login in a worktree that carries the Bot identity" {
+@test "every reader of skills.bot refuses a value that is not a GitHub login, before it reaches GitHub or the Bot helper" {
   opt_in
   git config --global skills.bot.helper bot-helper
+  # One worktree carries the identity from when the value was right.
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 0 ]
-  git config skills.bot "${malformed_login}"
+  git worktree add -q --detach "${tmp}/fresh"
+  rm -f "${tmp}/helper-calls" "${tmp}/gh-calls"
+  sha="$(printf 'a%.0s' {1..40})"
+  verdict_in() {
+    (cd "$1" && bash "${BATS_TEST_DIRNAME}/oe-verdict.sh" maro/x 5 "${sha}" success <<<"Criterion -> met")
+  }
+  ask_in() {
+    (cd "$1" && bash "${BATS_TEST_DIRNAME}/oe-question.sh" maro/x 5 <<<"What should it do?")
+  }
 
-  run bash -c 'cd "$1" && bash "$2" maro/x 5 "$3" success <<<"Criterion -> met"' _ \
-    "${wt}" "${BATS_TEST_DIRNAME}/oe-verdict.sh" "$(printf 'a%.0s' {1..40})"
-  refused_as_not_a_login
+  for value in "${malformed_login}" '[bot]'; do
+    git config skills.bot "${value}"
+    run --separate-stderr bot_login_in "${clone}"
+    [ "${status}" -eq 1 ]
+    [ "${output}" = "" ]
+    [ "${stderr}" = "git config skills.bot is not a GitHub login: ${value}" ]
+    run verdict_in "${clone}"
+    [ "${status}" -eq 1 ]
+    [ "${output}" != "${output#*"git config skills.bot is not a GitHub login: ${value}"}" ]
+  done
+  [ ! -e "${tmp}/gh-calls" ]
+  [ ! -e "${tmp}/helper-calls" ]
+
+  git config skills.bot "${malformed_login}"
+  while IFS='|' read -r reader; do
+    # shellcheck disable=SC2086 # The reader and its arguments are words.
+    run ${reader}
+    echo "${reader}: ${output}"
+    refused_as_not_a_login
+    # Git that ran as the person would print the person's name.
+    [ "$(grep -cx owner <<<"${output}")" -eq 0 ]
+  done <<READERS
+bot_env_start_in ${clone} maro/x
+require_in ${clone} maro/x
+apply_in ${clone} ${tmp}/fresh
+bot_git_in ${clone} config --get user.name
+bash ${start} owner maro/x 5
+bash ${BATS_TEST_DIRNAME}/oe-ready.sh maro/x 1
+ask_in ${clone}
+verdict_in ${clone}
+verdict_in ${wt}
+READERS
+  [ -z "$(git -C "${tmp}/fresh" config --get skills.bot.identity)" ]
+  [ "$(git -C "${tmp}/fresh" config --get user.name)" = "owner" ]
+  [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 3 ]
 }
 
 @test "bot_def names the same oe_bot for the value with and without the [bot] suffix" {
