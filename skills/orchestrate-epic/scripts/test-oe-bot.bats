@@ -3,72 +3,47 @@
 #
 # - The identity lives in one worktree: the clone opts in with git config skills.bot, and
 #   bot_identity_apply writes the Bot's user, credential helper, and marker into that worktree only.
-# - Fake gh answers the Bot user lookup; a fake helper prints tokens and records each call; a bare
-#   origin and a clone keep the worktrees real.
+# - testdata/bot-bin holds a gh that answers the Bot user lookup, and helpers that print tokens and record each call.
+#   A bare origin and a clone keep the worktrees real.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
-load testdata/watch-helpers
+# Builds the clone once, with a bare origin, a seed clone that pushes to it, and a worktree on feat/issue-5. Each case gets its own copy.
+setup_file() {
+  local base="${BATS_FILE_TMPDIR}/base"
+  mkdir -p "${base}"
+  base="$(cd "${base}" && pwd -P)"
+  export GIT_CONFIG_GLOBAL="${base}/gitconfig" GIT_CONFIG_NOSYSTEM=1
+  git config --global user.name owner
+  git config --global user.email owner@example.com
+  git config --global init.defaultBranch main
+  git config --global init.templateDir ""
+  git config --global credential.https://github.com.helper '!owner-helper'
+  git init -q --bare "${base}/origin.git"
+  git clone -q "${base}/origin.git" "${base}/seed" 2>/dev/null
+  git -C "${base}/seed" commit -q --allow-empty -m base
+  git -C "${base}/seed" push -q origin main
+  git clone -q "${base}/origin.git" "${base}/clone"
+  # A real opt-in clone reaches GitHub over HTTPS; the bare origin above is only for the trees.
+  git -C "${base}/clone" remote set-url origin "https://github.com/maro/x.git"
+  git -C "${base}/clone" worktree add -q "${base}/wt" -b feat/issue-5
+}
 
 setup() {
   bats_require_minimum_version 1.5.0
   script="${BATS_TEST_DIRNAME}/oe-bot.sh"
   start="${BATS_TEST_DIRNAME}/oe-start.sh"
   tmp="$(cd "${BATS_TEST_TMPDIR}" && pwd -P)"
-  export GIT_CONFIG_GLOBAL="${tmp}/gitconfig"
-  export GIT_CONFIG_NOSYSTEM=1
-  git config --global user.name owner
-  git config --global user.email owner@example.com
-  git config --global init.defaultBranch main
-  git config --global credential.https://github.com.helper '!owner-helper'
-  unset OE_WORKTREE_ROOT
-
-  mkdir -p "${tmp}/bin"
-  cat >"${tmp}/bin/gh" <<EOF
-#!/usr/bin/env bash
-printf '%s\n' "\$*" >>"${tmp}/gh-calls"
-if [ "\${1:-}" = api ] && [ "\${2:-}" = "/users/maronium%5Bbot%5D" ]; then
-  printf '%s\n' "\${GH_BOT_ID:-123}"
-  exit 0
-fi
-echo "unexpected gh: \$*" >&2
-exit 1
-EOF
-  cat >"${tmp}/bin/bot-helper" <<EOF
-#!/usr/bin/env bash
-printf '%s\n' "\$*" >>"${tmp}/helper-calls"
-if [ "\${1:-}" = get ]; then
-  cat >/dev/null
-  printf 'username=x-access-token\npassword=ghs_test_token\n'
-  exit 0
-fi
-if [ "\${1:-}" = token ]; then
-  printf 'ghs_test_token\n'
-  exit 0
-fi
-exit 1
-EOF
-  cat >"${tmp}/bin/owner-helper" <<EOF
-#!/usr/bin/env bash
-printf '%s\n' "\$*" >>"${tmp}/owner-calls"
-cat >/dev/null
-printf 'username=owner\npassword=ghs_owner\n'
-EOF
-  chmod +x "${tmp}/bin/gh" "${tmp}/bin/bot-helper" "${tmp}/bin/owner-helper"
-  export PATH="${tmp}/bin:${PATH}"
-  # oe start refuses to run without a harness, so its Bot checks run under a fake Claude Code,
-  # whatever harness runs the suite.
-  fake_harness
-  export CLAUDECODE=1
-
-  git init -q --bare "${tmp}/origin.git"
-  git clone -q "${tmp}/origin.git" "${tmp}/seed"
-  git -C "${tmp}/seed" commit -q --allow-empty -m base
-  git -C "${tmp}/seed" push -q origin main
-  git clone -q "${tmp}/origin.git" "${tmp}/clone"
+  cp -R "${BATS_FILE_TMPDIR}/base/" "${tmp}/"
+  # The worktree and its clone, and the seed and its origin, name each other by absolute path.
+  echo "gitdir: ${tmp}/clone/.git/worktrees/wt" >"${tmp}/wt/.git"
+  echo "${tmp}/wt/.git" >"${tmp}/clone/.git/worktrees/wt/gitdir"
+  export GIT_CONFIG_GLOBAL="${tmp}/gitconfig" GIT_CONFIG_NOSYSTEM=1
+  # oe start refuses to run without a harness, so its Bot checks run under a fake Claude Code, whatever harness runs the suite.
+  unset OE_WORKTREE_ROOT CLAUDE_CODE_SESSION_ID OPENCODE OPENCODE_SESSION_ID DSH_SESSION_ID CODEX_THREAD_ID OE_SESSION_ID
+  unset OE_AGENT_LIMIT OE_WATCH_INTERVAL OE_KILL_GRACE OE_END_RETRY_WINDOW OE_END_RETRY_INTERVAL OE_START_WAIT
+  export CLAUDECODE=1 FAKE_AGENT_DIR="${tmp}/agent" FAKE_AGENT_MODE=exit:0
+  export BOT_CALLS="${tmp}" PATH="${BATS_TEST_DIRNAME}/testdata/bot-bin:${PATH}"
   cd "${tmp}/clone" || return 1
-  # A real opt-in clone reaches GitHub over HTTPS; the bare origin above is only for the trees.
-  git remote set-url origin "https://github.com/maro/x.git"
-  git worktree add -q "${tmp}/wt" -b feat/issue-5
   wt="${tmp}/wt"
   clone="${tmp}/clone"
 }
@@ -192,23 +167,14 @@ require_in() {
 
 @test "the worktree stops asking once the Bot helper declines, instead of falling back to the person" {
   opt_in
-  cat >"${tmp}/bin/declining-helper" <<'EOF'
-#!/usr/bin/env bash
-exit 1
-EOF
-  cat >"${tmp}/bin/askpass" <<'EOF'
-#!/usr/bin/env bash
-printf 'personname\n'
-EOF
-  chmod +x "${tmp}/bin/declining-helper" "${tmp}/bin/askpass"
-  git config --global skills.bot.helper declining-helper
+  git config --global skills.bot.helper failing-helper
 
   run apply_in "${clone}" "${wt}"
   [ "${status}" -eq 0 ]
 
   printf 'protocol=https\nhost=github.com\npath=maro/x.git\n\n' >"${tmp}/request"
   run bash -c 'GIT_ASKPASS="$1" GIT_TERMINAL_PROMPT=1 git -C "$2" credential fill <"$3"' _ \
-    "${tmp}/bin/askpass" "${wt}" "${tmp}/request"
+    "${BATS_TEST_DIRNAME}/testdata/bot-bin/askpass" "${wt}" "${tmp}/request"
   [ "${status}" -ne 0 ]
   [[ "${output}" == *"told us to quit"* ]]
   [[ "${output}" != *"personname"* ]]
@@ -268,14 +234,8 @@ EOF
   [ "${status}" -eq 0 ]
   grep -q -- "token maro/x" "${tmp}/helper-calls"
 
-  cat >"${tmp}/bin/failing-helper" <<'EOF'
-#!/usr/bin/env bash
-echo "1Password is locked" >&2
-exit 1
-EOF
-  chmod +x "${tmp}/bin/failing-helper"
   git config --global skills.bot.helper failing-helper
-  run require_in "${clone}" maro/x
+  HELPER_ERROR="1Password is locked" run require_in "${clone}" maro/x
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"1Password is locked"* ]]
 }
@@ -493,15 +453,9 @@ EOF
 
 @test "oe start exits 1, which a retry can clear, when one run of the Bot helper fails to mint a token, and starts nothing" {
   opt_in
-  cat >"${tmp}/bin/offline-helper" <<'HELPER'
-#!/usr/bin/env bash
-echo "curl: (6) Could not resolve host: api.github.com" >&2
-exit 1
-HELPER
-  chmod +x "${tmp}/bin/offline-helper"
-  git config --global skills.bot.helper offline-helper
+  git config --global skills.bot.helper failing-helper
 
-  run bash "${start}" owner maro/x 5
+  HELPER_ERROR="curl: (6) Could not resolve host: api.github.com" run bash "${start}" owner maro/x 5
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"Could not resolve host"* ]]
   [ "$(git worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
@@ -521,6 +475,7 @@ HELPER
 # Puts feat/issue-6 with a .gitmodules on origin, and lets the opted-in clone fetch it through file://
 # while its configured fetch and push URLs stay the HTTPS ones the settings check reads.
 issue_6_branch_with_submodules() {
+  git -C "${tmp}/seed" remote set-url origin "${tmp}/origin.git"
   git -C "${tmp}/seed" switch -q -c feat/issue-6
   : >"${tmp}/seed/.gitmodules"
   git -C "${tmp}/seed" add .gitmodules

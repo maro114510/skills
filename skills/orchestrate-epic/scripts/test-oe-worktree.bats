@@ -6,36 +6,44 @@
 # - The shared checkout has a staged, an unstaged, and an untracked change, so any write to it shows.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
+# Builds the origin and the clones once. Each test gets its own copy.
+setup_file() {
+  local base="${BATS_FILE_TMPDIR}/base"
+  mkdir -p "${base}"
+  base="$(cd "${base}" && pwd -P)"
+  export GIT_CONFIG_GLOBAL="${base}/gitconfig" GIT_CONFIG_NOSYSTEM=1
+  git config --global user.name test
+  git config --global user.email test@example.com
+  git config --global init.defaultBranch main
+  git config --global init.templateDir ""
+  git init -q --bare "${base}/origin.git"
+  git clone -q "${base}/origin.git" "${base}/seed" 2>/dev/null
+  echo base >"${base}/seed/README"
+  git -C "${base}/seed" add README
+  git -C "${base}/seed" commit -q -m base
+  git -C "${base}/seed" push -q origin main
+  git -C "${base}/seed" switch -q -c feat/issue-5
+  echo work >"${base}/seed/work"
+  git -C "${base}/seed" add work
+  git -C "${base}/seed" commit -q -m work
+  git -C "${base}/seed" push -q origin feat/issue-5
+  git clone -q "${base}/origin.git" "${base}/shared"
+  echo staged >"${base}/shared/staged"
+  git -C "${base}/shared" add staged
+  echo edited >>"${base}/shared/README"
+  echo untracked >"${base}/shared/untracked"
+}
+
 setup() {
   bats_require_minimum_version 1.5.0
   oe="${BATS_TEST_DIRNAME}/oe"
   tmp="$(cd "${BATS_TEST_TMPDIR}" && pwd -P)"
-  export GIT_CONFIG_GLOBAL="${tmp}/gitconfig"
-  export GIT_CONFIG_NOSYSTEM=1
-  git config --global user.name test
-  git config --global user.email test@example.com
-  git config --global init.defaultBranch main
+  cp -R "${BATS_FILE_TMPDIR}/base/" "${tmp}/"
+  export GIT_CONFIG_GLOBAL="${tmp}/gitconfig" GIT_CONFIG_NOSYSTEM=1
   unset OE_WORKTREE_ROOT
-
-  git init -q --bare "${tmp}/origin.git"
-  git clone -q "${tmp}/origin.git" "${tmp}/seed" 2>/dev/null
-  echo base >"${tmp}/seed/README"
-  git -C "${tmp}/seed" add README
-  git -C "${tmp}/seed" commit -q -m base
-  git -C "${tmp}/seed" push -q origin main
-  git -C "${tmp}/seed" switch -q -c feat/issue-5
-  echo work >"${tmp}/seed/work"
-  git -C "${tmp}/seed" add work
-  git -C "${tmp}/seed" commit -q -m work
-  git -C "${tmp}/seed" push -q origin feat/issue-5
-  issue_head="$(git -C "${tmp}/seed" rev-parse HEAD)"
-
   shared="${tmp}/shared"
-  git clone -q "${tmp}/origin.git" "${shared}"
-  echo staged >"${shared}/staged"
-  git -C "${shared}" add staged
-  echo edited >>"${shared}/README"
-  echo untracked >"${shared}/untracked"
+  git -C "${shared}" remote set-url origin "${tmp}/origin.git"
+  issue_head="$(git -C "${tmp}/seed" rev-parse feat/issue-5)"
   cd "${shared}" || return 1
 }
 
