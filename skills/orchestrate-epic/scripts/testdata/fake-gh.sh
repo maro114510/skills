@@ -173,15 +173,18 @@ if [[ "${method}" == POST || "${method}" == PATCH || "${method}" == PUT ]]; then
     '([$ARGS.positional[] | index("=") as $i | {(.[:$i]): .[$i + 1:]}] | add // {}) as $fields |'$'\n'"$(<"${here}/fake-github-write.jq")"'
     | (.error | tojson), (.state | tojson), if .error then empty else .response | ('"${filter}"$'\n) end' \
     --args ${fields[@]+"${fields[@]}"})" || exit 99
-  error="${result%%$'\n'*}"
-  result="${result#*$'\n'}"
-  if [[ "${error}" != null ]]; then
-    error="${error#\"}"
-    echo "gh: ${error%\"}" >&2
-    exit 1
-  fi
-  printf '%s\n' "${result%%$'\n'*}" >"${OE_GITHUB}"
-  [[ "${result}" != *$'\n'* ]] || printf '%s\n' "${result#*$'\n'}"
+  # The body of a pull request can be long, and cutting a long string with a pattern is slow in bash.
+  {
+    IFS= read -r error
+    IFS= read -r state
+    if [[ "${error}" != null ]]; then
+      error="${error#\"}"
+      echo "gh: ${error%\"}" >&2
+      exit 1
+    fi
+    printf '%s\n' "${state}" >"${OE_GITHUB}"
+    while IFS= read -r line; do printf '%s\n' "${line}"; done
+  } <<<"${result}"
   exit
 fi
 [[ "${method}" == GET ]] || unexpected

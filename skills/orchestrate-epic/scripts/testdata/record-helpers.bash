@@ -51,7 +51,7 @@ issue_body() {
 
 # Succeeds when the text $1 holds the text $2, and shows the first otherwise.
 holds() {
-  [ "$1" != "${1#*"$2"}" ] || {
+  [[ "$1" == *"$2"* ]] || {
     printf 'not found: %s\nin: %s\n' "$2" "$1"
     return 1
   }
