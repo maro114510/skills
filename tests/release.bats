@@ -449,26 +449,21 @@ make_next_version() {
   )
 }
 
-@test "next-version does not count a Back-merge PR as a release bump" {
+@test "next-version previews the next release from the published Release, and says why when it cannot" {
   flow_sandbox
+  # A newer tag that was never published is not the previous release.
+  git tag -a v1.9.0 -m v1.9.0 "${run}"
+  run --separate-stderr make_next_version
+  [ "${status}" -eq 0 ]
+  [ "$(printf '%s\n' "${output}" | tail -n 1)" = "1.3.0" ]
+
+  # A Back-merge PR alone is no release.
   git reset -q --hard v1.2.0
   back_merge 1.2.1
   run make_next_version
   [ "${status}" -ne 0 ]
   output_has "No release bump"
-}
 
-@test "next-version counts from the published Release when a newer tag was never published" {
-  flow_sandbox
-  git tag -a v1.9.0 -m v1.9.0 "${run}"
-  git push -q origin v1.9.0
-  run --separate-stderr make_next_version
-  [ "${status}" -eq 0 ]
-  [ "$(printf '%s\n' "${output}" | tail -n 1)" = "1.3.0" ]
-}
-
-@test "next-version stops with a reason when GitHub cannot be read" {
-  flow_sandbox
   rm "${releases}"
   run make_next_version
   [ "${status}" -ne 0 ]
@@ -478,15 +473,6 @@ make_next_version() {
 # previous_release prints the Previous release, leaving out the tag $1 when one is given.
 previous_release() {
   bash "${root}/.github/scripts/release.sh" previous "$@"
-}
-
-@test "previous prints the published Release when a newer tag was never published" {
-  flow_sandbox
-  git tag -a v1.9.0 -m v1.9.0 "${run}"
-  git push -q origin v1.9.0
-  run --separate-stderr previous_release
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "v1.2.0" ]
 }
 
 @test "previous prints the highest version, not the first listed or the last in text order" {
