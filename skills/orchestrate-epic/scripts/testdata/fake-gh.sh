@@ -168,14 +168,20 @@ if [[ "${method}" == POST || "${method}" == PATCH || "${method}" == PUT ]]; then
     ;;
   *) unexpected ;;
   esac
-  result="$(jq -n --argjson state "$(<"${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" \
-    --argjson fields "$(jq -cn '[$ARGS.positional[] | index("=") as $i | {(.[:$i]): .[$i + 1:]}] | add // {}' --args ${fields[@]+"${fields[@]}"})" -f "${here}/fake-github-write.jq")" || exit 99
-  if [[ "$(jq -r '.error // empty' <<<"${result}")" != "" ]]; then
-    echo "gh: $(jq -r .error <<<"${result}")" >&2
+  # The first line is the error of a refused write as JSON, or null, the second the new state, and the rest the filtered response.
+  result="$(jq -nr --argjson state "$(<"${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" \
+    '([$ARGS.positional[] | index("=") as $i | {(.[:$i]): .[$i + 1:]}] | add // {}) as $fields |'$'\n'"$(<"${here}/fake-github-write.jq")"'
+    | (.error | tojson), (.state | tojson), if .error then empty else .response | ('"${filter}"$'\n) end' \
+    --args ${fields[@]+"${fields[@]}"})" || exit 99
+  error="${result%%$'\n'*}"
+  result="${result#*$'\n'}"
+  if [[ "${error}" != null ]]; then
+    error="${error#\"}"
+    echo "gh: ${error%\"}" >&2
     exit 1
   fi
-  jq '.state' <<<"${result}" >"${OE_GITHUB}"
-  jq '.response' <<<"${result}" | jq -r "${filter}"
+  printf '%s\n' "${result%%$'\n'*}" >"${OE_GITHUB}"
+  [[ "${result}" != *$'\n'* ]] || printf '%s\n' "${result#*$'\n'}"
   exit
 fi
 [[ "${method}" == GET ]] || unexpected
