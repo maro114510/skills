@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # A stand-in for gh in the tests of lock.sh. It answers from files in FAKE_GH_DIR, through REST and through GraphQL alike.
 #
 # - pulls.<page>.json holds one REST page of the branch's closed pull requests in this repository, forks.json the merged pull requests

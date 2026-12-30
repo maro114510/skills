@@ -112,7 +112,7 @@ argv_flags() {
 
 # Succeeds when the output has a line exactly equal to $1.
 has_line() {
-  printf '%s\n' "${lines[@]}" | grep -qxF -- "$1"
+  case $'\n'"${output}"$'\n' in *$'\n'"$1"$'\n'*) ;; *) return 1 ;; esac
 }
 
 # has <text> and lacks <text>: whether the output holds the text anywhere.
@@ -134,13 +134,13 @@ lacks() {
 
 # The last line is the machine-readable outcome, so the caller never has to read the reviewer's prose.
 result_line() {
-  tail -n 1 <<<"${output}"
+  printf '%s\n' "${output##*$'\n'}"
 }
 
 # result_is <pattern>: whether the last line matches the shell pattern.
 result_is() {
   local result
-  result="$(result_line)"
+  result="${output##*$'\n'}"
   # shellcheck disable=SC2254 # The argument is a pattern.
   case "${result}" in $1) ;; *)
     printf 'the last line is: %s\n' "${result}"
@@ -394,6 +394,8 @@ r="$(sed -n "s/^    root: //p" "$f")"; mkdir -p "$r/s"; echo "ROOT: $r"; echo "A
 
 @test "dsh uses only flags the installed CLI accepts" {
   command -v dsh >/dev/null || skip "dsh is not installed"
+  # The two help texts take seconds, so the slower one is read beside the rest. It must not hold the descriptor Bats waits on.
+  dsh headless --help >"${SEEN}/app-help" 2>&1 3>&- &
   HELP="$(dsh --help 2>&1)"
   export HELP
 
@@ -402,7 +404,8 @@ r="$(sed -n "s/^    root: //p" "$f")"; mkdir -p "$r/s"; echo "ROOT: $r"; echo "A
   [ "${status}" -eq 0 ]
   grep -qE -- "^ARGS: headless --patch [^ ]+ --approval-policy never" <<<"${output}"
   lists "${HELP}" --patch
-  lists "$(dsh headless --help 2>&1)" --approval-policy
+  wait "$!"
+  lists "$(<"${SEEN}/app-help")" --approval-policy
 }
 
 # --- the scope review ---
