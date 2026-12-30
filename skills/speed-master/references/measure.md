@@ -6,6 +6,8 @@
 - **The benchmark runs what users run.** One benchmark had measured [unoptimised code](https://github.com/ubugeeei-prod/lyren/pull/3812) all along. A rival's lead of 22 times came from a harness that [did not wait for the result](https://github.com/mizchi/luna.mbt/commit/ddc2a73).
 - **The baseline is fair.** Same output, same options, a reasonable old version. A SIMD sum that wins 71 times against an iterator fold wins [about 5 times against a plain loop](https://github.com/mizchi/simd).
 - **The denominator was measured.** A factor over what you expected the old version to cost is not a speedup.
+- **The metric is the moment the user waits for.** The time until the screen stops changing is not the time until the text is readable. A faster part that leaves that moment where it was is not a result.
+- **The copy does not invent work.** An isolated copy can redo one-time scans and rebuild caches keyed by path or inode. Let it settle, then confirm in the original that the work really happens there before blaming it.
 
 ## Method
 
