@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # A stand-in for gh that prints the Verification Issue 9 of o/r and its open Issues from issue.json and open.json in FAKE_GH.
 # Any other call fails, so a write or a read of another repository fails the test.
 case "$*" in

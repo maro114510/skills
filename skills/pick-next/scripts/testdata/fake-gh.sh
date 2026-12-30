@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # A stand-in for gh that answers the queries of pick.sh for o/r from issues.json, prs.json, and discussions.json in FAKE_GH, each a
 # list of nodes that it returns as one page. A read whose file is missing fails, and so does any other call, such as a write.
 [[ "$1 $2" == "api graphql" ]] || {

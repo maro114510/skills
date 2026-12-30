@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # orchestrate-epic's fake gh, except that another writer appends a line to the body of pull request 15 right after each of its first
 # WRITER_READS reads. READS names the file that counts the reads.
 "${BASH}" "${OE_FAKE_GH}" "$@" || exit
