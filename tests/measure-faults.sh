@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Breaks one place of a script at a time and reports whether its suites notice, so test changes can be compared by what they catch.
-# Usage: tests/measure-faults.sh [<list>], by default tests/faults.tsv, with FAULT_JOBS faults at a time, by default 4.
+# Usage: tests/measure-faults.sh [<list>], by default tests/faults.tsv.
 #
 # - A row of the list holds, separated by tabs: the script, its suites separated by commas, the line number, the text on
 #   that line to replace, first match only, and its replacement.
-# - Prints one line per fault, `caught` or `missed`, then the number caught. A suite that runs over FAULT_LIMIT seconds,
-#   by default 900, counts as caught, because a hang is noticed too.
+# - Prints one line per fault, `caught` or `missed`, then the number caught. A suite that runs over
+#   15 minutes counts as caught, because a hang is noticed too.
 # - Every suite first runs without a fault, because one that already fails would count every fault as caught.
 # - Works on copies of the tracked files under a temporary directory. A broken script can do anything, so it runs in the
 #   macOS sandbox: no network, no write under /Users, no signal to a process outside, and no agent CLI on PATH.
@@ -50,7 +50,7 @@ git -C "${work}/base" init -q
 git -C "${work}/base" add -A
 git -C "${work}/base" -c user.name=t -c user.email=t@example.invalid commit -qm base
 
-export FAULT_WORK="${work}" FAULT_LIMIT="${FAULT_LIMIT:-900}"
+export FAULT_WORK="${work}"
 
 # passes <copy> <suite>...: true when every suite passes on the copy.
 passes() {
@@ -62,7 +62,7 @@ passes() {
     # The suite gets a process group of its own, so the limit also stops what it started.
     (cd "${copy}" && env -i HOME="${copy}.home" TMPDIR="${copy}.home" LANG=en_US.UTF-8 TERM=dumb PATH="${FAULT_PATH}" \
       perl -e 'my $limit = shift; my $pid = fork // die; if (!$pid) { setpgrp(0, 0); exec @ARGV or die }
-        $SIG{ALRM} = $SIG{TERM} = $SIG{INT} = $SIG{HUP} = sub { kill "KILL", -$pid; exit 124 }; alarm $limit; waitpid $pid, 0; exit($? ? 1 : 0)' "${FAULT_LIMIT}" \
+        $SIG{ALRM} = $SIG{TERM} = $SIG{INT} = $SIG{HUP} = sub { kill "KILL", -$pid; exit 124 }; alarm $limit; waitpid $pid, 0; exit($? ? 1 : 0)' 900 \
       sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(deny file-write* (subpath "/Users"))(deny signal)(allow signal (target same-sandbox))' \
       bats "${suite}") </dev/null >"${copy}.log" 2>&1 || return 1
   done
@@ -90,18 +90,17 @@ try() {
   rm -rf "${copy}" "${copy}.home"
 }
 export -f passes clean try
-export FAULT_PATH="${FAULT_PATH:-${work}/bin:/usr/bin:/bin:/usr/sbin:/sbin}"
+export FAULT_PATH="${work}/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 [[ "$(command -v sandbox-exec)" = /usr/bin/* ]] || FAULT_PATH="$(dirname "$(command -v sandbox-exec)"):${FAULT_PATH}"
 
-jobs="${FAULT_JOBS:-4}"
 # shellcheck disable=SC2016 # $1 expands in the bash -c child, not here.
-cut -f2 "${list}" | tr ',' '\n' | sort -u | tr '\n' '\0' | xargs -0 -n 1 -P "${jobs}" bash -c 'clean "$1"' _
+cut -f2 "${list}" | tr ',' '\n' | sort -u | tr '\n' '\0' | xargs -0 -n 1 -P 4 bash -c 'clean "$1"' _
 if [[ -s "${work}/broken" ]]; then
   sort "${work}/broken" >&2
   exit 1
 fi
 
 # shellcheck disable=SC2016 # $1 and $2 expand in the bash -c child, not here.
-awk '{ printf "%04d%c%s%c", NR, 0, $0, 0 }' "${list}" | xargs -0 -n 2 -P "${jobs}" bash -c 'try "$1" "$2"' _
+awk '{ printf "%04d%c%s%c", NR, 0, $0, 0 }' "${list}" | xargs -0 -n 2 -P 4 bash -c 'try "$1" "$2"' _
 cat "${work}"/*.verdict
 echo "$(cat "${work}"/*.verdict | grep -c '^caught') of $(wc -l <"${list}" | tr -d ' ') caught"
