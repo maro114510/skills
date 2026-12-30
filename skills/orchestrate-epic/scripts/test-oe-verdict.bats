@@ -415,6 +415,36 @@ criterion 2 -> unconfirmed: a person must look at the screen"
   [ "$(pr_body 15)" = "Closes #5" ]
 }
 
+@test "a verdict keeps every line of a body whose findings block lost its end marker" {
+  local kept state
+  kept="Closes #5"$'\n\n'"<!-- oe:findings -->"$'\n'"an old finding"$'\n\n'"Deploy the migration first."$'\n\n'"<!-- oe:owner-notes -->"$'\n'"Watch the queue."
+  for state in success failure; do
+    pr_15_passed_checks
+    pr_15_body "${kept}"
+
+    run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" "${state}" <<<"criterion 1 -> $([ "${state}" = failure ] && echo "failed: ran it; observed exit 1" || echo "[behavior] ran it; observed ok")"
+
+    [ "${status}" -eq 0 ]
+    case "$(pr_body 15)" in
+    "${kept}"*) ;;
+    *) return 1 ;;
+    esac
+  done
+}
+
+@test "a second verdict replaces its own block after a block that lost its end marker, and keeps the text between them" {
+  local kept
+  kept="Closes #5"$'\n\n'"<!-- oe:findings -->"$'\n'"an old finding"$'\n\n'"Deploy the migration first."
+  pr_15_passed_checks
+  pr_15_body "${kept}"
+  bash "${oe}" verdict o/r 5 "${head_of_pr_15}" failure <<<"criterion 1 -> failed: ran it; observed exit 1" >/dev/null
+
+  run bash "${oe}" verdict o/r 5 "${head_of_pr_15}" success <<<"criterion 1 -> [behavior] ran it; observed ok"
+
+  [ "${status}" -eq 0 ]
+  [ "$(pr_body 15)" = "${kept}" ]
+}
+
 @test "a criterion quoting a closing keyword, a mention, a task item, or the end marker appears in the block in a form that takes no effect" {
   pr_15_passed_checks
   end_marker="<!-- oe:findings-end -->"
