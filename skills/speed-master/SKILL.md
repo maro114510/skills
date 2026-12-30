@@ -24,17 +24,17 @@ The large factor is the user's target. His own [profile](https://x.com/mizchi) p
 
 ## Steps
 
-Asked only why something is slow, do steps 1 to 5 and report the cause, the ceiling, and the move you would make. Leave the user's files as they were.
+Asked only why something is slow, do steps 1 to 5 and report the cause, the floor, and the design you would try. Leave the user's files as they were.
 Experiment on a disposable copy of the code and the data, then bring the proven change to the user's files. Never replay writes against a database or service that others use.
 
 1. **State the claim.** List the operations someone waits for, and measure each one before answering, starting with the ones the user named. For each, write the input size and shape, the metric, and the factor that counts as done. The target applies to that wait. Never dismiss it by dividing the saving by a whole day of other work: a share decides the order, not whether a wait matters. Keep the old version runnable beside the new one until the end.
 2. **Write down what must not change, before reading for speed.** Do the first section of [proof.md](references/proof.md) here. List output and order, ties, errors, side effects, durability, freshness, and the moment at which a caller may rely on an answer. Take them from the documents and the callers as well as the code.
-3. **Find the work, not only the hot line.** Time each phase, including process start, waiting, and output. Then count how often each expensive thing runs, and how many items it touches against how many the answer needs. Check that every cache and fast path that already exists is really reached. Test the main suspect by deleting or stubbing it: the time that disappears estimates what a fix can win. The user's guess about the cause is a suspect like any other.
-4. **Compute the ceiling.** Removing a phase that takes the share `p` of the time gives about `1 / (1 - p)`. If no tuning idea reaches the target this way, change what work is done instead. The estimate can be too low when a change also unlocks inlining or memory reuse, so still try a cheap fix.
-5. **Choose the move.** Walk the whole table below. Among the moves that reach the target or come closest, take the one that adds the least state to keep correct. Read [moves.md](references/moves.md) before building a cache, an incremental path, SIMD, or parallelism: it says when each one lost.
+3. **Take it apart from the outside in.** Write a ledger of everything that must finish before the user's moment, down to the function or plugin that owns it, including process start, waiting, and output. The rows add up to the measured wait. For each, count how often it runs, and how many items it touches against how many the answer needs. Check that every cache and fast path that already exists is really reached. Test the main suspect by deleting or stubbing it: the time that disappears estimates what a fix can win. The user's guess about the cause is a suspect like any other.
+4. **Build it up from the inside out.** Forget the program and price the answer from the machine: the bytes it needs, over the rate this machine reads, decodes, computes, and draws them. Time the smallest throwaway program that gets the real answer. That is the floor. The ceiling of a fix, about `1 / (1 - p)` for a phase with the share `p`, says what this design can still give. The floor says what any design can. Stop at the floor, never at the ceiling.
+5. **Choose the design, then the move.** When a cheap fix from the table below reaches the target, take it. Otherwise, or when the program is over 10 times its floor, write at least three designs that differ in kind, one of which abolishes the slow mechanism, as [floor.md](references/floor.md) describes. Among those that reach the target or come closest, take the one that adds the least state to keep correct. Read [moves.md](references/moves.md) before building a cache, an incremental path, SIMD, or parallelism: it says when each one lost.
 6. **Make one change at a time.** Predict its effect first. If the measurement does not show it, find out why or take the change out.
 7. **Prove it once, in minutes.** Compare old and new on many small boundary and random inputs, and once on the real workload. When the change adds a cache, a second path, or concurrency, also do the parts of [proof.md](references/proof.md) that apply to it.
-8. **Measure again, as [measure.md](references/measure.md) describes, and stop when the target is met.** Otherwise the bottleneck has moved: go back to step 3 until the ceiling is reached or the rest is not worth its complexity.
+8. **Measure again, as [measure.md](references/measure.md) describes, and stop when the target is met.** Otherwise the bottleneck has moved: go back to step 3 until the floor is near or the rest is not worth its complexity.
 
 Checking must not cost more than the problem did. The old program is slow, so run it on small inputs, save its answers, and reuse them. Before a check that takes more than a few minutes, name the fault that only it would find, or leave it out and say so.
 
@@ -54,12 +54,12 @@ Reach what is possible inside the contract first. Then offer the trade as an opt
 
 ## Report
 
-Start with the factor on the operation the user runs, with its input size. If the target was not met, say so first, with the ceiling that stopped it. Then add:
+Start with the factor on the operation the user runs, with its input size. If the target was not met, say so first, with the floor and what stands between it and the result. Then add:
 
 - What work disappeared, in one sentence.
 - Before and after for the first run, the repeated run, the ordinary case, and every case that got slower.
 - How the result was shown to be the same, and what was not covered.
-- The next bottleneck, or why stopping here is right.
+- The ledger with the floor beside it, and the next row to attack or why stopping here is right.
 
 ## When the request is only one part
 
