@@ -206,64 +206,40 @@ release_guard() {
   [ "${status}" -eq 0 ]
 }
 
-@test "guard refuses a Bump commit that changes another file" {
-  flow_sandbox
-  bump_release "${run}" 1.3.0 1
-  echo changed >file
-  commit_tag 1.3.0
+# refuses_bump runs the guard on the valid Bump commit ${bump} amended by the command $1, and fails unless it refuses with $2.
+# Each call starts from ${bump} again, so no change reaches the next one.
+refuses_bump() {
+  git checkout -q -f --detach "${bump}"
+  eval "$1"
+  git commit -q -a --amend -C HEAD
+  git tag -f -a v1.3.0 -m v1.3.0 >/dev/null
   run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "changes file, which a Bump commit may not"
+  [ "${status}" -eq 1 ] || {
+    echo "guard exits ${status} after: $1"
+    return 1
+  }
+  output_has "$2"
 }
 
-@test "guard refuses a Bump commit that changes a manifest field other than the version and ref" {
-  flow_sandbox
-  bump_release "${run}" 1.3.0 1
-  jq '.name = "renamed"' .claude-plugin/plugin.json >p.tmp && mv p.tmp .claude-plugin/plugin.json
-  commit_tag 1.3.0
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has ".claude-plugin/plugin.json changes more than the version"
+# set_field applies the jq filter $2 to the manifest .claude-plugin/$1.json.
+set_field() {
+  jq "$2" ".claude-plugin/$1.json" >"${BATS_TEST_TMPDIR}/field.json" && cp "${BATS_TEST_TMPDIR}/field.json" ".claude-plugin/$1.json"
 }
 
-@test "guard refuses a Bump commit that changes a marketplace field other than the version and ref" {
+@test "guard refuses a Bump commit that changes anything but the version fields, or sets one of them wrong" {
   flow_sandbox
-  bump_release "${run}" 1.3.0 1
-  jq '.plugins[0].name = "renamed"' .claude-plugin/marketplace.json >m.tmp && mv m.tmp .claude-plugin/marketplace.json
-  commit_tag 1.3.0
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has ".claude-plugin/marketplace.json changes more than the version"
-}
+  cut "${run}" 1.3.0 1
+  bump="$(git rev-parse HEAD)"
 
-@test "guard refuses a plugin manifest version that differs from the tag" {
-  flow_sandbox
-  bump_release "${run}" 1.3.0 1
-  jq '.version = "1.3.1"' .claude-plugin/plugin.json >p.tmp && mv p.tmp .claude-plugin/plugin.json
-  commit_tag 1.3.0
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has ".claude-plugin/plugin.json has version 1.3.1, expected 1.3.0"
-}
+  refuses_bump 'echo changed >file' "changes file, which a Bump commit may not"
+  refuses_bump "set_field plugin '.name = \"renamed\"'" ".claude-plugin/plugin.json changes more than the version"
+  refuses_bump "set_field marketplace '.plugins[0].name = \"renamed\"'" ".claude-plugin/marketplace.json changes more than the version"
+  refuses_bump 'echo "added line" >>README.md' "README.md changes more than"
 
-@test "guard refuses a marketplace version that differs from the tag" {
-  flow_sandbox
-  bump_release "${run}" 1.3.0 1
-  jq '.version = "1.2.0"' .claude-plugin/marketplace.json >m.tmp && mv m.tmp .claude-plugin/marketplace.json
-  commit_tag 1.3.0
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has ".claude-plugin/marketplace.json has version 1.2.0, expected 1.3.0"
-}
-
-@test "guard refuses a marketplace entry ref that does not name the tag" {
-  flow_sandbox
-  bump_release "${run}" 1.3.0 1
-  jq '.plugins[0].source.ref = "v1.2.0"' .claude-plugin/marketplace.json >m.tmp && mv m.tmp .claude-plugin/marketplace.json
-  commit_tag 1.3.0
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "ref v1.2.0, expected v1.3.0"
+  refuses_bump "set_field plugin '.version = \"1.3.1\"'" ".claude-plugin/plugin.json has version 1.3.1, expected 1.3.0"
+  refuses_bump "set_field marketplace '.version = \"1.2.0\"'" ".claude-plugin/marketplace.json has version 1.2.0, expected 1.3.0"
+  refuses_bump "set_field marketplace '.plugins[0].source.ref = \"v1.2.0\"'" "ref v1.2.0, expected v1.3.0"
+  refuses_bump 'sed -i.bak s/#v1.3.0/#v1.2.0/ README.md' "README.md names #v1.2.0, expected #v1.3.0"
 }
 
 @test "guard refuses a Bump commit that moves the ref of another marketplace entry" {
@@ -281,17 +257,6 @@ release_guard() {
   run release_guard v1.3.0 v1.2.0
   [ "${status}" -ne 0 ]
   output_has ".claude-plugin/marketplace.json changes more than the version and the entry's ref"
-}
-
-@test "guard refuses a README npx skills tag that does not name the tag" {
-  flow_sandbox
-  bump_release "${run}" 1.3.0 1
-  sed -i.bak 's/#v1.3.0/#v1.2.0/' README.md
-  rm -f README.md.bak
-  commit_tag 1.3.0
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "README.md names #v1.2.0, expected #v1.3.0"
 }
 
 @test "guard refuses a README APM range that does not name the major version" {
@@ -331,16 +296,6 @@ run_with_readme() {
   output_has "README.md names no APM range, expected #^1.0.0"
 }
 
-@test "guard refuses a Bump commit that changes a README line other than those tokens" {
-  flow_sandbox
-  bump_release "${run}" 1.3.0 1
-  echo "added line" >>README.md
-  commit_tag 1.3.0
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "README.md changes more than"
-}
-
 # notes_for prints the Release notes of v$1 against the previous release $2.
 notes_for() {
   bash "${root}/.github/scripts/release.sh" notes "$@"
@@ -368,7 +323,7 @@ notes_sandbox() {
   back_merge 1.2.1
 }
 
-@test "notes open with each breaking commit's footer text, or its subject when it has no footer" {
+@test "notes open with the breaking changes, and cover only the Release range without Bump commits" {
   notes_sandbox
   cut "$(git rev-parse HEAD)" 1.3.0 1
   run --separate-stderr notes_for v1.3.0 v1.2.0
@@ -381,13 +336,6 @@ notes_sandbox() {
     '- hyphen footer text' \
     '- feat!: subject only')"
   [ "$(printf '%s\n' "${output}" | head -n 6)" = "${expected}" ]
-}
-
-@test "notes cover only the Release range and leave out Bump commits" {
-  notes_sandbox
-  cut "$(git rev-parse HEAD)" 1.3.0 1
-  run --separate-stderr notes_for v1.3.0 v1.2.0
-  [ "${status}" -eq 0 ]
   output_has "Plain feature"
   output_has "First run"
   output_lacks "Before the previous release"
@@ -438,28 +386,30 @@ assert_origin_lacks_release() {
   [ -z "$(git branch --list 'release/*')" ]
 }
 
-@test "make release pushes the tag on a Bump commit whose only parent is the named Run commit, and leaves main alone" {
+@test "make release pushes a tagged Bump commit above the named Run commit, and leaves main and the checkout alone" {
   flow_sandbox
   main_before="$(git -C "${origin}" rev-parse main)"
+  [ "${main_before}" != "${run}" ]
+  git checkout -q -b elsewhere
+  echo dirty >>README.md
+
   run make_release "${run}"
+
   [ "${status}" -eq 0 ]
-  [ "$(git -C "${origin}" rev-parse 'v1.3.0^{commit}^')" = "${run}" ]
-  [ "$(git -C "${origin}" rev-list --parents -n 1 v1.3.0 | wc -w)" -eq 2 ]
-  [ "$(git -C "${origin}" rev-parse refs/heads/release/v1.3.0)" = "$(git -C "${origin}" rev-parse 'v1.3.0^{commit}')" ]
+  [ "$(git -C "${origin}" rev-list --parents -n 1 v1.3.0)" = "$(git -C "${origin}" rev-parse refs/heads/release/v1.3.0) ${run}" ]
   [ "$(git -C "${origin}" rev-parse main)" = "${main_before}" ]
   [ "$(git rev-parse main)" = "${main_before}" ]
-}
 
-@test "make release's Bump commit sets exactly the version fields and the release workflow's guards hold for it" {
-  flow_sandbox
-  run make_release "${run}"
-  [ "${status}" -eq 0 ]
   [ "$(git diff --name-only "${run}" v1.3.0 | sort | tr '\n' ' ')" = ".claude-plugin/marketplace.json .claude-plugin/plugin.json README.md " ]
   [ "$(git show v1.3.0:.claude-plugin/plugin.json | jq -r .version)" = "1.3.0" ]
   [ "$(git show v1.3.0:.claude-plugin/marketplace.json | jq -r '.version, .plugins[0].source.ref')" = "$(printf '1.3.0\nv1.3.0')" ]
   [ "$(git show v1.3.0:README.md)" = "$(printf 'npx skills add o/r#v1.3.0\napm install o/r#^1.0.0\nplain text')" ]
   run release_guard v1.3.0 v1.2.0
   [ "${status}" -eq 0 ]
+
+  [ "$(git branch --show-current)" = "elsewhere" ]
+  [ "$(tail -n 1 README.md)" = "dirty" ]
+  [ "$(git worktree list | wc -l)" -eq 1 ]
 }
 
 @test "make release moves the APM range on a major release" {
@@ -473,14 +423,6 @@ assert_origin_lacks_release() {
   [ "$(git show v2.0.0:README.md | grep -c '#^2.0.0')" -eq 1 ]
   run release_guard v2.0.0 v1.2.0
   [ "${status}" -eq 0 ]
-}
-
-@test "make release releases a Run commit that main has moved past" {
-  flow_sandbox
-  [ "$(git rev-parse main)" != "${run}" ]
-  run make_release "${run}"
-  [ "${status}" -eq 0 ]
-  [ "$(git -C "${origin}" rev-parse 'v1.3.0^{commit}^')" = "${run}" ]
 }
 
 @test "make release pushes nothing for a Run commit that origin/main does not reach" {
@@ -528,44 +470,25 @@ assert_origin_lacks_release() {
   output_has "make release RUN="
 }
 
-@test "make release leaves the checkout's branch, files, and worktrees as they were" {
-  flow_sandbox
-  git checkout -q -b elsewhere
-  echo dirty >>README.md
-  run make_release "${run}"
-  [ "${status}" -eq 0 ]
-  [ "$(git branch --show-current)" = "elsewhere" ]
-  [ "$(tail -n 1 README.md)" = "dirty" ]
-  [ "$(git worktree list | wc -l)" -eq 1 ]
-}
-
 # bump_for prints the next version for the Run commit $1 against the previous release $2.
 bump_for() {
   bash "${root}/.github/scripts/release.sh" bump "$@"
 }
 
-@test "bump infers the next version from the commits after the previous release" {
+@test "bump infers the next version from the previous release, whatever a newer tag or a Back-merge PR adds" {
   flow_sandbox
   run --separate-stderr bump_for "${run}" v1.2.0
   [ "${status}" -eq 0 ]
   [ "${output}" = "1.3.0" ]
-}
 
-@test "bump counts from the previous release even when a newer tag sits on another branch" {
-  flow_sandbox
   cut "${run}" 1.9.0 1
-  git checkout -q main
   run --separate-stderr bump_for "${run}" v1.2.0
   [ "${status}" -eq 0 ]
   [ "${output}" = "1.3.0" ]
-}
 
-@test "bump leaves out a Back-merge PR" {
-  flow_sandbox
   git checkout -q main
   back_merge 1.2.1
-  merged="$(git rev-parse HEAD)"
-  run --separate-stderr bump_for "${merged}" v1.2.0
+  run --separate-stderr bump_for "$(git rev-parse HEAD)" v1.2.0
   [ "${status}" -eq 0 ]
   [ "${output}" = "1.3.0" ]
 }
