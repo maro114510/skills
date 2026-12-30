@@ -9,17 +9,16 @@ setup() {
   mkdir -p "${repo}/tests" "${repo}/skills/a/scripts" "${repo}/skills/b/scripts"
   cp "${BATS_TEST_DIRNAME}/run-bats.sh" "${repo}/tests/run-bats.sh"
   runner="${repo}/tests/run-bats.sh"
-  # A parallel that records its use, so a run that reaches for GNU parallel is seen.
+  # The fakes are links to tracked files, because macOS scans each new executable before its first run.
+  # fake-parallel.sh records its use, so a run that reaches for GNU parallel is seen.
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
-  printf '#!/bin/sh\necho used >"%s/parallel-used"\nexit 127\n' "${BATS_TEST_TMPDIR}" >"${BATS_TEST_TMPDIR}/bin/parallel"
-  chmod +x "${BATS_TEST_TMPDIR}/bin/parallel"
-  # A bats that reports FAKE_BATS_VERSION and otherwise runs the real one, so each test chooses the local version.
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-parallel.sh" "${BATS_TEST_TMPDIR}/bin/parallel"
+  export PARALLEL_USED="${BATS_TEST_TMPDIR}/parallel-used"
+  # fake-bats.sh reports FAKE_BATS_VERSION and otherwise runs the real one, so each test chooses the local version.
   # A running bats puts its libexec copy first on PATH, and that copy fails when called directly, so take the launcher of the running bats.
   # Searching PATH for it finds a version manager's shim first on some hosts, and that shim resolves bats through PATH back to this one.
-  real_bats="${BATS_ROOT}/bin/bats"
-  # shellcheck disable=SC2016 # the shim body expands in the shim, not here.
-  printf '#!/bin/sh\n[ "$1" = --version ] && { echo "Bats ${FAKE_BATS_VERSION}"; exit 0; }\nexec "%s" "$@"\n' "${real_bats}" >"${BATS_TEST_TMPDIR}/bin/bats"
-  chmod +x "${BATS_TEST_TMPDIR}/bin/bats"
+  export REAL_BATS="${BATS_ROOT}/bin/bats"
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-bats.sh" "${BATS_TEST_TMPDIR}/bin/bats"
   export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
   # The repository pins 1.2.3, and the local bats reports it unless a test says otherwise.
   echo 1.2.3 >"${repo}/tests/bats-version"
