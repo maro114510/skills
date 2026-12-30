@@ -128,81 +128,52 @@ release_guard() {
   bash "${root}/.github/scripts/release.sh" guard "$@"
 }
 
-@test "guard passes a Bump commit on a Release branch above the Run commit" {
+# refuses <reason> <command>...: fails unless the command exits 1 and says the reason.
+refuses() {
+  local reason="$1"
+  shift
+  run "$@"
+  [ "${status}" -eq 1 ] || {
+    echo "exits ${status}: $*"
+    return 1
+  }
+  output_has "${reason}"
+}
+
+@test "guard refuses a tag that names no version above the previous release, or no Bump commit" {
+  flow_sandbox
+  cut "${run}" 1.3.0 1
+  git tag -a v1.1.9 -m v1.1.9
+  git tag -a v1.3.0-rc1 -m v1.3.0-rc1
+  git checkout -q main
+  git merge -q --no-ff -m "chore: release v1.4.0" release-1.3.0
+  git tag -a v1.4.0 -m v1.4.0
+
+  refuses "not above" release_guard v1.1.9 v1.2.0
+  refuses "not v<major>.<minor>.<patch>" release_guard v1.3.0-rc1 v1.2.0
+  refuses "one parent" release_guard v1.4.0 v1.2.0
+}
+
+@test "guard takes only a Run commit that main reaches and that descends from the previous release's Run commit" {
   flow_sandbox
   cut "${run}" 1.3.0 1
   run release_guard v1.3.0 v1.2.0
   [ "${status}" -eq 0 ]
-}
 
-@test "guard passes a major release whose Bump commit moves the APM range" {
-  flow_sandbox
-  cut "${run}" 2.0.0 2
-  run release_guard v2.0.0 v1.2.0
-  [ "${status}" -eq 0 ]
-}
+  cut "$(git rev-parse "${run}^")" 1.4.0 1
+  refuses "does not descend from the previous release's Run commit" release_guard v1.4.0 v1.3.0
 
-@test "guard refuses a version that is not above the previous release" {
-  flow_sandbox
-  cut "${run}" 1.1.9 1
-  run release_guard v1.1.9 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "not above"
-}
-
-@test "guard refuses a tag that is not v<major>.<minor>.<patch>" {
-  flow_sandbox
-  cut "${run}" 1.3.0-rc1 1
-  run release_guard v1.3.0-rc1 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "not v<major>.<minor>.<patch>"
-}
-
-@test "guard refuses a tag commit with two parents" {
-  flow_sandbox
-  bump_release "${run}" 1.3.0 1
-  git add -A
-  git commit -q -m "chore: release v1.3.0"
-  git checkout -q main
-  git merge -q --no-ff -m "chore: release v1.3.0" release-1.3.0
-  git tag -a v1.3.0 -m v1.3.0
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "one parent"
-}
-
-@test "guard refuses a Run commit that main does not reach" {
-  flow_sandbox
   git checkout -q -b side "${run}"
   commit_on_main "feat: side only" side
-  cut "$(git rev-parse HEAD)" 1.3.0 1
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "not reachable from origin/main"
-}
+  cut "$(git rev-parse HEAD)" 1.5.0 1
+  refuses "not reachable from origin/main" release_guard v1.5.0 v1.2.0
 
-@test "guard refuses a Run commit that does not descend from the previous release's Run commit" {
-  flow_sandbox
-  cut "${run}" 1.3.0 1
   git checkout -q main
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -eq 0 ]
-  cut "$(git rev-parse "${run}^")" 1.4.0 1
-  run release_guard v1.4.0 v1.3.0
-  [ "${status}" -ne 0 ]
-  output_has "does not descend from the previous release's Run commit"
-}
-
-@test "guard takes a previous Release tag's parent as its Run commit" {
-  flow_sandbox
-  cut "${run}" 1.3.0 1
-  git checkout -q main
-  git push -q origin v1.3.0
   commit_on_main "feat: second run" third
-  git push -q origin main
+  git push -q origin main v1.3.0
   git fetch -q origin
-  cut "$(git rev-parse HEAD)" 1.4.0 1
-  run release_guard v1.4.0 v1.3.0
+  cut "$(git rev-parse HEAD)" 1.6.0 1
+  run release_guard v1.6.0 v1.3.0
   [ "${status}" -eq 0 ]
 }
 
@@ -213,12 +184,10 @@ refuses_bump() {
   eval "$1"
   git commit -q -a --amend -C HEAD
   git tag -f -a v1.3.0 -m v1.3.0 >/dev/null
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -eq 1 ] || {
-    echo "guard exits ${status} after: $1"
+  refuses "$2" release_guard v1.3.0 v1.2.0 || {
+    echo "after: $1"
     return 1
   }
-  output_has "$2"
 }
 
 # set_field applies the jq filter $2 to the manifest .claude-plugin/$1.json.
@@ -259,15 +228,6 @@ set_field() {
   output_has ".claude-plugin/marketplace.json changes more than the version and the entry's ref"
 }
 
-@test "guard refuses a README APM range that does not name the major version" {
-  flow_sandbox
-  bump_release "${run}" 2.0.0 1
-  commit_tag 2.0.0
-  run release_guard v2.0.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "README.md names #^1.0.0, expected #^2.0.0"
-}
-
 # run_with_readme replaces the README on main with $1 and makes that commit the Run commit.
 run_with_readme() {
   printf '%s' "$1" >README.md
@@ -278,22 +238,16 @@ run_with_readme() {
   git fetch -q origin
 }
 
-@test "guard refuses a README that names no npx skills tag" {
+@test "guard refuses a README that names no npx skills tag or no APM range" {
   flow_sandbox
   run_with_readme $'apm install o/r#^1.0.0\nplain text\n'
   cut "${run}" 1.3.0 1
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "README.md names no npx skills tag, expected #v1.3.0"
-}
+  refuses "README.md names no npx skills tag, expected #v1.3.0" release_guard v1.3.0 v1.2.0
 
-@test "guard refuses a README that names no APM range" {
-  flow_sandbox
+  git checkout -q main
   run_with_readme $'npx skills add o/r#v1.2.0\nplain text\n'
-  cut "${run}" 1.3.0 1
-  run release_guard v1.3.0 v1.2.0
-  [ "${status}" -ne 0 ]
-  output_has "README.md names no APM range, expected #^1.0.0"
+  cut "${run}" 1.4.0 1
+  refuses "README.md names no APM range, expected #^1.0.0" release_guard v1.4.0 v1.2.0
 }
 
 # notes_for prints the Release notes of v$1 against the previous release $2.
@@ -325,6 +279,13 @@ notes_sandbox() {
 
 @test "notes open with the breaking changes, and cover only the Release range without Bump commits" {
   notes_sandbox
+  # A fix that changes only a README install tag looks like a Bump commit, but is one of the owner's changes.
+  sed -i.bak 's/#v1.2.0/#v1.2.1/' README.md
+  git commit -q -am "fix(readme): correct the npx skills install tag"
+  # A Back-merge PR merged with a merge commit brings a Bump commit of its own.
+  cut "$(git rev-parse HEAD)" 1.2.2 1
+  git checkout -q main
+  git merge -q --no-ff -m "chore: bring v1.2.2 back to main" release-1.2.2
   cut "$(git rev-parse HEAD)" 1.3.0 1
   run --separate-stderr notes_for v1.3.0 v1.2.0
   [ "${status}" -eq 0 ]
@@ -340,31 +301,8 @@ notes_sandbox() {
   output_has "First run"
   output_lacks "Before the previous release"
   output_lacks "After the run"
-  output_lacks "Bring release 1.2.1 back to main"
-}
-
-@test "notes keep a fix that changes only a README install tag" {
-  notes_sandbox
-  git checkout -q main
-  sed -i.bak 's/#v1.2.0/#v1.2.1/' README.md
-  rm -f README.md.bak
-  git add -A
-  git commit -q -m "fix(readme): correct the npx skills install tag"
-  cut "$(git rev-parse HEAD)" 1.3.0 1
-  run --separate-stderr notes_for v1.3.0 v1.2.0
-  [ "${status}" -eq 0 ]
   output_has "Correct the npx skills install tag"
-}
-
-@test "notes leave out a Back-merge PR merged with a merge commit" {
-  notes_sandbox
-  git checkout -q main
-  cut "$(git rev-parse HEAD)" 1.2.2 1
-  git checkout -q main
-  git merge -q --no-ff -m "chore: bring v1.2.2 back to main" release-1.2.2
-  cut "$(git rev-parse HEAD)" 1.3.0 1
-  run --separate-stderr notes_for v1.3.0 v1.2.0
-  [ "${status}" -eq 0 ]
+  output_lacks "Bring release 1.2.1 back to main"
   output_lacks "Bring v1.2.2 back to main"
   output_lacks "Release v1.2.2"
 }
@@ -379,17 +317,19 @@ origin_has_tag() {
 }
 
 assert_origin_lacks_release() {
-  run origin_has_tag v1.3.0
-  [ "${status}" -ne 0 ]
-  [ -z "$(git -C "${origin}" for-each-ref refs/heads/release)" ]
-  [ -z "$(git tag -l v1.3.0)" ]
-  [ -z "$(git branch --list 'release/*')" ]
+  ! origin_has_tag v1.3.0 &&
+    [ -z "$(git -C "${origin}" for-each-ref refs/heads/release)" ] &&
+    [ -z "$(git tag -l v1.3.0)" ] &&
+    [ -z "$(git branch --list 'release/*')" ]
 }
 
 @test "make release pushes a tagged Bump commit above the named Run commit, and leaves main and the checkout alone" {
   flow_sandbox
   main_before="$(git -C "${origin}" rev-parse main)"
   [ "${main_before}" != "${run}" ]
+  # A newer tag that was never published is not the previous release.
+  git tag -a v1.9.0 -m v1.9.0 "${run}"
+  git push -q origin v1.9.0
   git checkout -q -b elsewhere
   echo dirty >>README.md
 
@@ -412,7 +352,7 @@ assert_origin_lacks_release() {
   [ "$(git worktree list | wc -l)" -eq 1 ]
 }
 
-@test "make release moves the APM range on a major release" {
+@test "make release moves the APM range on a major release, and guard refuses one that does not" {
   flow_sandbox
   git checkout -q main
   git commit -q --allow-empty -m "feat!: break the interface"
@@ -423,44 +363,44 @@ assert_origin_lacks_release() {
   [ "$(git show v2.0.0:README.md | grep -c '#^2.0.0')" -eq 1 ]
   run release_guard v2.0.0 v1.2.0
   [ "${status}" -eq 0 ]
+
+  git checkout -q --detach v2.0.0
+  sed -i.bak 's/#^2.0.0/#^1.0.0/' README.md
+  git commit -q -a --amend -C HEAD
+  git tag -f -a v2.0.0 -m v2.0.0 >/dev/null
+  refuses "README.md names #^1.0.0, expected #^2.0.0" release_guard v2.0.0 v1.2.0
 }
 
-@test "make release pushes nothing for a Run commit that origin/main does not reach" {
+# release_stops <reason> <run-commit>: fails unless make release fails with the reason and leaves no tag or branch anywhere.
+release_stops() {
+  run make_release "$2"
+  [ "${status}" -ne 0 ] || {
+    echo "make release passes, expected: $1"
+    return 1
+  }
+  output_has "$1" && assert_origin_lacks_release
+}
+
+@test "make release pushes nothing when it cannot read GitHub, or the Run commit is not one to release" {
   flow_sandbox
+  rm "${releases}"
+  release_stops "cannot be read" "${run}"
+  github_has_published v1.2.0
+
   git checkout -q -b side "${run}"
   commit_on_main "feat: only on a side branch" side
-  side="$(git rev-parse HEAD)"
-  git checkout -q main
-  run make_release "${side}"
-  [ "${status}" -ne 0 ]
-  output_has "not reachable from origin/main"
-  assert_origin_lacks_release
-}
+  release_stops "not reachable from origin/main" "$(git rev-parse HEAD)"
 
-@test "make release pushes nothing when no commit after the previous release bumps the version" {
-  flow_sandbox
-  git checkout -q main
-  git reset -q --hard v1.2.0
-  commit_on_main "chore: tidy" tidy
-  git push -q -f origin main
-  tidy="$(git rev-parse HEAD)"
-  run make_release "${tidy}"
-  [ "${status}" -ne 0 ]
-  output_has "No release bump"
-  assert_origin_lacks_release
-}
-
-@test "make release pushes nothing when the release workflow's guards would refuse the Bump commit" {
-  flow_sandbox
   git checkout -q main
   printf 'no tokens here\n' >README.md
   git commit -q -am "feat: drop the install tokens"
-  broken="$(git rev-parse HEAD)"
   git push -q origin main
-  run make_release "${broken}"
-  [ "${status}" -ne 0 ]
-  output_has "README.md names no npx skills tag"
-  assert_origin_lacks_release
+  release_stops "README.md names no npx skills tag" "$(git rev-parse HEAD)"
+
+  git reset -q --hard v1.2.0
+  commit_on_main "chore: tidy" tidy
+  git push -q -f origin main
+  release_stops "No release bump" "$(git rev-parse HEAD)"
 }
 
 @test "make release needs a Run commit" {
@@ -509,13 +449,6 @@ make_next_version() {
   )
 }
 
-@test "next-version previews the next release through the shared bump logic" {
-  flow_sandbox
-  run --separate-stderr make_next_version
-  [ "${status}" -eq 0 ]
-  [ "$(printf '%s\n' "${output}" | tail -n 1)" = "1.3.0" ]
-}
-
 @test "next-version does not count a Back-merge PR as a release bump" {
   flow_sandbox
   git reset -q --hard v1.2.0
@@ -540,24 +473,6 @@ make_next_version() {
   run make_next_version
   [ "${status}" -ne 0 ]
   output_has "cannot be read"
-}
-
-@test "make release counts from the published Release when a newer tag was never published" {
-  flow_sandbox
-  git tag -a v1.9.0 -m v1.9.0 "${run}"
-  git push -q origin v1.9.0
-  run make_release "${run}"
-  [ "${status}" -eq 0 ]
-  origin_has_tag v1.3.0
-}
-
-@test "make release pushes nothing when GitHub cannot be read" {
-  flow_sandbox
-  rm "${releases}"
-  run make_release "${run}"
-  [ "${status}" -ne 0 ]
-  output_has "cannot be read"
-  assert_origin_lacks_release
 }
 
 # previous_release prints the Previous release, leaving out the tag $1 when one is given.
