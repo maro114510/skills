@@ -62,7 +62,7 @@ passes() {
     # The suite gets a process group of its own, so the limit also stops what it started.
     (cd "${copy}" && env -i HOME="${copy}.home" TMPDIR="${copy}.home" LANG=en_US.UTF-8 TERM=dumb PATH="${FAULT_PATH}" \
       perl -e 'my $limit = shift; my $pid = fork // die; if (!$pid) { setpgrp(0, 0); exec @ARGV or die }
-        $SIG{ALRM} = sub { kill "KILL", -$pid; exit 124 }; alarm $limit; waitpid $pid, 0; exit($? ? 1 : 0)' "${FAULT_LIMIT}" \
+        $SIG{ALRM} = $SIG{TERM} = $SIG{INT} = $SIG{HUP} = sub { kill "KILL", -$pid; exit 124 }; alarm $limit; waitpid $pid, 0; exit($? ? 1 : 0)' "${FAULT_LIMIT}" \
       sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(deny file-write* (subpath "/Users"))(deny signal)(allow signal (target same-sandbox))' \
       bats "${suite}") </dev/null >"${copy}.log" 2>&1 || return 1
   done
