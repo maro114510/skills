@@ -71,7 +71,7 @@ if [[ -n "${GH_ANSWER_TO:-}" && "${args}" == *"${GH_ANSWER_TO}"* ]]; then
   exit 0
 fi
 if [[ -n "${GH_HANG:-}" && "${args}" == *"${GH_HANG}"* ]]; then
-  exec sleep 30
+  exec /bin/sleep 30
 fi
 
 filter="." path="" query="" num="" method=GET fields=()
