@@ -953,8 +953,9 @@ def differences:
   . as $case
   | (head_facts(.github) + {bot: (.bot // ""), mark_ready: (.mark_ready != false)}) as $settings
   | (.want | to_entries[]) as $want
-  | (try (if $want.key == "Epic" then [fake_github($case.github; "epic"; "") | epic($settings)] | first
-      else fake_github($case.github; "issue"; $want.key) | decide($settings) | split("\t")[1:] end)
+  # Rules that print nothing give null here, since an empty result would drop the case from the comparison.
+  | (try ([if $want.key == "Epic" then fake_github($case.github; "epic"; "") | epic($settings)
+      else fake_github($case.github; "issue"; $want.key) | decide($settings) | split("\t")[1:] end] | first)
     catch ["error: \(.)"]) as $got
   | select($got[:$want.value | length] != $want.value)
   | "\($case.case)\n  \($want.key) wants \($want.value | tojson)\n  \($want.key) gives \($got | tojson)";
