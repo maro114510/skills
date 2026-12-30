@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The mkdir of a test where a session store cannot be made.
+[[ "${*: -1}" != *.sessions ]] || exit 1
+exec /bin/mkdir "$@"

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Stands in for the oe worktree and oe brief that oe-start.sh runs, and appends each call to FAKE_START_DIR/oe.
+#
+# - worktree add makes a plain directory, whose HEAD is FAKE_WORKTREE_HEAD when that is set, or exits FAKE_WORKTREE_STATUS.
+# - brief prints "the brief", or exits FAKE_BRIEF_STATUS.
+echo "$*" >>"${FAKE_START_DIR:?}/oe"
+source "${BASH_SOURCE[0]%/*}/oe-config.sh"
+case "$1 $2" in
+"worktree add")
+  [[ -z "${FAKE_WORKTREE_STATUS:-}" ]] || exit "${FAKE_WORKTREE_STATUS}"
+  wt="$(worktree_root)/issue-$3"
+  mkdir -p "${wt}"
+  if [[ -n "${FAKE_WORKTREE_HEAD:-}" ]]; then
+    git init -q --template= "${wt}"
+    echo "${FAKE_WORKTREE_HEAD}" >"${wt}/.git/HEAD"
+  fi
+  echo "${wt}"
+  ;;
+"worktree remove") rm -rf "$(worktree_root)/issue-$3" ;;
+"brief "*)
+  [[ -z "${FAKE_BRIEF_STATUS:-}" ]] || exit "${FAKE_BRIEF_STATUS}"
+  echo "the brief"
+  ;;
+*) exit 64 ;;
+esac
