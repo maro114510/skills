@@ -1,26 +1,27 @@
 #!/usr/bin/env bats
-# Tests for locate.sh against a local repository with real worktrees. GitHub is faked: gh is a stub on
-# PATH, and LOCATE_PR_STATE points at a stub that prints pr-state.sh's normalized pull request JSON.
+# Tests for locate.sh against a local repository with real worktrees. GitHub is faked:
+# testdata/fake-gh.sh is gh, and LOCATE_PR_STATE points at testdata/fake-pr-state.sh, which prints pr-state.sh's normalized JSON.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
-setup() {
+setup_file() {
   # The developer's own git config and hooks must not reach the repositories built here.
-  export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig" GIT_CONFIG_NOSYSTEM=1
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   unset GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
-  : >"${GIT_CONFIG_GLOBAL}"
-  target="${BATS_TEST_DIRNAME}/locate.sh"
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX
+  mkdir "${BATS_FILE_TMPDIR}/bin"
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-gh.sh" "${BATS_FILE_TMPDIR}/bin/gh"
+  export PATH="${BATS_FILE_TMPDIR}/bin:${PATH}" LOCATE_PR_STATE="${BATS_TEST_DIRNAME}/testdata/fake-pr-state.sh"
+  git init -q --template= -b main "${BATS_FILE_TMPDIR}/repo"
+  git -C "${BATS_FILE_TMPDIR}/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m base
+  git -C "${BATS_FILE_TMPDIR}/repo" remote add origin https://github.com/o/r.git
+}
+
+setup() {
+  target="${BATS_TEST_DIRNAME}/locate.sh"
   repo="${BATS_TEST_TMPDIR}/repo"
-  git init -q -b main "${repo}"
+  cp -R "${BATS_FILE_TMPDIR}/repo" "${repo}"
   cd "${repo}" || return 1
-  git config user.email t@example.invalid
-  git config user.name t
-  git config core.hooksPath /dev/null
-  git commit -q --allow-empty -m base
-  git remote add origin https://github.com/o/r.git
-  mkdir -p "${BATS_TEST_TMPDIR}/bin"
-  PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
-  export LOCATE_PR_STATE="${BATS_TEST_TMPDIR}/pr-state.sh"
+  export FAKE_GH="${BATS_TEST_TMPDIR}"
 }
 
 # Checks out branch $1 in a new worktree at $2, a directory name that need not match the branch.
@@ -28,14 +29,10 @@ worktree_on() {
   git -C "${repo}" worktree add -q -b "$1" "$2"
 }
 
-# Fakes pr-state.sh: pull request 7 of o/r in state $1 with head branch $2, from a fork when $3 is
-# true. One review thread is unresolved and one resolved; one check failed, one waits for a required action,
-# one passed, and one is still running.
+# Pull request 7 of o/r is in state $1 with head branch $2, from a fork when $3 is true. One review thread is unresolved and one
+# resolved; one check failed, one waits for a required action, one passed, and one is still running.
 pr_state() {
-  cat >"${LOCATE_PR_STATE}" <<EOF
-#!/usr/bin/env bash
-[ "\$1 \$2" = "o/r 7" ] || { echo "unexpected pr-state call: \$*" >&2; exit 2; }
-cat <<'JSON'
+  cat >"${FAKE_GH}/pr.json" <<JSON
 {"repo":"o/r","number":7,"url":"https://github.com/o/r/pull/7","state":"$1","isDraft":false,
  "isCrossRepository":${3:-false},"baseRef":"main","headRef":"$2","head":"aaa",
  "threads":[{"id":"T1","isResolved":false},{"id":"T2","isResolved":true}],
@@ -43,32 +40,22 @@ cat <<'JSON'
    {"name":"test","status":"pass","url":"https://ci/test"},
    {"name":"build","status":"pending","url":"https://ci/build"}]}
 JSON
-EOF
 }
 
-# Fakes gh for Issue 9 of o/r in state $1, linked on GitHub to the branches that follow, one per argument.
+# Issue 9 of o/r is in state $1, linked on GitHub to the branches that follow, one per argument.
 issue_gh() {
   local state="$1" b
   shift
-  : >"${BATS_TEST_TMPDIR}/linked"
+  : >"${FAKE_GH}/linked"
   for b in "$@"; do
-    printf '%s\thttps://github.com/o/r/tree/%s\n' "${b}" "${b}" >>"${BATS_TEST_TMPDIR}/linked"
+    printf '%s\thttps://github.com/o/r/tree/%s\n' "${b}" "${b}" >>"${FAKE_GH}/linked"
   done
-  cat >"${BATS_TEST_TMPDIR}/bin/gh" <<EOF
-#!/usr/bin/env bash
-case "\$*" in
-'issue view 9 -R o/r --json state,stateReason,url')
-  echo '{"state":"${state}","stateReason":"","url":"https://github.com/o/r/issues/9"}' ;;
-'issue develop --list 9 -R o/r') cat "${BATS_TEST_TMPDIR}/linked" ;;
-*) echo "unexpected gh call: \$*" >&2; exit 1 ;;
-esac
-EOF
-  chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
+  printf '{"state":"%s","stateReason":"","url":"https://github.com/o/r/issues/9"}\n' "${state}" >"${FAKE_GH}/issue.json"
 }
 
 # Adds branch $1 of the fork fork/r to the branches GitHub links to Issue 9. Call it after issue_gh.
 link_fork_branch() {
-  printf '%s\thttps://github.com/fork/r/tree/%s\n' "$1" "$1" >>"${BATS_TEST_TMPDIR}/linked"
+  printf '%s\thttps://github.com/fork/r/tree/%s\n' "$1" "$1" >>"${FAKE_GH}/linked"
 }
 
 field() {
@@ -204,7 +191,6 @@ canonical() {
 }
 
 @test "a GitHub read that fails exits 1" {
-  printf '#!/usr/bin/env bash\nexit 1\n' >"${LOCATE_PR_STATE}"
   run bash "${target}" https://github.com/o/r/pull/7
   expect "${status}" 1
 }

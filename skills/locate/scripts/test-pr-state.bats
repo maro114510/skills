@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Tests for pr-state.sh. Normalization reads one edited raw GraphQL response through --normalize;
-# pagination runs against a stub gh on PATH, so no test calls GitHub.
+# pagination runs against testdata/fake-gh-pages.sh, so no test calls GitHub.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
 setup() {
@@ -50,25 +50,11 @@ expect() {
   fi
 }
 
-# Puts a gh on PATH that serves page1.json, page2.json for a comments cursor, and thread.json for a
-# thread node, and logs each call's arguments.
+# Puts testdata/fake-gh-pages.sh on PATH as gh.
 stub_gh() {
-  mkdir -p "${BATS_TEST_TMPDIR}/bin"
-  cat >"${BATS_TEST_TMPDIR}/bin/gh" <<EOF
-#!/usr/bin/env bash
-printf '%s\n' "\$*" | tr '\n' ' ' >>"${BATS_TEST_TMPDIR}/calls"
-echo >>"${BATS_TEST_TMPDIR}/calls"
-[ -e "${BATS_TEST_TMPDIR}/fail" ] && { echo "HTTP 502" >&2; exit 1; }
-for a in "\$@"; do
-  case "\$a" in
-  cComments=*) cat "${BATS_TEST_TMPDIR}/page2.json"; exit 0 ;;
-  id=*) cat "${BATS_TEST_TMPDIR}/thread.json"; exit 0 ;;
-  esac
-done
-cat "${BATS_TEST_TMPDIR}/page1.json"
-EOF
-  chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
-  export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+  mkdir "${BATS_TEST_TMPDIR}/bin"
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-gh-pages.sh" "${BATS_TEST_TMPDIR}/bin/gh"
+  export FAKE_GH="${BATS_TEST_TMPDIR}" PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
 }
 
 # Page 1 holds one of two issue comments and one of two comments in thread T1.
