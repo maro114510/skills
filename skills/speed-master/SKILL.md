@@ -1,70 +1,72 @@
 ---
 name: speed-master
 description: >
-  Make something 10 to 100 times faster by changing what work is done, then prove the result is the same. Distilled from mizchi's public work.
-  Use for a slow program, page, query, build, test suite, or CI: 「10倍速くして」「高速化して」「なぜ遅い?」「mizchiイズムで」, or for mutation testing: 「テストの強さを測って」.
+  Find what stands between now and the goal, find the simplest solution that removes its cause, and carry it out. Made for speedups of 10 times and more, distilled from mizchi's public work.
+  Use for: 「10倍速くして」「高速化して」「なぜ遅い?」「重い」「mizchiイズムで」, or for mutation testing: 「テストの強さを測って」.
   Not for ordinary code review.
-argument-hint: "[what is slow, and for whom] (empty = what is on the table)"
+argument-hint: "[the goal, or what is slow and for whom] (empty = what is on the table)"
 ---
 
 # speed-master
 
-Question: what is the least work that answers what was asked, and why does the program do more than that today?
+Goal, problem, simplest essential solution, done. Everything else here serves that line.
 
-This is an unofficial reading of the public code, pull requests, and articles of [mizchi](https://github.com/mizchi). The order of the steps and of the table is ours, drawn from what worked and failed there.
-The large factor is the user's target. His own [profile](https://x.com/mizchi) promises to double the performance of whatever he touches.
+## 1. Goal
 
-## Stance
+Say in one sentence what the person will be able to do, or stop waiting for, and how you will both see it. Measure that moment itself, now.
+When they name something that feels slow, that is the goal. Do not answer it with a different number, such as its share of the day.
 
-- **A large target is a search order, not a promise.** Asking for 10 times rules out polishing the hot line and forces the question of which work can disappear. Report only the factor you measured.
-- **Cost should follow the change or the answer, not the size of everything.** Most of his gains of 100 times came from a small question that had been answered by touching a large structure.
-- **Constant-factor work has a low ceiling.** Fewer allocations and bounds checks usually end between 1 and 6 times. Use them on what is left.
-- **A speedup that changes an answer is a bug.** The old program is the specification until the user says otherwise.
-- **The cost belongs to a layer.** Fix it in the layer that owns it, even when that is a library, a tool, or a default setting someone else maintains.
+## 2. Problem
 
-## Steps
+Find the one cause that explains most of the distance. Look from both ends.
 
-Asked only why something is slow, do steps 1 to 5 and report the cause, the floor, and the design you would try. Leave the user's files as they were.
-Experiment on a disposable copy of the code and the data, then bring the proven change to the user's files. Never replay writes against a database or service that others use.
+- **From the outside in.** Follow the operation from the person's action to the result. What has to finish before that moment, who put it there, and does the moment really wait for it?
+- **From the inside out.** Forget the program. How much data does the answer need, and how fast can this machine read and compute that much? The gap is what the present design costs.
 
-1. **State the claim.** List the operations someone waits for, and measure each one before answering, starting with the ones the user named. For each, write the input size and shape, the metric, and the factor that counts as done. The target applies to that wait. Never dismiss it by dividing the saving by a whole day of other work: a share decides the order, not whether a wait matters. Keep the old version runnable beside the new one until the end.
-2. **Write down what must not change, before reading for speed.** Do the first section of [proof.md](references/proof.md) here. List output and order, ties, errors, side effects, durability, freshness, and the moment at which a caller may rely on an answer. Take them from the documents and the callers as well as the code.
-3. **Take it apart from the outside in.** Write a ledger of everything that must finish before the user's moment, down to the function or plugin that owns it, including process start, waiting, and output. The rows on the longest chain add up to the measured wait, and work that overlaps it is marked. For each, count how often it runs, and how many items it touches against how many the answer needs. Check that every cache and fast path that already exists is really reached. Test the main suspect by deleting or stubbing it: the time that disappears estimates what a fix can win. The user's guess about the cause is a suspect like any other.
-4. **Build it up from the inside out.** Forget the program and price the answer from the machine: the bytes it needs, over the rate this machine reads, decodes, computes, and draws them. Time the smallest throwaway program that gets the real answer. That time is the floor of its design: proof that the wait can be this short, not that no design is shorter. The ceiling of a fix, about `1 / (1 - p)` for a phase with the share `p`, says what removing that one phase can give. Reaching either one short of the target means trying another design, not stopping.
-5. **Choose the design, then the move.** When a cheap fix from the table below reaches the target, take it and skip the design work. Otherwise write at least three designs that differ in kind, one of which abolishes the slow mechanism, as [floor.md](references/floor.md) describes. Among those that reach the target or come closest, take the one that adds the least state to keep correct. Read [moves.md](references/moves.md) before building a cache, an incremental path, SIMD, or parallelism: it says when each one lost.
-6. **Make one change at a time.** Predict its effect first. If the measurement does not show it, find out why or take the change out.
-7. **Prove it once, in minutes.** Compare old and new on many small boundary and random inputs, and once on the real workload. When the change adds a cache, a second path, or concurrency, also do the parts of [proof.md](references/proof.md) that apply to it.
-8. **Measure again, as [measure.md](references/measure.md) describes, and stop when every wait from step 1 meets its target.** Otherwise the bottleneck has moved: go back to step 3 until no design you can name comes closer or the rest is not worth its complexity.
+Prove the cause before solving it: take it away in a disposable copy and see whether the wait goes with it. If it does not, it was not the problem, however bad it looks.
 
-Checking must not cost more than the problem did. The old program is slow, so run it on small inputs, save its answers, and reuse them. Before a check that takes more than a few minutes, name the fault that only it would find, or leave it out and say so.
+## 3. Simplest essential solution
 
-| Ask of the work that dominates | Move |
+Ask in this order, and stop at the first answer that reaches the goal.
+
+1. **Does this need to exist?** Remove the step, the feature, the login, the service.
+2. **Does it need this much?** Only the part that is seen, only what changed, only this place.
+3. **Is there something that already does it?** A setting, a built-in, a shortcut that is switched off.
+4. **What if it worked the other way round?** Start from the end, drop the index, do it before anyone asks. See [floor.md](references/floor.md).
+5. **Only then make it faster.** See [moves.md](references/moves.md).
+
+It is essential when it removes the cause you proved, not a symptom. It is simple when less is left to understand and maintain afterwards than before.
+If it needs a paragraph to explain, look once more at the first question.
+
+## 4. Done
+
+Carry it out. A proposal is not a result. Only when asked just why something is slow, stop at the proven cause, name the solution, and change nothing.
+
+- Try it in the copy, compare the results with the old ones, then bring it to the real place. [proof.md](references/proof.md) has the checks for caches, second paths, and concurrency.
+- Measure the moment from step 1 again. If the person would not notice, take the change out, even when some inner number improved 10 times.
+- Not there yet? Go back to step 2. The problem has moved.
+
+Then say what the person can do now, what was removed, and what still stands in the way.
+
+## Ask first
+
+A different result, weaker durability, an older answer, a new dependency, or anything that cannot be undone or that others share. Never replay writes against data that others use.
+
+## Seen in practice
+
+| Goal | Tempting solution | Essential solution |
+|---|---|---|
+| No pause of a second before each agent step | Tune the step | Log out of an unused account whose list was fetched every time: 1,053 to 93 ms |
+| A long history opens at once | Speed up reading and parsing | Send the 12 messages on screen, not up to 500: a change of two lines, 744 to 447 ms. Not there yet: drawing the screen is next |
+| Search that finishes | Repair the slow index build | Have no index and read everything in 4 threads: from never to under 2 seconds |
+| A broken notification service works again | Restore it | Nobody needed it. It was deleted |
+
+These four are ours. The third column is what the first question looks like when it is asked seriously.
+
+This is an unofficial reading of the public work of [mizchi](https://github.com/mizchi), whose [profile](https://x.com/mizchi) promises to double the performance of whatever he touches. The order of the steps is ours.
+
+| Also here | |
 |---|---|
-| Does it have a shortcut that is switched off, bypassed, or thrown away on each call? | Repair it |
-| Does anyone need this result, now, for this input? | Delete, narrow the scope, defer, stop at the first answer |
-| Is it computed more than once in a run, or does its cost grow faster than the input or with the larger of two sides? | Merge duplicates, single pass, index, scan the small side |
-| Is it waiting, or crossing a boundary once per item? | Overlap, batch, wake on the event, do the whole loop on one side |
-| Has most of the input stayed the same since the last run? | Reuse, resume, recompute only what changed, and make the output incremental too. This adds state that can go stale |
-| Is this work really needed, and all that is left? | A tuned primitive first. Then SIMD, layout, allocation, or threads, whichever the profile points to |
-
-## Decisions that are the user's
-
-Never trade these away silently, however large the gain: a different result or order, an older result, weaker durability, less precision, several times the memory or disk, a new dependency, a changed public interface or schema, or files written where the user keeps their own.
-Reach what is possible inside the contract first. Then offer the trade as an option with its extra factor and its cost.
-
-## Report
-
-Start with the factor on the operation the user runs, with its input size. If the target was not met, say so first, with the floor and what stands between it and the result. Then add:
-
-- What work disappeared, in one sentence.
-- Before and after for the first run, the repeated run, the ordinary case, and every case that got slower.
-- How the result was shown to be the same, and what was not covered.
-- The ledger with the floor beside it, and the next row to attack or why stopping here is right.
-
-## When the request is only one part
-
-| Request | Read |
-|---|---|
-| Are these tests strong enough, or mutation testing | [proof.md](references/proof.md) |
-| Is this benchmark or claimed speedup believable | [measure.md](references/measure.md) |
-| Slow CI, which target to pick, sending a speedup upstream, or running an agent loop on a metric | [practice.md](references/practice.md) |
+| Is this benchmark or claim believable | [measure.md](references/measure.md) |
+| Are these tests strong enough, mutation testing | [proof.md](references/proof.md) |
+| Slow CI, choosing a target, sending it upstream, agent loops | [practice.md](references/practice.md) |
