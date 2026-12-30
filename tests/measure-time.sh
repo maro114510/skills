@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Prints how long the shell suites take, to compare before and after a change on the same, otherwise idle machine.
-# Usage: tests/measure-time.sh
+# Usage: tests/measure-time.sh [<suite>...]
 #
-# Prints lines of seconds, a tab, and what took them: the full run of tests/run-bats.sh, then each suite run alone from the
-# slowest down, then the sum of those. Exits 1 as soon as a run fails, because the time of a failed run compares with nothing,
-# and names the file that holds the output of that run.
+# Prints lines of seconds, a tab, and what took them: each suite run alone from the slowest down, then the sum of those.
+# With no suite named, the full run of tests/run-bats.sh comes first, and then every suite.
+# Exits 1 as soon as a run fails, because the time of a failed run compares with nothing, and names the file that holds its output.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -22,10 +22,14 @@ timed() {
     printf $out "%.1f\t%s\n", time - $start, $name' "${name}" "$@"
 }
 
-timed "full run" tests/run-bats.sh </dev/null
-each="$(find skills tests -name '*.bats' | sort | while IFS= read -r suite; do
+suites="$(printf '%s\n' "$@")"
+if (($# == 0)); then
+  timed "full run" tests/run-bats.sh </dev/null
+  suites="$(find skills tests -name '*.bats' | sort)"
+fi
+each="$(while IFS= read -r suite; do
   timed "${suite}" bats "${suite}" </dev/null || exit 1
-done)"
+done <<<"${suites}")"
 sort -rn <<<"${each}"
 rm -f "${log}"
 awk -F '\t' '{ sum += $1 } END { printf "%.1f\tsum of the suites\n", sum }' <<<"${each}"
