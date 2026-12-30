@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Tests for tests/measure-faults.sh on a fixture repository with one script and one suite.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
+# shellcheck disable=SC2016 # The fixture's files hold the expansions, not this suite.
 
 setup() {
   repo="${BATS_TEST_TMPDIR}/repo"
@@ -13,7 +14,8 @@ setup() {
   # The fixture's scripts are harmless, so the real sandbox, which only macOS has, is replaced by one that just runs the command.
   printf '#!/usr/bin/env bash\nshift 2\nexec "$@"\n' >"${BATS_TEST_TMPDIR}/bin/sandbox-exec"
   chmod +x "${BATS_TEST_TMPDIR}/bin/sandbox-exec"
-  PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+  # Bats puts its internal bats first on PATH, which does not start on its own.
+  PATH="${BATS_TEST_TMPDIR}/bin:${PATH//${BATS_LIBEXEC}:/}"
 }
 
 # faults ROW...: saves the rows as the fault list, with | for each tab.
@@ -22,14 +24,14 @@ faults() {
 }
 
 @test "a fault the suite notices is caught, one it does not is missed, and the script stays as it was" {
-  faults 'size.sh|tests/size.bats|2|-gt|-lt' 'size.sh|tests/size.bats|3|-lt|-gt'
+  faults 'size.sh|tests/size.bats|2|-gt|-lt' 'size.sh|tests/size.bats|3|-lt|-le'
   before="$(cat "${repo}/size.sh")"
 
   run bash "${repo}/tests/measure-faults.sh"
 
   [ "${status}" -eq 0 ]
   [ "${lines[0]}" = $'caught\tsize.sh\t2\t-gt\t-lt' ]
-  [ "${lines[1]}" = $'missed\tsize.sh\t3\t-lt\t-gt' ]
+  [ "${lines[1]}" = $'missed\tsize.sh\t3\t-lt\t-le' ]
   [ "${lines[2]}" = "1 of 2 caught" ]
   [ "$(cat "${repo}/size.sh")" = "${before}" ]
 }
