@@ -1,0 +1,3 @@
+#!/bin/bash
+# The harness of test-oe-flow.bats under every name in this directory, so that neither the agent nor the version log reaches a real one.
+exec bash "${BASH_SOURCE[0]%/*}/../fake-agent.sh" "$@"
