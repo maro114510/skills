@@ -3,7 +3,7 @@
 ## Choosing a target
 
 - Start from what you use every day and what makes other work wait: builds, tests, CI, editors. Slow code makes its own tests slow, so the cost is paid on every change.
-- Multiply the saving by how often it runs before writing anything. A correct change of 2.7 times was [declined because it saved under 0.01% of a core](https://github.com/pithings/unkernel/pull/190#issuecomment-7427949438).
+- To order targets nobody has complained about, multiply the saving by how often it runs. A wait someone named needs no such proof. A correct change of 2.7 times was [declined because it saved under 0.01% of a core](https://github.com/pithings/unkernel/pull/190#issuecomment-7427949438).
 - When your profile ends inside a library, look there. He moved from tuning his own packages to the standard library because it was [faster and helped everyone](https://zenn.dev/mizchi/articles/optimize-moonbit-core).
 - Look for work larger than the question, without waiting for a profile. A profile of a typical load hides lopsided inputs.
 - Write a new tool only when the execution model is the limit and a patch cannot change it. He first tried to improve StrykerJS with patches, then [built his own](https://zenn.dev/mizchi/articles/introduce-mutator) to run mutants in memory. If you lack a profiler for the platform, build that first.
@@ -30,5 +30,5 @@ Points without a link are our reading of [how he describes his loop](https://zen
 - Good metrics are numbers a machine decides: a benchmark count, peak memory, lint warnings, survivors with a verdict. If it needs taste, the person is called every time.
 - State in the goal what ends it, what may be merged, and what must not change. A day of unattended work once [produced pull requests and merged none](https://x.com/mizchi/status/2133557229857194123). The goal, as he quotes it, asked only for pull requests.
 - Fix the acceptance rule before seeing results. Do not reuse the inputs you tuned on to confirm the gain.
-- Reject a change that also edits the tests, the thresholds, or the oracle.
+- Reject a change that also weakens a test, a threshold, or the oracle. Adding a case is welcome.
 - Watch for a proxy that improves alone. Supporting the 300 most popular packages [hid how much of the standard library was missing](https://x.com/mizchi/status/2135034672891724145).

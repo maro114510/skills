@@ -42,7 +42,7 @@ Search for a coarse test such as "any X exists" that turns a skip off, a cache w
 | [Mutation testing](https://github.com/mizchi/mutator/blob/main/docs/comparison.md) | Unchanged rerun 3 to 6 times faster than StrykerJS | First runs are slower on four of five projects |
 | [Test planner](https://github.com/mizchi/polyproctor/blob/main/docs/kpi.md) | Rerun after a failure 63.1 to 1.9 s | Little to resume when the first run stopped early |
 
-- **Stop early when the output did not change.** A rebuilt stage with the same bytes ends the chain there.
+- **Stop early when the output did not change.** A rebuilt stage with the same bytes ends the chain there, for each later stage whose other inputs are also the same and whose own output still exists.
 - **What you leave out of a key matters as much as what you put in.** Names and positions that cannot affect the result cause needless misses.
 - **A cache can cost more than the work.** Half the layout calls of one dashboard were repeats. A cache made such dashboards 6 to 7% faster and block pages 2.7 to 5.1% slower, and was rejected, because ["the cost is retention, not lookup"](https://github.com/mizchi/crater/blob/main/benchmarks/BASELINE.md).
 - **Prefer pruning to caching when both work.** A bound that is computed fresh cannot go stale.

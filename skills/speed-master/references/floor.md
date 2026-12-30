@@ -11,7 +11,7 @@ Follow one real operation from the user's action to the moment they can use the 
 | Layer | What it does here | Time | Touched | Needed | Who else is running |
 |---|---|---|---|---|---|
 
-- The rows must add up to the measured wait. A remainder is an unknown, so split it until it is small.
+- Follow the longest chain of rows that wait for each other. Those rows add up to the measured wait, and two jobs of 10 seconds side by side are one wait of 10. A remainder is an unknown, so split it until it is small.
 - `Touched` and `Needed` are items or bytes. Their ratio finds waste that a flat profile hides.
 - Small rows count together. Fifteen plugins at 20 ms are a row of 300 ms with one cause: all of them start before the user can read.
 - Ask of every row whether the user's moment waits for it. A row that does not is moved behind that moment, not optimized.
@@ -22,19 +22,19 @@ Now ignore the program. State the answer the user needs in bytes and items, then
 
 1. Measure the primitives here instead of remembering them: read, decompress, parse, compare, one round trip, one process start, one layout of the visible part.
 2. Multiply by what the answer needs, not by what the program touches.
-3. Write the smallest throwaway program that gets the real answer from the raw data, and time it. This is the floor you can defend.
+3. Write the smallest throwaway program that gets the real answer from the raw data, and time it. This is the floor of that design. Another design can be lower: a program that reads all the raw data says nothing about a valid index that already exists.
 
 | Now against the floor | What it means |
 |---|---|
-| Under 2 times | The design is right. Tune, or stop |
+| Under 2 times | This design is nearly used up. Stop if the target is met, else try one that differs in kind |
 | 2 to 10 times | One or two rows of the ledger hold it. Remove them |
-| Over 10 times | The design is wrong for this question. Do not tune it. Draw a new one |
+| Over 10 times | The design is wrong for this question. Unless a cheap fix already meets the target, draw a new one |
 
 When the hot part is a plain loop near its floor, go below the language: how many bytes per second against what memory delivers, whether each step waits for the last one, whether the data is contiguous, how often it crosses a boundary, whether cores are idle.
 
 ## Bold designs
 
-Write at least three designs that differ in kind before choosing, and make one of them abolish the mechanism that is slow. Price each against the floor on paper, then try the cheapest one that could reach the target.
+Write at least three designs that differ in kind before choosing, and make one of them abolish the mechanism that is slow. Price each against the floor on paper, then try the one that could reach the target with the least new state.
 
 | Turn it around | Ask | Case |
 |---|---|---|
