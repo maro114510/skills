@@ -206,7 +206,8 @@ JSON
   {"number": 7, "branch": true, "pull_requests": [{"number": 70, "opened": "00:30", "committed": "07:50", "conflicting": true,
     "checks": {"test": "success"}, "commits": $(earlier_commits 20 3)}]},
   {"number": 8, "branch": true, "pull_requests": [{"number": 80, "opened": "00:30", "committed": "07:50", "conflicting": true,
-    "checks": {"test": "success"}, "commits": $(earlier_commits 70 3)}]},
+    "checks": {"test": "success"},
+    "commits": $(earlier_commits 70 3 | jq -c --argjson checks "$(numbered_checks 101 failure)" '.[2] += {sha: ("3" * 40), checks: $checks}')}]},
   {"number": 9, "branch": true, "pull_requests": [{"number": 90, "opened": "00:30", "committed": "07:50", "conflicting": true,
     "checks": {"test": "success"},
     "commits": $(earlier_commits 2 2 | jq -c --argjson checks "$(numbered_checks 101 failure)" '. + [{sha: ("2" * 40), committed: "07:00", checks: $checks}]')}]},
@@ -267,14 +268,14 @@ JSON
   "checks": $(numbered_checks 150 success), "commits": $(earlier_commits 20 0)}]}]}
 JSON
   # The Issue read that holds nothing, then earlier commits and later checks: no data, a page that does not move on, and an empty page.
-  while IFS='|' read -r read answer; do
+  while IFS='|' read -u 4 -r read answer; do
     rm -rf "${XDG_CACHE_HOME}" "${OE_GITHUB}.answered"
     GH_ANSWER_TO="${read}" GH_ANSWER="${answer}" run --separate-stderr perl -e 'alarm 20; exec @ARGV' bash "${ready}" o/r 1
     echo "${read} answered ${answer}: ${status} ${output}"
     read_failed
     [ "$(grep -c '' "${OE_GITHUB}.answered")" -eq 1 ]
     [ -z "$(find "${XDG_CACHE_HOME}" -type f 2>/dev/null)" ]
-  done <<'ANSWERS'
+  done 4<<'ANSWERS'
 num=5|
 before=|null
 before=|{"nodes":[],"pageInfo":{"hasPreviousPage":true,"startCursor":"1"}}
