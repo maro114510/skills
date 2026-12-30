@@ -69,12 +69,13 @@ def verdicts:
   {case: "a success older than the latest re-run request", rerun_at: "07:30", statuses: [status("success"; "07:20"; "Verifier success on PR #50")], want: "none"},
   {case: "a failure newer than the latest re-run request", rerun_at: "07:30", statuses: [status("failure"; "07:45"; null), status("failure"; "07:20"; null)], want: "failure"};
 
+# Every result is compared as the list of all that the rule printed, so a rule that prints nothing, or twice, fails its case instead of leaving the comparison.
 def wrong($got): "\(.case)\n  wants \(.want // (if .accepted then "no reason" else "a reason \(.says // "")" end) | tojson)\n  gives \($got | tojson)";
 [ (questions | . as $case | [.text | problems_in($case.lang)] as $got
     | {ok: (if .accepted then $got == [] else ($got | length > 0) and ($got | join("\n") | contains($case.says // "")) end), line: wrong($got)}),
-  (bodies | . as $case | (.body | body_with("en"; "Decisions"; (if $case.entry.request then request_note else note end); $case.entry)) as $got
-    | {ok: ($got == .want), line: wrong($got)}),
+  (bodies | . as $case | [.body | body_with("en"; "Decisions"; (if $case.entry.request then request_note else note end); $case.entry)] as $got
+    | {ok: ($got == [.want]), line: wrong($got)}),
   (verdicts | . as $case
-    | (.statuses | verdict_after(if $case.rerun_at then "2027-01-15T\($case.rerun_at):00Z" | fromdateiso8601 else null end)) as $got
-    | {ok: ($got == .want), line: wrong($got)}) ]
+    | [.statuses | verdict_after(if $case.rerun_at then "2027-01-15T\($case.rerun_at):00Z" | fromdateiso8601 else null end)] as $got
+    | {ok: ($got == [.want]), line: wrong($got)}) ]
 | (.[] | select(.ok | not) | .line), "\(length) cases, \(map(select(.ok | not)) | length) differ"

@@ -51,13 +51,13 @@ pauses() {
 
 @test "a wait ends at once for an Issue to start while an agent slot is free, and for a hold whatever runs" {
   # what it shows | arguments | the actions of the first run | exit code
-  while IFS='|' read -r name arguments first code; do
+  while IFS='|' read -u 4 -r name arguments first code; do
     # shellcheck disable=SC2086 # The arguments are words.
     waits "0 ${first}" -- --timeout 1 ${arguments}
     echo "${name}: exit ${status}, ${output}"
     [ "${status}" -eq "${code}" ]
     [ "${output}" = "$(tr ':/' '\t\n' <<<"${first}")" ]
-  done <<'CASES'
+  done 4<<'CASES'
 an Issue to start|--max-agents 3|5:start-owner:no PR yet|0
 as many agents as allowed|--max-agents 2|5:start-owner/6:wait-agent/7:wait-agent/8:start-owner|5
 one agent fewer than allowed|--max-agents 2|5:start-owner/6:wait-agent/7:start-owner/8:start-owner|0

@@ -474,14 +474,14 @@ refused_as_not_a_login() {
   [ ! -e "${tmp}/helper-calls" ]
 
   git config skills.bot "${malformed_login}"
-  while IFS='|' read -r reader; do
+  while IFS='|' read -u 4 -r reader; do
     # shellcheck disable=SC2086 # The reader and its arguments are words.
     run ${reader}
     echo "${reader}: ${output}"
     refused_as_not_a_login
     # Git that ran as the person would print the person's name.
     [ "$(grep -cx owner <<<"${output}")" -eq 0 ]
-  done <<READERS
+  done 4<<READERS
 bot_env_start_in ${clone} maro/x
 require_in ${clone} maro/x
 apply_in ${clone} ${tmp}/fresh

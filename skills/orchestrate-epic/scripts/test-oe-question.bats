@@ -192,11 +192,11 @@ JSON
   cp "${OE_GITHUB}" before.json
 
   # 5 has no hold, 6 an answered one, 7 one that a request already ended, 8 no PR, and 9 only a merged one.
-  while read -r n code; do
+  while read -u 4 -r n code; do
     rerun "${n}"
     echo "Issue ${n}: exit ${status}, ${stderr}"
     [ "${status}" -eq "${code}" ]
-  done <<<$'5 3\n6 3\n7 3\n8 4\n9 4'
+  done 4<<<$'5 3\n6 3\n7 3\n8 4\n9 4'
   rerun 8 "  "
   [ "${status}" -eq 2 ]
 

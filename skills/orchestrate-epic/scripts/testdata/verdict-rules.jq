@@ -38,8 +38,9 @@ def was_cut($whole; $cut):
 
 [cases
   | . as $case
-  | reduce .verdicts[] as [$state, $findings] ($case.body; with_findings($findings; $state; sha; $start; $end; 20000))
-  | . as $got
-  | {case: $case.case, ok: (if $case.want then $got == $case.want else was_cut($case.whole; $case.cut) end), want: ($case.want // "a cut block"), got: $got[:2000]}]
+  # Every result is compared as the list of all that the rule printed, so a rule that prints nothing, or twice, fails its case.
+  | (reduce .verdicts[] as [$state, $findings] ([$case.body]; [.[] | with_findings($findings; $state; sha; $start; $end; 20000)])) as $got
+  | {case: $case.case, ok: (if $case.want then $got == [$case.want] else ($got | length) == 1 and ($got[0] | was_cut($case.whole; $case.cut)) end),
+    want: ($case.want // "a cut block"), got: ($got | tojson[:2000])}]
 | (.[] | select(.ok | not) | "\(.case)\n  wants \(.want | tojson)\n  gives \(.got | tojson)"),
   "\(length) cases, \(map(select(.ok | not)) | length) differ"

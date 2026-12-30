@@ -163,12 +163,12 @@ ISSUES
   head="$(head_of 5)"
 
   # what it shows | Issue | SHA | state | findings | exit code
-  while IFS='|' read -r name n sha state findings code; do
+  while IFS='|' read -u 4 -r name n sha state findings code; do
     run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-verdict.sh" o/r "${n}" "${sha}" "${state}" <<<"${findings}"
     echo "${name}: exit ${status}, ${stderr}"
     [ "${status}" -eq "${code}" ]
     cmp before.json "${OE_GITHUB}"
-  done <<CASES
+  done 4<<CASES
 a SHA that is no longer the head|5|eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee|success|${verified}|4
 an Issue with no open PR|6|$(head_of 6)|success|${verified}|4
 empty findings|5|${head}|failure|   |2
@@ -188,13 +188,13 @@ CASES
   cp "${OE_GITHUB}" before.json
 
   # The list of pull requests, the PR's body, and the write of the body, with what stderr names.
-  while IFS='|' read -r call named; do
+  while IFS='|' read -u 4 -r call named; do
     GH_FAIL="${call}" verdict 5 failure "criterion 1 -> failed: ran it; observed exit 1"
     echo "${call}: exit ${status}, ${stderr}"
     [ "${status}" -eq 1 ]
     holds "${stderr}" "${named}"
     cmp before.json "${OE_GITHUB}"
-  done <<<$'/pulls?|pull request\npulls/50|body\nPATCH|findings'
+  done 4<<<$'/pulls?|pull request\npulls/50|body\nPATCH|findings'
 }
 
 @test "a success that verified something marks the PR ready only when it is the marker's own start and nobody but oe converted the PR" {
@@ -209,14 +209,14 @@ CASES
 10 ${own_start} - {"draft": true, "pushed_during_read": true}
 ISSUES
 
-  while read -r n draft marked; do
+  while read -u 4 -r n draft marked; do
     verdict "${n}" success "${verified}"
     echo "Issue ${n}: exit ${status}, ${output}, ${stderr}"
     [ "${status}" -eq 0 ]
     [ "$(status_of "${n}")" = "oe/verify success Verifier success on PR #${n}0" ]
     [ "$(draft_of "${n}")" = "${draft}" ]
     if [ "${marked}" = refused ]; then holds "${stderr}" "not marking PR #${n}0 ready for review"; else [ -z "${stderr}" ]; fi
-  done <<<$'5 false marked\n6 false already\n7 true refused\n8 true refused\n9 true refused\n10 true refused'
+  done 4<<<$'5 false marked\n6 false already\n7 true refused\n8 true refused\n9 true refused\n10 true refused'
   [ "$(jq -c .marked_ready "${OE_GITHUB}")" = "[50]" ]
 }
 
