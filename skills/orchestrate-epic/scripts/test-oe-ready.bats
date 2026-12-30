@@ -110,7 +110,7 @@ decision_program() {
 @test "the rules give every GitHub state of ready-decisions.jq its action" {
   decision_program >"${BATS_TEST_TMPDIR}/decisions.jq"
 
-  run jq -nr -f "${BATS_TEST_TMPDIR}/decisions.jq"
+  run jq -nr --argjson request_issues "$(<"${BATS_TEST_DIRNAME}/testdata/request-issues.json")" -f "${BATS_TEST_TMPDIR}/decisions.jq"
 
   echo "${output}"
   echo "# ${lines[${#lines[@]} - 1]}" >&3
