@@ -8,8 +8,6 @@ Structural reachability of illegal states stays with the Step 2 checklist; this 
 Never demand a universal glossary, a DDD architecture, or a mechanical rename.
 
 This file extends `domain-master` instead of adding a skill.
-`pr-review-pe` checks a whole diff for business logic, state transitions, and consistency with the PR description, ADRs, project rules, existing patterns, and the project's vocabulary, and `frame-problem` defines the vocabulary before work starts.
-Neither judges the domain model on its own against an independent statement of each rule, so no rule here repeats theirs.
 
 ## 1. Establish the Evidence
 

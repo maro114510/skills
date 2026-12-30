@@ -499,6 +499,16 @@ $(marker owner 07:20)" '[{"by": "OWNER", "at": "07:40", "body": "<!-- oe:request
   [ "$(action_of_5)" = start-owner ]
 }
 
+@test "a re-run request newer than a request withdraws it, so the head gets a Verifier and no Owner" {
+  issue "${criteria_body}" '[{"by": "OWNER", "at": "07:30", "body": "<!-- oe:request -->\nRename the flag"}, {"by": "OWNER", "at": "07:40", "body": "<!-- oe:question -->\nDecision: x"}]' '[]'
+  [ "$(action_of_5)" = wait-answer ]
+
+  jq '.issues[0].comments += [{by: "OWNER", at: "07:50", body: "<!-- oe:rerun -->\nJudge it as it is"}]' "${OE_GITHUB}" >"${OE_GITHUB}.new"
+  mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+
+  [ "$(action_of_5)" = start-verifier ]
+}
+
 @test "a request resets the repair cap of commits with a failed check" {
   jq -n '{issues: [{number: 5, branch: true,
     pull_requests: [{number: 50, opened: "07:00", committed: "07:40", pushed: "07:40", checks: {test: "failure"},

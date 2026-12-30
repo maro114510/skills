@@ -117,11 +117,13 @@ body="$(gh api "repos/${repo}/pulls/${pr}" --jq '.body // ""' 2>"${err}")" ||
 updated="$(jq -rn --arg body "${body}" --arg findings "${findings}" --arg state "${state}" --arg sha "${sha}" \
   --arg start "$(record_marker findings)" --arg end "$(record_marker findings-end)" --argjson cap "${findings_cap}" '
   ($body | if test("\r\n") then "\r\n" else "\n" end) as $nl
-  # The body without any earlier block; a start marker whose end marker is gone drops the rest of the body.
-  | (reduce ($body | split($nl)[]) as $line ({out: [], in: false};
-      if .in then (if $line == $end then .in = false else . end)
-      elif $line == $start then .in = true
-      else .out += [$line] end) | .out | join($nl) | sub("\\s+$"; "")) as $rest
+  # The body without any earlier block. held is the text since a start marker, dropped only once its end marker
+  # is read, so a start marker whose end marker is gone costs no text a person wrote.
+  | (reduce ($body | split($nl)[]) as $line ({out: [], held: []};
+      if $line == $start then .out += .held | .held = [$line]
+      elif .held == [] then .out += [$line]
+      elif $line == $end then .held = []
+      else .held += [$line] end) | .out + .held | join($nl) | sub("\\s+$"; "")) as $rest
   | [$findings | split("\n")[] | sub("\r$"; "")
       | select(test("->\\s*unconfirmed([^[:alnum:]_]|$)") or ($state == "failure" and test("->\\s*failed:")))
       # Defangs what would take effect: a reference after a closing keyword, a mention, and an oe marker.

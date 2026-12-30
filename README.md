@@ -16,7 +16,7 @@ Each install below resolves a release the owner has already run. The owner runs 
 
 ### APM
 
-APM is the recommended route. [APM](https://github.com/microsoft/apm) installs every skill and both agents into Claude Code, Codex, and OpenCode with one command.
+APM is the recommended route. [APM](https://github.com/microsoft/apm) installs every skill into Claude Code, Codex, and OpenCode with one command.
 
 It resolves the newest release within the major version its range names.
 
@@ -50,9 +50,7 @@ npx --yes skills add 'maro114510/skills#v1.2.0' --agent claude-code --skill '*' 
 | `diagram-conventions` | Create or review a diagram in the right type's notation without adding or dropping meaning. |
 | `discussion` | Post, comment on, rewrite, record a decision on, and close a Discussion with its one template. |
 | `domain-master` | Review domain model and state-transition code for illegal states that bypass validation and for names or operations that misstate the business rules. |
-| `extreme-compact` | Compact writing down to its essential point without changing its meaning. |
 | `feature-verify` | Check a merged feature by having a fresh agent run the product, then close its Verification Issue, file a repair, or ask the owner. |
-| `frame-problem` | Frame a vague problem before implementation and converge on a direction. |
 | `implement` | Implement a change with quality first: ground it in the repository, test it, and self-review it before push. |
 | `locate` | Find the local worktree, branch, and current state for a pull request or Issue URL before working on it. |
 | `logistics-master` | Question a logistics or warehousing requirement or design from the shipper side, and route each open point to the source that settles it. |
@@ -61,12 +59,7 @@ npx --yes skills add 'maro114510/skills#v1.2.0' --agent claude-code --skill '*' 
 | `orchestrate-epic` | Turn an Epic's child Issues into verified PRs in dependency order, leaving every merge to a human. |
 | `payments-master` | Question an e-commerce payment requirement or design from the merchant side, and route each open point to the source or counterparty that settles it. |
 | `pick-next` | Pick what to work on next in the current repository, and say what waits on you and what is blocked; optionally list open Discussions. |
-| `pr-doc-review-pe` | Review design documents from a Principal Engineer perspective. |
-| `pr-review-pe` | Review code diffs from a Principal Engineer perspective. |
-| `shakedown` | Generate a pre-release QA runbook from a diff or design document. |
-| `skill-cleaner` | Audit and slim down skill definitions. |
+| `pr-doc-review-pe` | Decide whether to approve a design document, starting from whether to do it at all, and what to ask its author. |
 | `tear-down` | Blank-slate red-team a plan or design instead of defending or polishing it. |
-| `why-man` | Challenge assumptions with higher-level Why questions. |
 
 `shared` is not a skill; `skills/shared` holds files that several skills use.
-
