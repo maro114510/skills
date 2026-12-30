@@ -3,13 +3,13 @@
 # Helpers for tests that run oe start, whose watcher outlives the call: a fake harness, waiting, and cleanup.
 # A suite loads this file, calls fake_harness in setup with $tmp set, and calls stop_watchers in teardown.
 
-# Puts testdata/fake-agent.sh on PATH as claude, opencode, and dsh, and clears every harness variable,
+# Links testdata/fake-agent.sh into ${tmp}/bin as claude, opencode, and dsh, and clears every harness variable,
 # so a test sets only the harness it needs and the caller's harness never decides which agent runs.
+# A test that puts a file of its own at one of these paths removes the link first, because a write goes through it into the repository.
 fake_harness() {
   local name
   for name in claude opencode dsh; do
-    cp "${BATS_TEST_DIRNAME}/testdata/fake-agent.sh" "${tmp}/bin/${name}"
-    chmod +x "${tmp}/bin/${name}"
+    ln -s "${BATS_TEST_DIRNAME}/testdata/fake-agent.sh" "${tmp}/bin/${name}"
   done
   unset CLAUDECODE CLAUDE_CODE_SESSION_ID OPENCODE OPENCODE_SESSION_ID DSH_SESSION_ID
   unset OE_AGENT_LIMIT OE_WATCH_INTERVAL OE_KILL_GRACE OE_END_RETRY_WINDOW OE_END_RETRY_INTERVAL OE_START_WAIT

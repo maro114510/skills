@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The perl of a test where the agent never gets as far as its own process group: the launch of the agent becomes a
+# process that stays in the watcher's group and works outside the worktree. Every other call runs perl.
+[[ "$*" != *dangerously* ]] || { cd / && exec /bin/sleep 1000; }
+exec /usr/bin/perl "$@"

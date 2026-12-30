@@ -1,2 +1,2 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Finds no process, so only the process group can stop the agent.
