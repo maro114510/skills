@@ -13,8 +13,10 @@ Find the performance problem that matters, remove its cause with the simplest so
 
 ## 1. Goal
 
-Say in one sentence which wait or cost will shrink, for whom, and to what. Without a number from the person, aim for 10 times. Measure that moment itself, now.
+Say in one sentence which wait or cost will shrink, for whom, and to what. Without a number from the person, aim for 10 times. Measure that moment itself, now, as the median of several runs.
 When they name something that feels slow, that is the goal. Do not answer it with a different number, such as its share of the day.
+
+Set the scope yourself and write it down. The cases they named carry the target, the slowest of them included. When they named none, take the project's own sample and the slowest way people use it. A case at the edge gets its own number in the answer, not an argument about whether it counts.
 
 ## 2. Problem
 
@@ -30,13 +32,13 @@ Then count at the suspect, because a profile shows time but not waste:
 - Is it computing, or waiting for a disk, a network, a lock, a timer, or a process to start?
 - Does it copy, convert, or cross a boundary once per item? Do cores sit idle? Is a cache there and never hit?
 
-Prove the cause before solving it: take it away in a disposable copy and see whether the wait goes with it. If it does not, it was not the problem, however bad it looks.
+Prove the cause before solving it: take it away in a disposable copy inside the folder you work in, even if that means sketching the solution there, and see whether the wait goes with it. If it stays, that was not the problem, however bad it looks. If part of it stays, there is a second cause.
 
 ## 3. Simplest essential solution
 
-Ask in this order, and stop at the first answer that reaches the goal.
+Ask in this order, and stop at the first answer that reaches the goal. After that, a line or two that removes the next cause is welcome, a new mechanism is not.
 
-1. **Does this work need to happen?** Remove the step, the request, the output nobody reads.
+1. **Does this work need to happen?** Remove the step, the request, the output nobody reads. When the project itself says that nobody uses it, that is your permission: remove it rather than speed it up, and open your answer with that and the way to bring it back, which is the removed code itself where there is no version control. When you only suspect it, ask.
 2. **Does it need this much?** Only what is seen, only what changed, once instead of per item.
 3. **Is there something that already does it?** A setting, a built-in, a shortcut that is switched off.
 4. **What if it worked the other way round?** Start from the end, drop the index, do it before anyone asks. See [floor.md](references/floor.md).
@@ -47,9 +49,9 @@ If it needs a paragraph to explain, look once more at the first question.
 
 ## 4. Done
 
-Carry it out. A proposal is not a result. Only when asked just why something is slow, stop at the proven cause, name the solution, and change nothing.
+Carry it out. A proposal is not a result. When the question is why and no change was asked for, stop at the proven cause, name the solution, delete the copy, and change nothing.
 
-- Try it in the copy, compare the results with the old ones, then bring it to the real place. [proof.md](references/proof.md) has the checks for caches, second paths, and concurrency.
+- Try it in the copy, compare the results with the old ones, then bring it to the real place and delete the copy, backups, and scratch files. [proof.md](references/proof.md) has the checks for caches, second paths, and concurrency.
 - Measure the moment from step 1 again. If the person would not notice, take the change out, even when some inner number improved 10 times.
 - Not there yet? Go back to step 2. The problem has moved.
 
@@ -57,7 +59,7 @@ Then say how long the wait was and is, what was removed, and what still stands i
 
 ## Ask first
 
-A different result, weaker durability, an older answer, a new dependency, or anything that cannot be undone or that others share. Never replay writes against data that others use.
+A different result that somebody uses, weaker durability, an older answer than the documents promise, a new dependency, or anything that cannot be undone or that others share. Never replay writes against data that others use.
 
 ## Seen in practice
 
