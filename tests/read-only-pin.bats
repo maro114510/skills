@@ -28,28 +28,10 @@ setup() {
   git -C "${repo}" -c user.name=t -c user.email=t@t commit -q -m init
   echo "- What changed: the pin" >"${BATS_TEST_TMPDIR}/note.md"
 
-  # One stub for every CLI. It answers the help probes both scripts run before the session, and records
-  # the argv, the OpenCode config, and the DSH overlay that the session was launched with.
+  # One stub for every CLI, linked to a tracked file, because macOS scans each new executable before its first run.
   bin="${BATS_TEST_TMPDIR}/bin"
   mkdir -p "${bin}"
-  cat >"${bin}/stub" <<'EOF'
-#!/bin/sh
-case "$*" in
-"run --help") echo '      --standalone   run in a private server'; exit 0 ;;
-"--help") echo '      --patch <path>  extra patch-list overlay'; exit 0 ;;
-esac
-printf '%s\n' "$@" >"${CAPTURE}.args"
-printf '%s' "${OPENCODE_CONFIG_CONTENT:-}" >"${CAPTURE}.config"
-p=
-for a; do
-  [ "${p}" = --patch ] && cp "${a}" "${CAPTURE}.pin"
-  p="${a}"
-done
-cat >/dev/null
-echo "REVIEW_VERDICT: none"
-EOF
-  chmod +x "${bin}/stub"
-  for cli in claude codex opencode dsh; do ln -s stub "${bin}/${cli}"; done
+  for cli in claude codex opencode dsh; do ln -s "${BATS_TEST_DIRNAME}/testdata/fake-review-cli.sh" "${bin}/${cli}"; done
 }
 
 # launch <describe|self-review> <harness>: runs the script against the stub, leaving what the session
