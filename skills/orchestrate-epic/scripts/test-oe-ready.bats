@@ -4,7 +4,7 @@
 # - The rules: testdata/ready-decisions.jq holds one case for each state the rules in oe-ready.jq tell apart, and one jq start decides them all.
 #   Add a case there for anything a GitHub response alone decides.
 # - The script: the other tests run oe ready whole, for what only that shows, which is its arguments, exit codes, reads, pages, cache, and printed commands.
-#   Each writes the GitHub state it needs as JSON, and testdata/fake-gh.sh stands in for gh and answers every read from that state.
+#   Each writes the GitHub state it needs as JSON, and testdata/path/gh stands in for gh, and testdata/fake-gh.sh answers every read from that state.
 #   One run shows as many facts as fit one state, because a run starts dozens of processes.
 # - testdata/fake-github.jq lists every field of the state and its default.
 # - Every test runs at 08:00 on the same day, so a working marker started at 02:00 or earlier has expired.
@@ -16,9 +16,7 @@ setup() {
   export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
   export OE_STATE_DIR="${BATS_TEST_TMPDIR}/state"
   oe="${BATS_TEST_DIRNAME}/oe"
-  mkdir -p "${BATS_TEST_TMPDIR}/bin"
-  answer_first '' ''
-  export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+  export PATH="${BATS_TEST_DIRNAME}/testdata/path:${PATH}"
   export OE_GITHUB="${BATS_TEST_TMPDIR}/github.json"
   # A person's own git config never changes what oe ready reads, such as skills.oe.markReady.
   export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig"
@@ -35,15 +33,6 @@ setup() {
 # Saves the GitHub state from stdin.
 github() {
   cat >"${OE_GITHUB}"
-}
-
-# Makes gh the fake one, except that it answers a call whose arguments contain $1 with the output of the command $2,
-# adding a line to answered for each. An empty $1 leaves every call to the fake.
-answer_first() {
-  local case_line=""
-  [ -z "$1" ] || case_line="case \"\$*\" in *'$1'*) echo >>'${BATS_TEST_TMPDIR}/answered'; $2; exit 0 ;; esac"
-  printf '#!/usr/bin/env bash\n%s\nsource "%s/testdata/fake-gh.sh"\n' "${case_line}" "${BATS_TEST_DIRNAME}" >"${BATS_TEST_TMPDIR}/bin/gh"
-  chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
 }
 
 # Prints the action that oe ready gave the Issue numbered $1.
@@ -274,12 +263,11 @@ JSON
   github <<<"{\"issues\": [$(every_read 5)]}"
   # The Issue read that holds nothing, then earlier commits and later checks: no data, a page that does not move on, and an empty page.
   while IFS='|' read -r read answer; do
-    rm -rf "${XDG_CACHE_HOME}" answered
-    answer_first "${read}" "echo '${answer}'"
-    run --separate-stderr perl -e 'alarm 20; exec @ARGV' bash "${oe}" ready o/r 1
+    rm -rf "${XDG_CACHE_HOME}" "${OE_GITHUB}.answered"
+    GH_ANSWER_TO="${read}" GH_ANSWER="${answer}" run --separate-stderr perl -e 'alarm 20; exec @ARGV' bash "${oe}" ready o/r 1
     echo "${read} answered ${answer}: ${status} ${output}"
     read_failed
-    [ "$(grep -c '' answered)" -eq 1 ]
+    [ "$(grep -c '' "${OE_GITHUB}.answered")" -eq 1 ]
     [ -z "$(find "${XDG_CACHE_HOME}" -type f 2>/dev/null)" ]
   done <<'ANSWERS'
 num=5|
@@ -290,7 +278,6 @@ after=|null
 after=|{"nodes":[{"__typename":"StatusContext","context":"lint","state":"SUCCESS","createdAt":"2027-01-15T07:20:00Z"}],"pageInfo":{"hasNextPage":true,"endCursor":"100"}}
 ANSWERS
 
-  answer_first '' ''
   github <<'JSON'
 {"issues": [{"number": 5, "branch": true, "comments": [{"by": "OWNER", "at": "07:20", "body": "<!-- oe:question -->\nWhich option?"}], "older_comments": 150}]}
 JSON

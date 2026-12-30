@@ -9,6 +9,8 @@
 # - While the file GH_FAIL_WHILE names holds a line, a call whose arguments contain the file's first line fails as for GH_FAIL,
 #   so a test ends an outage at a point it controls, even for a process that read its environment earlier.
 # - A call whose arguments contain GH_HANG returns nothing for 30 seconds, far past any read limit a test sets, as if GitHub never answered.
+# - A call whose arguments contain GH_ANSWER_TO succeeds with the text GH_ANSWER, as if GitHub had sent that,
+#   and adds a line to $OE_GITHUB.answered, so a test sees how often it was asked.
 # - OE_GITHUB_NEXT, when set, names a state file that replaces the state at the second Epic read.
 #   It models GitHub changing between two oe ready runs, at a point the test controls.
 # - GH_FAIL_EPIC_READ=N fails only the Nth Epic read, as if GitHub were down for one oe ready run.
@@ -62,6 +64,11 @@ fi
 if [[ -n "${GH_FAIL_WHILE:-}" && -s "${GH_FAIL_WHILE}" && "${args}" == *"$(head -n1 "${GH_FAIL_WHILE}")"* ]]; then
   echo "gh: HTTP 502" >&2
   exit 1
+fi
+if [[ -n "${GH_ANSWER_TO:-}" && "${args}" == *"${GH_ANSWER_TO}"* ]]; then
+  echo >>"${OE_GITHUB}.answered"
+  printf '%s\n' "${GH_ANSWER}"
+  exit 0
 fi
 if [[ -n "${GH_HANG:-}" && "${args}" == *"${GH_HANG}"* ]]; then
   exec sleep 30
