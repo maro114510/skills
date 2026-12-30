@@ -2,6 +2,7 @@
 # Tests for oe verdict.
 #
 # - The tests run on the state that testdata/record-helpers.bash describes, where Issue N has PR N0, whose head head_of prints.
+# - testdata/verdict-rules.jq holds the cases that the PR body and the findings alone decide, and one jq start decides them all.
 # - What oe ready makes of a verdict is what testdata/ready-decisions.jq covers. One test here shows that it reads the status oe verdict writes.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
@@ -66,10 +67,22 @@ verifier_worktree() {
 
 verified="criterion 1 -> [behavior] ran it; observed ok"
 
+@test "the rules give every case of verdict-rules.jq its PR body" {
+  # shellcheck source=skills/orchestrate-epic/scripts/oe-config.sh
+  source "${BATS_TEST_DIRNAME}/oe-config.sh"
+
+  run jq -nr --arg start "$(record_marker findings)" --arg end "$(record_marker findings-end)" \
+    "$(cat "${BATS_TEST_DIRNAME}/oe-verdict.jq" "${BATS_TEST_DIRNAME}/testdata/verdict-rules.jq")"
+
+  echo "${output}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" =~ ^[1-9][0-9]*\ cases,\ 0\ differ$ ]]
+}
+
 @test "the status says what a verdict verified, only the lines a person must see go into the PR body, and only a full read marks a draft ready" {
   verifier_worktree "${own_start}"
   issues_with_prs <<ISSUES
-5 ${own_start} - {"draft": true}
+5 ${own_start} - {"draft": true, "body": "Closes #5\\n\\n<!-- oe:findings -->\\nan old finding\\n<!-- oe:findings-end -->"}
 6 ${own_start} - {"draft": true}
 7 ${own_start} - {"draft": true}
 8 ${own_start} - {"draft": true}
@@ -83,7 +96,8 @@ criterion 2 -> unconfirmed: a person must look at the screen"
   [ "$(status_of 5)" = "oe/verify success Verifier success on PR #50, but 1 criterion is unconfirmed" ]
   holds "$(findings_block 5)" "success on $(head_of 5)"
   holds "$(findings_block 5)" "criterion 2 -> unconfirmed: a person must look at the screen"
-  run -1 grep 'criterion 1' < <(pr_body 5)
+  run -1 grep 'criterion 1\|an old finding' < <(pr_body 5)
+  [ "$(pr_body 5 | head -n 1)" = "Closes #5" ]
   [ "$(draft_of 5)" = false ]
 
   verdict 6 success "criterion 1 -> manual: needs a person to look at the screen
@@ -109,100 +123,16 @@ criterion 2 -> [behavior] ran it; observed ok"
   [ "$(status_of 9)" = "oe/verify failure Verifier failure on PR #90" ]
   [ "$(draft_of 9)" = true ]
 
+  # The status counts the lines that the size cap cut from the block too.
+  verdict 9 success "$(for i in {1..200}; do printf 'criterion %d -> unconfirmed: blocked by %0300d\n' "${i}" 0; done)
+criterion 201 -> [behavior] ran it; observed ok"
+  [ "${status}" -eq 0 ]
+  [ "$(status_of 9)" = "oe/verify success Verifier success on PR #90, but 200 criteria are unconfirmed" ]
+  holds "$(findings_block 9)" " more lines were cut to fit the PR body."
+
   # No verdict posts a comment or leaves a file on this host.
   [ "$(jq '[.issues[] | .comments[]?, .pull_requests[].comments[]?] | length' "${OE_GITHUB}")" -eq 0 ]
   [ ! -e "${OE_STATE_DIR}" ]
-}
-
-@test "lines past the size cap are cut whole, and the status still counts them" {
-  issues_with_prs <<<'5 - - {}'
-  padding="$(printf '%0300d' 0)"
-  long="$(for i in {1..200}; do echo "criterion ${i} -> unconfirmed: tried nothing; blocked by ${padding}"; done)"
-
-  verdict 5 success "criterion 0 -> [behavior] ran it; observed ok
-${long}"
-
-  [ "${status}" -eq 0 ]
-  [ "$(status_of 5)" = "oe/verify success Verifier success on PR #50, but 200 criteria are unconfirmed" ]
-  block="$(findings_block 5)"
-  [ "${#block}" -lt 30000 ]
-  grep -q "^criterion 1 -> unconfirmed: tried nothing; blocked by ${padding}\$" <<<"${block}"
-  run -1 grep '^criterion 200 ' <<<"${block}"
-  grep -Eq '^[1-9][0-9]* more lines were cut' <<<"${block}"
-}
-
-@test "each verdict replaces the block of the one before, and keeps the rest of the body" {
-  issues_with_prs <<<'5 - - {"body": "Closes #5"}'
-
-  verdict 5 failure "criterion 1 -> failed: ran it; observed exit 1"
-  [ "${status}" -eq 0 ]
-  [ "$(status_of 5)" = "oe/verify failure Verifier failure on PR #50" ]
-  holds "$(findings_block 5)" "failure on $(head_of 5)"
-  holds "$(findings_block 5)" "criterion 1 -> failed: ran it; observed exit 1"
-
-  verdict 5 failure "criterion 2 -> failed: ran it; observed exit 3"
-  [ "${status}" -eq 0 ]
-  [ "$(pr_body 5 | grep -c '^<!-- oe:findings -->$')" -eq 1 ]
-  holds "$(findings_block 5)" "criterion 2 -> failed: ran it; observed exit 3"
-  run -1 grep 'criterion 1' < <(pr_body 5)
-  [ "$(pr_body 5 | head -n 1)" = "Closes #5" ]
-
-  verdict 5 success "${verified}"
-  [ "${status}" -eq 0 ]
-  [ "$(pr_body 5)" = "Closes #5" ]
-}
-
-@test "a block that lost its end marker costs no text, whatever verdicts follow it" {
-  kept="Closes #5
-
-<!-- oe:findings -->
-an old finding
-
-Deploy the migration first.
-
-<!-- oe:owner-notes -->
-Watch the queue."
-  issues_with_prs <<<"5 - - $(jq -nc --arg body "${kept}" '{body: $body}')"
-
-  verdict 5 success "${verified}"
-  [ "${status}" -eq 0 ]
-  [ "$(pr_body 5)" = "${kept}" ]
-
-  verdict 5 failure "criterion 1 -> failed: ran it; observed exit 1"
-  [ "${status}" -eq 0 ]
-  body="$(pr_body 5)"
-  [ "${body#"${kept}"}" != "${body}" ]
-  holds "${body}" "criterion 1 -> failed: ran it; observed exit 1"
-
-  verdict 5 success "${verified}"
-  [ "${status}" -eq 0 ]
-  [ "$(pr_body 5)" = "${kept}" ]
-}
-
-@test "a criterion quoting a closing keyword, a mention, a task item, or the end marker appears in the block in a form that takes no effect" {
-  issues_with_prs <<<'5 - - {}'
-  end_marker="<!-- oe:findings-end -->"
-
-  verdict 5 failure "Closes #1 -> failed: ran it; observed open
-@alice approves -> failed: ran it; observed none
-- [ ] the box is checked -> failed: ran it; observed unchecked
-${end_marker} stays -> failed: ran it; observed gone
-\`\`\`\` fence -> failed: ran it; observed broken"
-
-  [ "${status}" -eq 0 ]
-  body="$(pr_body 5)"
-  [ "$(grep -c '^<!-- oe:findings -->$' <<<"${body}")" -eq 1 ]
-  # The end marker the criterion quotes is not one: only the block's own ends the block.
-  [ "$(grep -c -- "${end_marker}" <<<"${body}")" -eq 1 ]
-  [ "$(tail -n 1 <<<"${body}")" = "${end_marker}" ]
-  run -1 grep -Ei '(close[sd]?|fix(e[sd])?|resolve[sd]?):?[[:space:]]+#[0-9]' <<<"${body}"
-  run -1 grep '@alice' <<<"${body}"
-  # Every quoted line sits inside one fenced code block, so no line renders as a task item.
-  fence="$(grep -E '^`{3,}' <<<"${body}" | head -n 1)"
-  [ "${#fence}" -gt 4 ]
-  inside="$(awk -v f="${fence}" '$0 == f { n++; next } n == 1' <<<"${body}")"
-  [ "$(grep -c -- '-> failed:' <<<"${inside}")" -eq 5 ]
-  [ "$(grep -c -- '-> failed:' <<<"${body}")" -eq 5 ]
 }
 
 @test "oe ready reads the verdict on the head it was given for, and none on a head pushed after it" {
