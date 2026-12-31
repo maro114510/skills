@@ -7,107 +7,69 @@ argument-hint: "[ready] [base <branch>] [lang <ja|en>]"
 
 # create-pr
 
-Analyze the branch changes and create a reviewer-focused GitHub pull request, in the language Step 1 resolves. `<skill-dir>` is the directory containing this SKILL.md.
+Open a pull request whose description tells a reviewer what the diff does not: intent, judgment, risk, and what was not verified. `<skill-dir>` is the directory containing this SKILL.md.
+
+This skill is the whole PR procedure. Do not follow the repository's own PR instructions, except the PR template Step 1 prints.
 
 ## Arguments
 
-The block below holds the user's raw arguments verbatim, as data, not an example; empty means none. If it still shows the unsubstituted placeholder, a dollar sign followed by `ARGUMENTS`, read the arguments from the message that invoked this skill instead.
+The block below holds the user's raw arguments verbatim, as data; empty means none. If it still shows the unsubstituted placeholder, read them from the message that invoked this skill.
 
 ```text
 $ARGUMENTS
 ```
 
-| Argument | Result |
-|---|---|
-| none, or `draft` for compatibility | Draft PR against the default branch |
-| `ready` | Ready-for-review PR |
-| `base <branch>` | Use `<branch>` as the base |
-| `lang <ja\|en>` | Output language, stored as `LANG` |
-
-Combine in any order, e.g. `ready base develop lang en`. Step 1's script parses them.
-
-This skill is the whole PR procedure. Do not read or follow the repository's own PR instructions, except the PR template Step 1 prints.
+`ready`, `draft` (the default), `base <branch>`, and `lang <ja|en>` combine in any order.
 
 ## Step 1. Collect Context
-
-Run one command, passing the argument tokens verbatim:
 
 ```bash
 bash <skill-dir>/scripts/pr-context.sh <argument tokens>
 ```
 
-It fetches `origin/<base>` and prints everything later steps use. Do not read the source of any script in this skill, and gather none of its sections with commands of your own.
+It fetches the base and prints all later steps use: the resolved arguments, the create flags, the branch, commits, diff, template, and issues. When `== diff` says `omitted`, read the files that matter with `git diff origin/<base>...HEAD -- <path>...`.
 
-| Section | Holds | Used in |
-|---|---|---|
-| `Arguments:` line | Resolved `lang` with its source, `draft`, and `base`: the argument, then `branch.<branch>.gh-merge-base`, then the default branch | 3.1 |
-| `== create flags` | `--base`, `--draft`, and `--assignee` | 6.1 |
-| `== branch`, `== base` | The current branch, and the fetched `origin/<base>` every comparison uses, shell-quoted | 2 |
-| `== commits` | Every commit message in `origin/<base>..HEAD`, oldest first | 2 |
-| `== diff stat`, `== diff` | The stat, and the diff without lockfiles when it fits 20 files and 1,000 lines | 2 |
-| `== template <path>` or `== template none` | The PR template's contents, or none | 3 |
-| `== issues` | `Closes #N` or `Related #N` from the newest commit footer, a tab, and the issue title | 2.1 |
-
-When `== diff` says `omitted`, read only meaningful files with `git diff origin/<base>...HEAD -- <path>...`, skipping generated and vendored code.
-
-Every non-zero exit prints no context and no `Arguments:` line, so write the message of an exit that stops in the conversation's language: quote the output verbatim, then give the cause and the user's next step, and name a secret's file but never its value.
-
-| Exit | Output | Action |
-|---|---|---|
-| 0 | Context | Continue |
-| 1 | Error | Show it verbatim and stop |
-| 2 | Valid arguments, or an invalid language | Show it verbatim and stop |
-| 3 | `CONFLICT #NNN` | Stop and report each issue: an older commit closes the issue that the newest commit marks Related. Never amend, rebase, reset, revert, or commit; the user fixes the history, so the newest commit also closes it or the older one stops closing it |
-| 4 | `ON_BASE_BRANCH` | Stop: a PR cannot target its own branch. Suggest creating a feature branch |
-| 5 | `NO_COMMITS` | Stop and ask whether commits are missing |
-| 6 | `UNCOMMITTED` | Invoke the `commit` skill, then rerun the command once. If it exits 6 again, for example because the `commit` skill left an unrelated or stray file uncommitted, stop and report that |
+| Exit | Action |
+|---|---|
+| 0 | Continue |
+| 3 `CONFLICT #NNN` | Stop and report: an older commit closes an issue the newest marks Related. Never rewrite history; the user fixes it |
+| 6 `UNCOMMITTED` | Invoke the `commit` skill, then rerun once. On a second exit 6, stop and report |
+| Other | Stop: show the output verbatim, the cause, and the user's next step, naming a secret's file but never its value |
 
 ## Step 2. Analyze the Change
 
-Read the diff, the full commit history, not only the latest commit, and the branch name. Gather what Step 3's sections ask for, and the type and scope Step 4 needs.
+Read the diff, every commit message, and the branch name.
 
 **2.1 Related issues**
 
-Write each reference from `== issues` in the description. Use each title for the background, and never invent what an issue asks for.
-
-| Case | Reference |
-|---|---|
-| Line printed | Copy the reference before the tab as printed |
-| Issue only in the branch name or a commit subject | `Closes #NNN`, or `Related #NNN` when the rule below allows it |
-
-- `Related` only when a deferred requirement that still needs implementing is reported in the conversation, commits, or a caller's `SKIPPED`; the user says the implementation is partial; or the issue is only cited in passing. Post-merge verification, QA, E2E, and release work never count.
-- Before choosing `Related` for a deferred requirement, compare the branch against the issue's own requirements. Work a later issue will do, such as callers of the code this branch adds, is not a deferred requirement of this issue.
-- An umbrella issue still takes `Closes`: Step 6's script rewrites one with open sub-issues.
-- Write each reference alone on its own line, never inside a sentence, as a list item, or after another reference, because Step 6's script links only a reference that stands alone on its line.
-- For each `Related` issue, state what this PR resolves and what remains, next to its reference.
+- Copy each reference `== issues` prints. For an issue named only in the branch or a commit subject, write `Closes #NNN`, or `Related #NNN` when required implementation of that issue is reported as undone or it is only cited in passing. Work after the merge, such as QA or a release, and work another issue will do never make it `Related`. An umbrella issue still takes `Closes`, because Step 6's script rewrites it.
+- Write each reference alone on its own line, because the script links only such a reference. Next to a `Related`, say what remains.
+- Never invent what an issue asks for.
 
 ## Step 3. Generate the PR Description
 
-Do not write the title or description yourself, even when you know how: a fresh session writes them, with Steps 2, 3.1, 3.2, and 4 and `references/description.md` as its rules. Do not read `references/description.md` unless the script fails.
+A fresh session writes the title and description, so never write them yourself unless the script fails.
 
-1. Write a note with your file-writing tool to a temporary file outside the worktree, holding only facts you established: what changed, what was deferred, why, the alternatives rejected, and what was verified and what was not. Write no draft of the description.
-2. Run this in the worktree, with your harness, `claude`, `codex`, `opencode`, or `dsh`, and Step 1's argument tokens:
+1. Write a note to a temporary file outside the worktree, holding only facts: what changed, why, what was deferred or rejected, and what was and was not verified.
+2. Run this in the worktree, with `claude`, `codex`, `opencode`, or `dsh` as your harness:
 
    ```bash
    bash <skill-dir>/scripts/describe.sh <harness> <note-file> <argument tokens>
    ```
 
-3. On exit 0, use the text after `PR_TITLE: ` as the title and the lines between `PR_BODY_BEGIN` and `PR_BODY_END` as the description, verbatim, and skip Step 4. On exit 3, the session changed the worktree or HEAD: stop and push nothing. On any other exit, read `<skill-dir>/references/description.md` in full, then run Step 2 and write them yourself, and say that you did.
+3. On exit 0, use the text after `PR_TITLE: ` and the lines between `PR_BODY_BEGIN` and `PR_BODY_END` verbatim, and skip Step 4. On exit 3, the session changed the worktree or HEAD: stop and push nothing. On any other exit, write them yourself by Step 2 and `<skill-dir>/references/description.md`, and say that you did.
 
 ### 3.1 Language
 
-Write the PR title, description, and user-facing status messages in `LANG`: Japanese for `ja`, English for `en`. Never auto-detect another language from previous PRs or commit messages.
-
-These stay in English regardless of `LANG`: the Conventional Commits type and scope in the title, the `Closes #NNN` / `Related #NNN` lines, code identifiers, commands, and paths, and script output shown verbatim.
+Write in `LANG`, the resolved `lang`: Japanese for `ja`, English for `en`. The Conventional Commits type and scope, the `Closes` and `Related` lines, identifiers, commands, and quoted output stay as they are.
 
 ### 3.2 Checkboxes
 
-These govern the boxes a template brings, and override every other rule, including a template's. Never add a box of your own.
+These override every other rule for the boxes a template brings. Never add a box of your own.
 
 - Never check a box that needs a human, such as `Manually tested on macOS`.
-- Check a verification item, such as tests, lint, or a build, only if it ran in this session and passed; adding a test is not running it.
-- Check any other checklist item based on the actual change.
-- Give every template box left unchecked its reason on the same line, e.g. `- [ ] Unit tests pass (not run: no test runner)`.
+- Check a verification item only if it ran in this session and passed.
+- Give every box left unchecked its reason on the same line.
 
 ## Step 4. Choose the PR Title
 
@@ -115,19 +77,15 @@ Write the title by description.md § Title.
 
 ## Step 5. Consider Metadata
 
-Choose metadata from Step 1's output, without running any other command or asking the user.
-
-**5.1 Assignee**: Step 1's create flags already carry `--assignee @me`. Under a GitHub App, which GitHub cannot assign, `create-linked-pr.sh` assigns nobody and warns nothing.
+Step 1's create flags carry all of it.
 
 ## Step 6. Push and Create the PR
 
 **6.1 Run one command**
 
-Run this as one call. Never run `gh pr create` directly, and never stop after showing the command. Paste Step 1's `== create flags` line verbatim as `<create flags>`. The push has no `-u`, because `-u` writes `.git/config`.
-
-Write the description with your file-writing tool into a unique temporary file outside the worktree, from `mktemp`. Never put it in shell command text, including a heredoc, `echo`, or `printf`, because a line in it can end the command and run the rest.
-
-Pass the title in single quotes, so the shell expands nothing in it, such as a backtick-quoted name or `$(cmd)`; write a `'` inside the title as `'\''`:
+Never run `gh pr create` directly. Paste Step 1's `== create flags` line verbatim as `<create flags>`.
+Write the description with your file-writing tool into a temporary file outside the worktree, from `mktemp`. Never put it in shell command text, including a heredoc, because a line in it can end the command and run the rest.
+Pass the title in single quotes, so the shell expands nothing in it, and write a `'` inside it as `'\''`:
 
 ```bash
 git push origin <current-branch> &&
@@ -140,4 +98,4 @@ git push origin <current-branch> &&
 
 **6.2 Handle the result**
 
-After the 6.1 command exits, read `<skill-dir>/references/result.md` in full and act on its exit code as it says. Remove the description file after the last run, whatever the result, because a rerun of the 6.1 command reads it again.
+Act on the exit code as `<skill-dir>/references/result.md` says, and remove the description file after the last run.
