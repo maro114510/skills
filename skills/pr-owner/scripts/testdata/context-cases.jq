@@ -58,9 +58,10 @@ def cases:
     want: {repairs: {failure_verdict: {state: "error", unusable: "the PR body has no findings block"}}}},
   {case: "a re-run request makes an older failure count as none", reads: (failed + {comments: [comment(1; by("OWNER"); "07:30"; "<!-- oe:rerun -->")]}), want: {repairs: {}}},
   {case: "a success after a failure is no item", reads: {statuses: ([{state: "success", at: ("07:30" | at)}] + failed.statuses)}, want: {repairs: {}}},
-  {case: "a review of the head by a person who counts is an item, and one of another commit or by a stranger is none",
-    reads: {pull: {reviews: {totalCount: 3, nodes: [
+  {case: "a review of the head by a person who counts is an item, and one of another commit, from before the push, or by a stranger is none",
+    reads: {pull: {reviews: {totalCount: 4, nodes: [
       by("OWNER") + {body: "Fix it", submittedAt: ("07:20" | at), commit: {oid: head}},
+      by("OWNER") + {body: "early", submittedAt: ("07:05" | at), commit: {oid: head}},
       by("OWNER") + {body: "old", submittedAt: ("07:20" | at), commit: {oid: "c" * 40}},
       by("NONE") + {body: "stranger", submittedAt: ("07:20" | at), commit: {oid: head}}]}}},
     want: {repairs: {changes_requested: [{author: by("OWNER").author, body: "Fix it"}]}}},
