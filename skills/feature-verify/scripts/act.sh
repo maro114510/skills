@@ -14,7 +14,7 @@
 #
 # - next-step.sh knows a filed Issue by the marker line this script adds to its body, and counts only one that blocks the Issue.
 # - gh can fail after GitHub made the Issue, and then prints no URL. So filing looks among the account's open Issues before it
-#   creates one and after a create that failed. One that an earlier run left unlinked gets this run's body, so no result is lost.
+#   creates one and after a create that failed. One that an earlier run left unlinked gets this run's body, so it names what failed now.
 # - gh gets <issue> as given, because it can read a bare number as an Issue of another remote's repository.
 # - A title holds no text of a behavior, because a shell would run what a behavior quotes in backticks.
 # Exit: 0 done, 1 a change or a read failed and the message says what is left, 2 usage error.
