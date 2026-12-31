@@ -109,7 +109,7 @@ Decide everything else yourself. Follow repository conventions, prefer the small
 These triggers govern clarification only. Every operational stop elsewhere in this skill stays unchanged and ends the run as its own section says. These stops include:
 
 - An unresolvable base branch or a failed fetch in Phase 4
-- Exit 3 in Phase 6.5
+- A `stop` in Phase 6.5
 - The `commit` skill's own checks
 
 When a trigger fires, raise every open triggered item before any repository mutation, and return them as Questions says. A later run returns Questions again only when an answer raises a new trigger.
