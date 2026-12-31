@@ -96,10 +96,6 @@ check_forms() { # <file> <pattern> <count>
   skill=pr-owner check_forms "${skills}/pr-owner/SKILL.md" 'owner-notes[.]sh' 1
 }
 
-@test "every body command of create-github-issues delivers a body holding a line EOF as written and runs nothing in it" {
-  check_forms "${skills}/create-github-issues/references/commands.md" '--body-file' 7
-}
-
 @test "commit Step 6 records a message holding a line EOF, a hash line, and trailers as written and runs nothing in it" {
   local form repo="${BATS_TEST_TMPDIR}/repo"
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null

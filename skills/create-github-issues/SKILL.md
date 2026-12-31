@@ -69,15 +69,13 @@ Then display the Epic, every child, every person Issue, and every Verification I
 
 ## Step 4.6: Automated Pre-Creation Validation
 
-Always run every check in `references/bodies.md` § Pre-Creation Checks. If any check fails, stop, report the problem and its location to the user, and fix it before proceeding. Never silently patch it and never create Issues with a body known to be broken.
+Always make every check in `references/bodies.md` § Pre-Creation Checks. If any check fails, there or in the script of Step 5, stop, report the problem and its location to the user, and fix it before proceeding. Never silently patch it and never create Issues with a body known to be broken.
 
 ## Step 5: Create Issues
 
-Follow `references/commands.md`, including its failure rules. Every command starts with `gh`; read its "Tool permission contract" before adding or changing one.
+Follow `references/commands.md`: write the plan file, run `scripts/create-issues.sh`, and act on its result. Read its "Tool permission contract" before adding or changing a command.
 
-- Create the Epic first if there is one, then every `Tn` in wave order with `--parent <Epic>`, omitted without an Epic, and `--blocked-by` for created dependencies, then each container's `Tn.m` with `--parent <that Tn>` and `--blocked-by` limited to its siblings, then each person Issue and each Verification Issue with `--blocked-by` and no `--parent`. Never pass a number that does not exist.
-- Substitute bottom-up: each container's `{{Tn.m}}` first, then the Epic's `{{Tn}}`; a failed create becomes "creation failed", and a failed `Tn` gets no grandchildren.
-- Verify the sub-issue and blocked-by relations against GitHub before Step 6, and stop on a mismatch.
+- It creates every Issue with its relations, replaces the tokens, and verifies the relations against GitHub. Stop on a mismatch.
 - Only when `PROJECT_NUM` is set, run 5.7. Never map Wave numbers onto a `Stage` or `Wave` project field.
 
 ## Step 6: Report Completion

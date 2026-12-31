@@ -7,7 +7,7 @@ For `ja`, write every template line the owner or an Issue reader sees in natural
 Translate only the wording: keep every section, field, and line a template shows, in its order, and drop nothing it says, such as "can start in parallel" on a wave.
 Two things are not translated freely:
 
-- Write each Issue body heading, the confirmation tag, and the fixed lines of a `Tn` verified after the merge exactly as this table gives it, because `pr-verify` finds the verification section by its heading, and `feature-verify` the Expected behavior.
+- Write each Issue body heading, the confirmation tag, and the fixed lines of a `Tn` verified after the merge exactly as this table gives it, because `pr-verify` finds the verification section by its heading, `feature-verify` the Expected behavior, and `scripts/create-issues.jq` the sections it checks.
 - Keep the word `Wave`, Mermaid syntax, `{{Tn}}` tokens, `(creation failed)`, and the `created-by` marker as they are.
 
 | `en` | `ja` |
