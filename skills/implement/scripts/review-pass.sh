@@ -11,7 +11,7 @@
 # The output of every attempt is printed, then the last line says how the pass ended:
 #   REVIEW completed head=<sha>   the reviewer finished, which does not mean that it found nothing
 #   REVIEW not-run (<reason>)     no attempt completed
-#   REVIEW stop (<reason>)        the fetch failed, or the reviewer changed the worktree or moved HEAD
+#   REVIEW stop (<reason>)        the reviewer changed the worktree or moved HEAD
 # Exit: 0 completed, 1 not-run or stop.
 set -uo pipefail
 
@@ -56,7 +56,7 @@ finish() {
 }
 
 if [[ -n "${request_file}" ]]; then
-  git -C "${worktree}" fetch -q origin "${base_branch}" || finish "stop (fetching ${base_branch} from origin failed)"
+  git -C "${worktree}" fetch -q origin "${base_branch}" || finish "not-run (fetching ${base_branch} from origin failed)"
 fi
 if [[ -z "${from}" ]] || ! git -C "${worktree}" merge-base --is-ancestor "${from}" HEAD; then
   from="origin/${base_branch}"

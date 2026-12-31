@@ -146,10 +146,10 @@ not-run (exit 137)' ]
   grep -qF "/code-review ${merged}..HEAD " "${SEEN}/args"
 }
 
-@test "a failed fetch stops, and a missing CLI and a range without commits are not-run, all before a reviewer starts" {
+@test "a failed fetch, a missing CLI, and a range without commits are not-run, all before a reviewer starts" {
   echo 'Add a --dry-run flag' >"${BATS_TEST_TMPDIR}/request"
   pass claude 'echo ok' no-such-branch "${BATS_TEST_TMPDIR}/request"
-  shows 1 0 "REVIEW stop (fetching no-such-branch from origin failed)"
+  shows 1 0 "REVIEW not-run (fetching no-such-branch from origin failed)"
   pass no-such-cli 'echo ok' main
   shows 1 0 "REVIEW not-run (no-such-cli is not on PATH)"
   pass claude 'echo ok' main "" "${head}"

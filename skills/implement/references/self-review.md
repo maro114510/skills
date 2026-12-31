@@ -36,6 +36,7 @@ Run every review in the background through the harness when it can, and wait for
    | `REVIEW completed head=<sha>` | Evaluate the findings, since completed does not mean clean |
    | `REVIEW not-run (<reason>)` | Report it with the reason, and show the printed log tail |
    | `REVIEW stop (<reason>)` | Stop and end the run, showing the state the script printed; return no Result |
+   | Anything else | `not-run (no result line)`; report the printed log tail |
 
    Two causes show only in the output, so you judge them: a sandbox of your harness blocked the review, or the reviewer says it could not read the changes, which is no completed review whatever the last line says. For either, run the same command once more with `REVIEW_ONCE=1` in its environment, through the harness's escalation for a sandbox. If the cause remains, the outcome is `not-run (<cause>)`.
 
@@ -58,4 +59,4 @@ The code review ends in exactly one outcome. The reviewed HEAD is the `head=` of
 | `findings-fixed` | Genuine findings were fixed and committed |
 | `findings-left` | Genuine findings remain |
 | `asked` | This file raised Questions, which the run returns |
-| `not-run (<reason>)` | No pass completed, for the reason the script printed. Never `clean`, never silent |
+| `not-run (<reason>)` | No pass completed. Use the script's reason, or `no result line` when it has none. Never `clean`, never silent |
