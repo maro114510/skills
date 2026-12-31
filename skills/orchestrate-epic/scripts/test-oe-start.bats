@@ -30,7 +30,7 @@ setup() {
   git config --global init.defaultBranch main
   unset OE_WORKTREE_ROOT
   # A test sets only the session ID variables it needs, so the caller's environment never reaches a record.
-  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID
+  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID DSH_SESSION_ID
   fake_harness
   fake_version_commands "${tmp}/bin"
   agent="${FAKE_AGENT_DIR}"
@@ -153,7 +153,7 @@ JSON
 JSON
 
   # DSH_SESSION_ID and OPENCODE_SESSION_ID also name a harness, so Claude Code's variable is left out beside them.
-  for var in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
+  for var in OE_SESSION_ID CLAUDE_CODE_SESSION_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
     if [ "${var}" = DSH_SESSION_ID ] || [ "${var}" = OPENCODE_SESSION_ID ]; then
       env -u CLAUDECODE "${var}=from-${var}" bash "${oe}" start owner o/r 5 "no PR yet" >/dev/null
     else

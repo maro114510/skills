@@ -25,7 +25,7 @@ setup() {
   cd "${BATS_TEST_TMPDIR}" || return 1
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.lang GIT_CONFIG_VALUE_0=en
   # The harness running the tests sets its own session variables, which each test that needs one sets itself.
-  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID CLAUDECODE
+  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID DSH_SESSION_ID OPENCODE_SESSION_ID CLAUDECODE
   # The head SHA fake-github.jq gives PR 50.
   pr50="$(printf 'b%.0s' {1..38})50"
   # The start ID of every marker that ended.

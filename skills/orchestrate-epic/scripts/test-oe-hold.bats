@@ -23,7 +23,7 @@ setup() {
   cd "${BATS_TEST_TMPDIR}" || return 1
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.lang GIT_CONFIG_VALUE_0=en
   # The harness running the tests sets its own session variables, which each test that needs one sets itself.
-  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID CLAUDECODE
+  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID DSH_SESSION_ID OPENCODE_SESSION_ID CLAUDECODE
   printf '%s\n' '{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "state": "closed", "opened": "07:10"}]}]}' >"${OE_GITHUB}"
 }
 
@@ -72,7 +72,7 @@ Answer in the orchestrate-epic session's conversation. The session records the a
 }
 
 @test "a hold from a harness oe does not know names the session ID alone" {
-  CODEX_THREAD_ID=thread-1 run --separate-stderr bash "${oe}" hold o/r 5 "reason"
+  OE_SESSION_ID=thread-1 run --separate-stderr bash "${oe}" hold o/r 5 "reason"
 
   [ "${status}" -eq 0 ]
   [ "$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}" | sed -n 2p)" = "<!-- session=thread-1 -->" ]

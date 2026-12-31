@@ -49,7 +49,7 @@ cat >/dev/null
 echo "REVIEW_VERDICT: none"
 EOF
   chmod +x "${bin}/stub"
-  for cli in claude codex opencode dsh; do ln -s stub "${bin}/${cli}"; done
+  for cli in claude opencode dsh; do ln -s stub "${bin}/${cli}"; done
 }
 
 # launch <describe|self-review> <harness>: runs the script against the stub, leaving what the session
@@ -116,14 +116,5 @@ opencode_rules() {
   launch self-review claude
   grep -xF -e "--permission-mode" -e "plan" -e "--no-session-persistence" "${CAPTURE}.args" >"${BATS_TEST_TMPDIR}/self-review.cmp"
   [ "$(wc -l <"${BATS_TEST_TMPDIR}/describe.cmp" | tr -d ' ')" -eq 3 ]
-  diff "${BATS_TEST_TMPDIR}/describe.cmp" "${BATS_TEST_TMPDIR}/self-review.cmp"
-}
-
-@test "codex runs both scripts ephemeral in a read-only sandbox" {
-  launch describe codex
-  grep -xF -e "--ephemeral" -e 'sandbox_mode="read-only"' "${CAPTURE}.args" >"${BATS_TEST_TMPDIR}/describe.cmp"
-  launch self-review codex
-  grep -xF -e "--ephemeral" -e 'sandbox_mode="read-only"' "${CAPTURE}.args" >"${BATS_TEST_TMPDIR}/self-review.cmp"
-  [ "$(wc -l <"${BATS_TEST_TMPDIR}/describe.cmp" | tr -d ' ')" -eq 2 ]
   diff "${BATS_TEST_TMPDIR}/describe.cmp" "${BATS_TEST_TMPDIR}/self-review.cmp"
 }

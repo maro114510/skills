@@ -21,7 +21,7 @@ setup() {
   git config --global user.name test
   git config --global user.email test@example.com
   git config --global init.defaultBranch main
-  unset OE_WORKTREE_ROOT OE_SESSION_ID CODEX_THREAD_ID
+  unset OE_WORKTREE_ROOT OE_SESSION_ID
   fake_harness
   fake_version_commands "${tmp}/bin"
   export CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=session-1 CLAUDE_CONFIG_DIR="${tmp}/claude"

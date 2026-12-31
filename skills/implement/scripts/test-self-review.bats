@@ -338,15 +338,6 @@ run_range_stub() {
   has_line "ARGS: -p /code-review $(git -C "${repo}" merge-base main HEAD)..HEAD --permission-mode plan --no-session-persistence"
 }
 
-@test "codex reviews against the merge base instead of the uncommitted changes" {
-  # Codex writes its review to the -o file, so the stub echoes its argv there.
-  # shellcheck disable=SC2016 # expanded by the stub, not here
-  run_range_stub 'for a; do [ "${p:-}" = -o ] && f="$a"; p="$a"; done; echo "ARGS: $*" >"$f"' codex
-  [ "${status}" -eq 0 ]
-  grep -qF -- "ARGS: exec review --base ${mb} --ephemeral" <<<"${output}"
-  if grep -qF -- "--uncommitted" <<<"${output}"; then return 1; fi
-}
-
 @test "opencode names the committed range in the review message" {
   # shellcheck disable=SC2016 # expanded by the stub, not here
   run_range_stub "$(opencode_stub v2 'echo "ARGS: $*"; echo "REVIEW_VERDICT: none"')" opencode
@@ -546,17 +537,6 @@ run_scope_stub() {
       return 1
     }
   done
-}
-
-@test "codex scope review runs exec read-only with the prompt instead of exec review" {
-  # Codex writes its answer to the -o file, so the stub writes its argv there.
-  # shellcheck disable=SC2016 # expanded by the stub, not here
-  run_scope_stub 'for a; do [ "${p:-}" = -o ] && f="$a"; p="$a"; done; printf "ARGS: %s\n" "$*" >"$f"' codex \
-    "$(request_file 'Add a --dry-run flag to deploy.sh')"
-  [ "${status}" -eq 0 ]
-  grep -qF -- "ARGS: exec --ephemeral -c sandbox_mode=\"read-only\" -o " <<<"${output}"
-  has_line "Add a --dry-run flag to deploy.sh"
-  if grep -qF -- "exec review" <<<"${output}"; then return 1; fi
 }
 
 @test "opencode scope review keeps the one-command rule and the verdict line" {

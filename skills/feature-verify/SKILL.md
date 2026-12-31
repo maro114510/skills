@@ -85,7 +85,7 @@ Each run gets its own worktree and its own agent. The second run's prompt is the
    <n>. <text>
    ```
 
-3. Start a fresh agent with that prompt, and wait for its answer. Use your harness's own agent tool, and never a fork or an option that passes this conversation on. Without such a tool, start a new non-interactive session of your harness, such as `claude -p`, `codex exec`, `opencode run`, or `dsh headless`, in the worktree, with the prompt file as its input and permission to run commands.
+3. Start a fresh agent with that prompt, and wait for its answer. Use your harness's own agent tool, and never a fork or an option that passes this conversation on. Without such a tool, start a new non-interactive session of your harness, such as `claude -p`, `opencode run`, or `dsh headless`, in the worktree, with the prompt file as its input and permission to run commands.
 4. Turn the answer into one word per behavior, in order: `holds`, `missing`, or `unobserved`. A behavior is `unobserved` when the answer has no entry for it, when its entry shows only code read or tests run, or when `git -C <worktree> diff HEAD` shows that the verifier edited the source.
 5. If the answer does not say that everything is torn down, tear it down as the guide says. Then remove the worktree, whatever the result:
 

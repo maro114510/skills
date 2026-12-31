@@ -21,7 +21,7 @@ setup() {
   printf '%s\n' '{"issues": [{"number": 5, "branch": true}]}' >"${OE_GITHUB}"
   reader en
   # The harness running the tests sets its own session variables, which each test that needs one sets itself.
-  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID CLAUDECODE
+  unset OE_SESSION_ID CLAUDE_CODE_SESSION_ID DSH_SESSION_ID OPENCODE_SESSION_ID CLAUDECODE
 }
 
 # Sets the reader's language to $1 through git config skills.lang.

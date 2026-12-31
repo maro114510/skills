@@ -113,7 +113,7 @@ STUB
 @test "the ruleset requires the checks of the always-running workflows" {
   run jq -r '.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' "${ruleset}"
   for context in "Validate plugin structure" "Test plugin installation" "Gitleaks" "Validate agent portability (static)" \
-    "APM install (claude)" "APM install (codex)" "APM install (opencode)" "Shell test gate"; do
+    "APM install (claude)" "APM install (opencode)" "APM install (agent-skills)" "Shell test gate"; do
     [[ "${output}" == *"${context}"* ]]
   done
 }
