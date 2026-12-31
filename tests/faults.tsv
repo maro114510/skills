@@ -75,7 +75,7 @@ skills/implement/scripts/self-review.sh	skills/implement/scripts/test-self-revie
 skills/implement/scripts/self-review.sh	skills/implement/scripts/test-self-review.bats	71	[[ -z 	[[ -n 
 skills/implement/scripts/self-review.sh	skills/implement/scripts/test-self-review.bats	100	 -ne 	 -eq 
 skills/implement/scripts/self-review.sh	skills/implement/scripts/test-self-review.bats	117	exit 1	exit 0
-skills/implement/scripts/self-review.sh	skills/implement/scripts/test-self-review.bats	233	exit 1	exit 0
+skills/implement/scripts/self-review.sh	skills/implement/scripts/test-self-review.bats	224	exit 1	exit 0
 skills/pr-owner/scripts/owner-notes.sh	skills/pr-owner/scripts/test-owner-notes.bats	32	exit 1	exit 0
 skills/pr-owner/scripts/owner-notes.sh	skills/pr-owner/scripts/test-owner-notes.bats	57	 || 	 && 
 skills/pr-owner/scripts/owner-notes.sh	skills/pr-owner/scripts/test-owner-notes.bats	86	 = 	 != 
@@ -92,8 +92,8 @@ skills/create-pr/scripts/describe.sh	skills/create-pr/scripts/test-describe.bats
 skills/create-pr/scripts/describe.sh	skills/create-pr/scripts/test-describe.bats	28	exit 2	exit 0
 skills/create-pr/scripts/describe.sh	skills/create-pr/scripts/test-describe.bats	44	exit 2	exit 0
 skills/create-pr/scripts/describe.sh	skills/create-pr/scripts/test-describe.bats	50	 -ne 	 -eq 
-skills/create-pr/scripts/describe.sh	skills/create-pr/scripts/test-describe.bats	180	 = 	 != 
-skills/create-pr/scripts/describe.sh	skills/create-pr/scripts/test-describe.bats	181	 && 	 || 
+skills/create-pr/scripts/describe.sh	skills/create-pr/scripts/test-describe.bats	177	 = 	 != 
+skills/create-pr/scripts/describe.sh	skills/create-pr/scripts/test-describe.bats	178	 && 	 || 
 skills/create-pr/scripts/pr-context.sh	skills/create-pr/scripts/test-pr-context.bats	20	 -gt 	 -ge 
 skills/create-pr/scripts/pr-context.sh	skills/create-pr/scripts/test-pr-context.bats	31	[[ -n 	[[ -z 
 skills/create-pr/scripts/pr-context.sh	skills/create-pr/scripts/test-pr-context.bats	51	exit 1	exit 0
