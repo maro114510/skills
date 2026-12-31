@@ -69,6 +69,31 @@ JSON
   }
 }
 
+@test "the sample is the newest pull request of an Issue branch whose checks GitHub still holds" {
+  run jq -r -L "${BATS_TEST_DIRNAME}" 'include "github-shapes";
+    # A pull request whose commits hold the checks of the kinds given, oldest first.
+    def pull($number; $branch; $commits): {number: $number, headRefName: $branch, commits: {totalCount: ($commits | length + 3),
+      nodes: ($commits | map({commit: {statusCheckRollup: (if . == null then null else {contexts: {nodes: map({__typename: .})}} end)}}))}};
+    "CheckRun" as $run | "StatusContext" as $status | [$run, $run, $status] as $full
+    | pull(9; "feat/issue-90"; [$full, $full]) as $good
+    | [
+      ["the newest one that fits", [$good, pull(8; "feat/issue-80"; [$full, $full])]],
+      ["checks deleted from the newest", [pull(10; "feat/issue-91"; [null, null]), $good]],
+      ["statuses alone deleted from the newest", [pull(10; "feat/issue-91"; [[$run, $run], [$run, $run]]), $good]],
+      ["one check run on the head, which the page after it would miss", [pull(10; "feat/issue-91"; [$full, [$run, $status]]), $good]],
+      ["no checks before the head", [pull(10; "feat/issue-91"; [null, $full]), $good]],
+      ["one commit", [pull(10; "feat/issue-91"; [$full]), $good]],
+      ["a branch of no Issue", [pull(10; "docs/a"; [$full, $full]), pull(11; "feat/issue-9-b"; [$full, $full]), $good]]
+    ][] | .[0] as $name | {data: {repository: {pullRequests: {nodes: .[1]}}}}
+    | [sample("feat/issue-")] as $got | select($got != ["90 9 5"]) | "\($name): \($got)"' -n
+
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ] || {
+    echo "${output}"
+    return 1
+  }
+}
+
 # shapes runs the script with the fake in the place of the real GitHub.
 shapes() {
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
@@ -82,7 +107,7 @@ shapes() {
   [ "${status}" -eq 0 ]
   [ "${output}" = "The shapes of 11 reads match." ]
 
-  SHAPES_CHANGE='if type == "object" and .number == 1109 then .node = .node_id | del(.node_id) else . end' shapes
+  SHAPES_CHANGE='if type == "object" and .number == 1303 then .node = .node_id | del(.node_id) else . end' shapes
   [ "${status}" -eq 1 ]
   [ "${output}" = $'pull_rest\t.node_id\tmissing in GitHub' ]
 }
@@ -92,5 +117,17 @@ shapes() {
 
   [ "${status}" -eq 2 ]
   [ -z "${output}" ]
-  [ "${stderr}" = "error: the read epic failed on real: HTTP 403" ]
+  [ "${stderr}" = "error: the read recent failed on real: HTTP 403" ]
+}
+
+@test "with no pull request that still holds checks, or an answer that lacks what a later read needs, it says so and exits 2" {
+  SHAPES_RECENT='[]' shapes
+  [ "${status}" -eq 2 ]
+  [ -z "${output}" ]
+  [ "${stderr}" = "error: no merged pull request among the latest 50 holds the checks and statuses to compare" ]
+
+  SHAPES_CHANGE='if type == "object" and .number == 1303 then del(.head.sha) else . end' shapes
+  [ "${status}" -eq 2 ]
+  [ -z "${output}" ]
+  [ "${stderr}" = "error: the read pull_rest on real holds nothing at .head.sha" ]
 }

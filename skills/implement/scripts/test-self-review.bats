@@ -309,13 +309,16 @@ not_permitted_as() {
 }
 
 @test "a missing opencode or dsh reports the probe's exit code" {
-  local cli
+  local cli checked=""
   for cli in opencode dsh; do
-    if PATH=/usr/bin:/bin command -v "${cli}" >/dev/null; then skip "${cli} is on the system PATH"; fi
+    # One that is installed there does not keep the other from being checked.
+    if PATH=/usr/bin:/bin command -v "${cli}" >/dev/null; then continue; fi
+    checked+="${cli} "
     TMPDIR="${work}/tmp" PATH=/usr/bin:/bin run bash "${target}" "${cli}" "${files}/uncommitted"
     [ "${status}" -eq 1 ]
     has_line "REVIEWER_EXIT=127"
   done
+  [ -n "${checked}" ] || skip "opencode and dsh are both on the system PATH"
 }
 
 # lists <help text> <flag>: whether the help text names the flag.

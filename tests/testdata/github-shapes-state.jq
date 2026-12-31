@@ -10,15 +10,14 @@ def checked: . + {check_runs: [check_run], statuses: {review: "success"}};
 {issues: [
   {number: 326, closed: true},
   {number: 328, closed: true, blocked_by: [{number: 326, state: "completed"}, {number: 327, state: "not_planned"}]},
+  # The sample. Open, because the fake lists the pushes and the commit of an open pull request only.
   {number: 1223, closed: true, body: "Text", comments: [{by: "OWNER", at: "07:30", body: "Text", login: "me"}],
-    pull_requests: [{number: 1303, state: "merged", opened: "07:10", merged: "07:50",
+    pull_requests: [{number: 1303, opened: "07:10", body: "Text",
       commits: [range(4) | {sha: sha("\(. + 5)"), committed: "07:00"} | checked],
+      verdicts: [{state: "success", at: "07:20", description: "Text"}],
       reviews: [{by: "OWNER", at: "07:30", body: "Text"}], approvals: [{by: "OWNER"}],
       threads: [{comments: [{by: "OWNER", at: "07:30", body: "Text", login: "me"}]}]} | checked]},
   {number: 1176, closed: true,
     pull_requests: [{number: 1190, state: "merged", opened: "07:10", merged: "07:50",
-      commits: [range(25) | {sha: sha("\(. % 10)"), committed: "07:00"} | checked]} | checked]},
-  # Open, because the fake lists the pushes and the commit of an open pull request only.
-  {number: 1051, closed: true,
-    pull_requests: [{number: 1109, opened: "07:10", body: "Text", verdicts: [{state: "success", at: "07:20", description: "Text"}]}]}
+      commits: [range(25) | {sha: sha("\(. % 10)"), committed: "07:00"} | checked]} | checked]}
 ]}
