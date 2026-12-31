@@ -56,8 +56,9 @@ JSON
 @test "a read prints the Discussion with the comments and replies past the first page" {
   long_discussion
   exits 0 read 7
-  jq -r '"\(.id) \(.title) \(.body) \(.closed)", (.comments[] | "\(.url) \(.body): \([.replies[].body] | join(", "))")' <<<"${output}" >got
-  printf '%s\n' 'D7 t b false' 'u1 first: reply 1, reply 2, reply 3' 'u2 second: ' 'u3 third: reply 4' | diff - got
+  jq -r '(.data.repository.discussion // empty | "\(.id) \(.title) \(.body) \(.closed)", (.comments.nodes[] | "\(.id) \(.body): \([.replies.nodes[].body] | join(", "))")),
+    (.data.node // empty | "\(.id): \([.replies.nodes[].body] | join(", "))")' <<<"${output}" >got
+  printf '%s\n' 'D7 t b false' 'C1 first: reply 1' 'C2 second: ' 'D7 t b false' 'C3 third: reply 4' 'C1: reply 2' 'C1: reply 3' | diff - got
 }
 
 @test "a read that fails on a later page prints no part of the Discussion" {
