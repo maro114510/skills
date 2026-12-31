@@ -14,7 +14,8 @@
 #
 # - next-step.sh knows a filed Issue by the marker line this script adds to its body, and counts only one that blocks the Issue.
 # - gh can fail after GitHub made the Issue, and then prints no URL. So filing looks among the account's open Issues before it
-#   creates one and after a create that failed, and a later run finishes what an earlier one left unlinked.
+#   creates one and after a create that failed. One that an earlier run left unlinked gets this run's body, so no result is lost.
+# - gh gets <issue> as given, because it can read a bare number as an Issue of another remote's repository.
 # - A title holds no text of a behavior, because a shell would run what a behavior quotes in backticks.
 # Exit: 0 done, 1 a change or a read failed and the message says what is left, 2 usage error.
 set -uo pipefail
@@ -42,12 +43,17 @@ filed() {
     jq -r --arg title "$1" --arg marker "$2" 'map(select(.title == $title and (.body | contains($marker))))[0].url // empty'
 }
 
+# marked <marker>: prints the body with the marker as its last line.
+marked() { cat -- "${body}" && printf '\n%s\n' "$1"; }
+
 # file <kind> <title>: files the body as one Issue with the marker of its kind, and links it.
 file() {
   local marker="<!-- feature-verify:$1 -->" title="$2" url
   url="$(filed "${title}" "${marker}")" || fail "cannot read the open Issues, so nothing was filed"
-  if [[ -z "${url}" ]]; then
-    url="$({ cat -- "${body}" && printf '\n%s\n' "${marker}"; } | gh issue create --title "${title}" --body-file -)" ||
+  if [[ -n "${url}" ]]; then
+    marked "${marker}" | gh issue edit "${url}" --body-file - >/dev/null || fail "${url} was filed earlier and holds an older body. Run the same command again"
+  else
+    url="$(marked "${marker}" | gh issue create --title "${title}" --body-file -)" ||
       url="$(filed "${title}" "${marker}")" || fail "cannot tell whether the Issue was filed. Run the same command again"
     [[ -n "${url}" ]] || fail "the Issue was not filed"
   fi
@@ -62,9 +68,10 @@ case "${command}" in
 worktree | remove-worktree) [[ $# -eq 1 ]] || usage "${command} takes one argument" ;;
 close | ask | repair | guide | link)
   [[ $# -eq 2 ]] || usage "${command} takes two arguments"
-  issue="${1##*/}"
+  issue="$1"
+  number="${issue##*/}"
   body="$2"
-  [[ "${issue}" =~ ^[1-9][0-9]*$ ]] || usage "Not an Issue number or URL: $1"
+  [[ "${number}" =~ ^[1-9][0-9]*$ ]] || usage "Not an Issue number or URL: $1"
   [[ "${command}" == link || -f "${body}" ]] || usage "Missing file: ${body}"
   ;;
 *) usage "Unknown command: ${command}" ;;
@@ -82,7 +89,7 @@ close)
   gh issue close "${issue}" --reason completed >&2 || fail "the evidence was written, but ${issue} is not closed"
   ;;
 ask) gh issue comment "${issue}" --body-file "${body}" || fail "the question was not written" ;;
-repair) file repair "Restore the expected behavior listed in #${issue}" ;;
+repair) file repair "Restore the expected behavior listed in #${number}" ;;
 guide) file guide "Write VERIFICATION.md" ;;
 link) link "$2" ;;
 esac
