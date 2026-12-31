@@ -3,7 +3,7 @@
 #
 # - FAKE_AGENT_DIR names a directory where it records what it was given:
 #   name (the command it ran as), args (every argument but the last, one per line), prompt (the last argument),
-#   cwd, env (the environment), pid, and pgid.
+#   cwd, env (the environment), and pid, which is also its process group's ID once it runs under the watcher.
 # - FAKE_AGENT_MODE picks what it does after recording:
 #
 # | Mode | Does |
@@ -26,16 +26,17 @@ if [[ "$*" == --version ]]; then
 fi
 
 d="${FAKE_AGENT_DIR:?}"
-mkdir -p "${d}"
-basename "$0" >"${d}/name"
+[[ -d "${d}" ]] || mkdir -p "${d}"
+echo "${0##*/}" >"${d}/name"
 if (($# > 0)); then
   printf '%s' "${@: -1}" >"${d}/prompt"
   printf '%s\n' "${@:1:$#-1}" >"${d}/args"
 fi
 pwd -P >"${d}/cwd"
 env >"${d}/env"
+
+# Written last, so a test that finds it finds everything above.
 echo $$ >"${d}/pid"
-ps -o pgid= -p $$ | tr -d ' ' >"${d}/pgid"
 
 case "${FAKE_AGENT_MODE:-exit:0}" in
 exit:*) exit "${FAKE_AGENT_MODE#exit:}" ;;

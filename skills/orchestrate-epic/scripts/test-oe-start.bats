@@ -5,10 +5,14 @@
 # - oe-start.sh runs from a directory where testdata/start-bin/oe stands in for oe worktree and oe brief, whose own suites
 #   test them, and testdata/start-bin/oe-watch.sh for the watcher, which records what it was started with.
 # - test-oe-watch.bats runs oe start with the real worktree, brief, watcher, and end.
+# - The scripts run under the system's Bash, which is the oldest one they support where that is 3.2, and starts fastest.
+#   Bats waits for every process that holds its descriptor 3, such as the timer of a read, so no script gets it.
 # shellcheck disable=SC2030,SC2031 # Each test sets start_id for itself, in the subshell Bats runs it in.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
 setup_file() {
+  mkdir "${BATS_FILE_TMPDIR}/system-bash"
+  ln -s /bin/bash "${BATS_FILE_TMPDIR}/system-bash/bash"
   export GIT_CONFIG_NOSYSTEM=1
   export GIT_CONFIG_GLOBAL="${BATS_FILE_TMPDIR}/gitconfig"
   : >"${GIT_CONFIG_GLOBAL}"
@@ -37,7 +41,7 @@ setup() {
   cp -RP "${BATS_FILE_TMPDIR}/case/" "${tmp}"
   cd "${tmp}/shared" || return 1
   export GIT_CONFIG_GLOBAL="${tmp}/gitconfig"
-  export PATH="${tmp}/bin:${BATS_TEST_DIRNAME}/testdata/path:/usr/bin:/bin:/usr/sbin:/sbin:${PATH}"
+  export PATH="${tmp}/bin:${BATS_TEST_DIRNAME}/testdata/path:${BATS_FILE_TMPDIR}/system-bash:${PATH}"
   export OE_GITHUB="${tmp}/github.json"
   # 2027-01-15 08:00 UTC
   export OE_NOW=1800000000
@@ -56,22 +60,25 @@ teardown() {
 }
 
 start() {
-  run --separate-stderr bash "${start}" "$@"
+  run --separate-stderr bash "${start}" "$@" 3>&-
 }
 
 start_owner() {
   start owner o/r 5 "no PR yet"
 }
 
-# Prints the working marker lines in Issue 5's body in the saved GitHub state.
-marker_lines() {
-  jq -r '.issues[0].body // ""' "${OE_GITHUB}" | grep '^<!-- oe:working ' || true
-}
-
-# Sets start_id to the start ID in the working marker.
-read_start_id() {
-  start_id="$(marker_lines | sed -n 's/.* start=\([0-9a-f]\{32\}\) -->$/\1/p')"
-  [ -n "${start_id}" ]
+# Reads the saved GitHub state once: body is Issue 5's body, marker its working marker lines, start_id the start ID in the
+# marker, and drafts the draft state of its PR and the numbers of the PRs that a start converted to a draft.
+read_state() {
+  local line
+  marker="" start_id=""
+  body="$(jq -r '"\(.issues[0].pull_requests[0].draft) \((.converted_to_draft // []) | map(tostring) | join(" "))\n\(.issues[0].body // "")"' "${OE_GITHUB}")"
+  drafts="${body%%$'\n'*}"
+  body="${body#*$'\n'}"
+  while IFS= read -r line; do
+    [[ "${line}" != '<!-- oe:working '* ]] || marker+="${marker:+$'\n'}${line}"
+  done <<<"${body}"
+  [[ ! "${marker}" =~ \ start=([0-9a-f]{32})\ --\>$ ]] || start_id="${BASH_REMATCH[1]}"
 }
 
 # Prints the arguments the watcher was started with, one per line.
@@ -81,7 +88,8 @@ watcher_args() {
 
 # Succeeds when the run left nothing: no marker, no watcher, no worktree, and no run record.
 started_nothing() {
-  [ -z "$(marker_lines)" ] && [ ! -e "${FAKE_START_DIR}/watcher" ] && [ ! -e "${wt}" ] && [ ! -e "${record}" ]
+  read_state
+  [ -z "${marker}" ] && [ ! -e "${FAKE_START_DIR}/watcher" ] && [ ! -e "${wt}" ] && [ ! -e "${record}" ]
 }
 
 # Saves a state where Issue 5 has the body $2 and an open PR 15 whose draft state is $1, with the fields of the JSON object $3.
@@ -89,11 +97,6 @@ pr_15() {
   jq -n --arg sha "${head}" --argjson draft "$1" --arg body "${2:-}" --argjson more "${3:-"{}"}" '{issues: [{
     number: 5, branch: true, body: $body,
     pull_requests: [{number: 15, head_sha: $sha, opened: "07:10", draft: $draft, checks: {test: "success"}} + $more]}]}' >"${OE_GITHUB}"
-}
-
-# Prints the draft state of PR 15 and the numbers of the PRs that a start converted to a draft.
-drafts() {
-  jq -r '"\(.issues[0].pull_requests[0].draft) \((.converted_to_draft // []) | map(tostring) | join(" "))"' "${OE_GITHUB}"
 }
 
 @test "starting an Owner writes the working marker at the end of the body and starts the watcher with the prompt, the marker's start, and a run log" {
@@ -108,15 +111,15 @@ drafts() {
   GH_TOKEN=person-token OE_BOT_ID=1 start_owner
 
   [ "${status}" -eq 0 ]
-  read_start_id
+  read_state
   log="${tmp}/shared-oe/.oe-logs/issue-5-${start_id}.log"
   [ "${output}" = "Started an Owner on Issue #5 with start ${start_id}; its run log is ${log}" ]
-  [ "$(jq -r '.issues[0].body' "${OE_GITHUB}")" = "## Requirements
+  [ "${body}" = "## Requirements
 
 - Do it.
 
 <!-- oe:working role=owner at=2027-01-15T08:00:00Z start=${start_id} -->" ]
-  [ "$(cat "${FAKE_START_DIR}/oe")" = "worktree add 5 --start-id ${start_id}
+  [ "$(<"${FAKE_START_DIR}/oe")" = "worktree add 5 --start-id ${start_id}
 brief owner o/r 5 ${wt} no PR yet
 version read with 0 markers" ]
   [ "$(watcher_args)" = "o/r
@@ -128,13 +131,13 @@ claude
 ${record}
 1800000000
 owner" ]
-  [ "$(cat "${record}/prompt")" = "Read the SKILL.md at the path below and follow it with the brief below as its arguments.
+  [ "$(<"${record}/prompt")" = "Read the SKILL.md at the path below and follow it with the brief below as its arguments.
 ${skills}/pr-owner/SKILL.md
 the brief" ]
-  [ "$(cat "${record}/start")" = "${start_id}" ]
+  [ "$(<"${record}/start")" = "${start_id}" ]
   # The agent keeps the token the session had. The watcher's output goes to the run log.
-  [ "$(cat "${FAKE_START_DIR}/env")" = "GH_TOKEN=person-token OE_BOT_ID=unset" ]
-  [ "$(cat "${log}")" = "the watcher ran" ]
+  [ "$(<"${FAKE_START_DIR}/env")" = "GH_TOKEN=person-token OE_BOT_ID=unset" ]
+  [ "$(<"${log}")" = "the watcher ran" ]
 }
 
 @test "starting a Verifier writes a marker with the SHA it checks out, and converts no PR that is ready for review" {
@@ -143,10 +146,10 @@ the brief" ]
   FAKE_WORKTREE_HEAD="${head}" start verifier o/r 5
 
   [ "${status}" -eq 0 ]
-  read_start_id
-  [ "$(marker_lines)" = "<!-- oe:working role=verifier at=2027-01-15T08:00:00Z sha=${head} start=${start_id} -->" ]
-  [ "$(drafts)" = "false " ]
-  [ "$(cat "${FAKE_START_DIR}/oe")" = "worktree add 5 --detach --start-id ${start_id}
+  read_state
+  [ "${marker}" = "<!-- oe:working role=verifier at=2027-01-15T08:00:00Z sha=${head} start=${start_id} -->" ]
+  [ "${drafts}" = "false " ]
+  [ "$(<"${FAKE_START_DIR}/oe")" = "worktree add 5 --detach --start-id ${start_id}
 brief verifier o/r 5 ${wt}" ]
   [ "$(watcher_args | tail -n 1)" = verifier ]
   [ "$(sed -n 2p "${record}/prompt")" = "${skills}/pr-verify/SKILL.md" ]
@@ -167,9 +170,9 @@ brief verifier o/r 5 ${wt}" ]
   [ "${status}" -eq 0 ]
   [ -e "${FAKE_START_DIR}/watcher" ]
   [ ! -e "${record}/left-behind" ]
-  [ "$(drafts)" = "true " ]
-  read_start_id
-  [ "$(jq -r '.issues[0].body' "${OE_GITHUB}")" = "Body.
+  read_state
+  [ "${drafts}" = "true " ]
+  [ "${body}" = "Body.
 
 <!-- oe:working role=owner at=2027-01-15T08:00:00Z session=session-1 drafted=2027-01-15T06:30:00Z start=${start_id} -->" ]
 }
@@ -210,9 +213,9 @@ session_id() {
   start_owner
 
   [ "${status}" -eq 0 ]
-  [ "$(drafts)" = "true 15" ]
-  read_start_id
-  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z drafted=2027-01-15T08:01:00Z start=${start_id} -->" ]
+  read_state
+  [ "${drafts}" = "true 15" ]
+  [ "${marker}" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z drafted=2027-01-15T08:01:00Z start=${start_id} -->" ]
 }
 
 @test "a conversion that returns no event time is reported, and the marker holds no time" {
@@ -221,10 +224,10 @@ session_id() {
   start_owner
 
   [ "${status}" -eq 0 ]
-  [ "$(drafts)" = "true 15" ]
+  read_state
+  [ "${drafts}" = "true 15" ]
   grep -qF "converted PR #15 to a draft, but GitHub returned no time for it" <<<"${stderr}"
-  read_start_id
-  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=${start_id} -->" ]
+  [ "${marker}" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=${start_id} -->" ]
 }
 
 @test "a failed conversion still starts the Owner, and the marker carries the time of the earlier one over" {
@@ -233,11 +236,11 @@ session_id() {
   GH_FAIL=convertPullRequestToDraft start_owner
 
   [ "${status}" -eq 0 ]
-  [ "$(drafts)" = "false " ]
+  read_state
+  [ "${drafts}" = "false " ]
   grep -qF "converting PR #15 to a draft failed" <<<"${stderr}"
   [ -e "${FAKE_START_DIR}/watcher" ]
-  read_start_id
-  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z drafted=2027-01-15T06:30:00Z start=${start_id} -->" ]
+  [ "${marker}" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z drafted=2027-01-15T06:30:00Z start=${start_id} -->" ]
 }
 
 @test "a PR whose read fails still lets the Owner start, with no conversion" {
@@ -247,9 +250,9 @@ session_id() {
 
   [ "${status}" -eq 0 ]
   grep -qF "not converting the PR to a draft" <<<"${stderr}"
-  [ "$(drafts)" = "false " ]
-  read_start_id
-  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=${start_id} -->" ]
+  read_state
+  [ "${drafts}" = "false " ]
+  [ "${marker}" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=${start_id} -->" ]
 }
 
 @test "with skills.oe.markReady set to false, an Owner start converts nothing" {
@@ -259,9 +262,9 @@ session_id() {
   start_owner
 
   [ "${status}" -eq 0 ]
-  [ "$(drafts)" = "false " ]
-  read_start_id
-  [ "$(marker_lines)" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=${start_id} -->" ]
+  read_state
+  [ "${drafts}" = "false " ]
+  [ "${marker}" = "<!-- oe:working role=owner at=2027-01-15T08:00:00Z start=${start_id} -->" ]
 }
 
 @test "an Owner start whose Issue body cannot be read exits 1 before converting the PR" {
@@ -270,7 +273,8 @@ session_id() {
   GH_FAIL="issues/5 --jq" start_owner
 
   [ "${status}" -eq 1 ]
-  [ "$(drafts)" = "false " ]
+  read_state
+  [ "${drafts}" = "false " ]
   started_nothing
 }
 
@@ -318,7 +322,7 @@ session_id() {
   [ "${status}" -eq 0 ]
   start_id="$(watcher_args | sed -n 4p)"
   [ "$(watcher_args | sed -n 6p)" = dsh ]
-  [ "$(cat "${OE_WORKTREE_ROOT}/.oe-runs/issue-5/session-store.yml")" = "- id: session-persistence-jsonl
+  [ "$(<"${OE_WORKTREE_ROOT}/.oe-runs/issue-5/session-store.yml")" = "- id: session-persistence-jsonl
   name: '@deepseek-ai/dsh-session-persistence-jsonl'
   config:
     root: '${tmp}/it''s-oe/.oe-logs/issue-5-${start_id}.sessions'" ]
@@ -348,7 +352,7 @@ session_id() {
   mkdir -p "${tmp}/copy/orchestrate-epic"
   cp -RP "${copy}/orchestrate-epic/scripts" "${tmp}/copy/orchestrate-epic/scripts"
 
-  run --separate-stderr bash "${tmp}/copy/orchestrate-epic/scripts/oe-start.sh" owner o/r 5 "no PR yet"
+  run --separate-stderr bash "${tmp}/copy/orchestrate-epic/scripts/oe-start.sh" owner o/r 5 "no PR yet" 3>&-
 
   [ "${status}" -eq 3 ]
   [ -z "${output}" ]
@@ -391,7 +395,8 @@ live() {
     [ "${status}" -eq 5 ]
     [[ "${stderr}" == *"still runs on this host"* ]] || false
     [ "$(ls "${record}")" = "${name}" ]
-    [ -z "$(marker_lines)" ]
+    read_state
+    [ -z "${marker}" ]
     [ ! -e "${FAKE_START_DIR}/watcher" ]
   done
 }
@@ -414,16 +419,16 @@ live() {
   FAKE_WATCHER=held start_owner
 
   [ "${status}" -eq 0 ]
-  read_start_id
+  read_state
   [ "$(grep -c '^0\.1$' "${FAKE_START_DIR}/sleeps")" -eq 10 ]
   # The record still names oe start as its owner, so the watcher has not taken the record over yet.
   [ -s "${record}/owner" ]
-  watcher="$(cat "${record}/watcher")"
+  watcher="$(<"${record}/watcher")"
   echo "${watcher}" >>"${tmp}/live"
   kill -0 "${watcher}"
 
   start_owner
 
   [ "${status}" -eq 5 ]
-  [[ "$(marker_lines)" == *" start=${start_id} -->" ]] || false
+  [[ "${marker}" == *" start=${start_id} -->" ]] || false
 }

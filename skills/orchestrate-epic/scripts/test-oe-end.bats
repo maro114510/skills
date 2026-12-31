@@ -5,6 +5,8 @@
 # - oe-end.sh runs from a directory where testdata/end-bin/oe stands in for oe worktree, so a test sees what oe end asks of it.
 #   The last tests run the real oe worktree remove, with worktrees of a clone of a bare origin.
 # - test-oe-watch.bats runs oe end with the real removal, after an Owner and after a Verifier.
+# - The scripts run under the system's Bash, which is the oldest one they support where that is 3.2, and starts fastest.
+#   Bats waits for every process that holds its descriptor 3, such as the timer of a read, so no script gets it.
 # shellcheck disable=SC2292 # bats fails a mid-test [[ ]] only under bash 4.1+.
 
 at=2027-01-15T07:00:00Z
@@ -12,6 +14,8 @@ start_id=0123456789abcdef0123456789abcdef
 successor=fedcba9876543210fedcba9876543210
 
 setup_file() {
+  mkdir "${BATS_FILE_TMPDIR}/system-bash"
+  ln -s /bin/bash "${BATS_FILE_TMPDIR}/system-bash/bash"
   mkdir -p "${BATS_FILE_TMPDIR}/skills/orchestrate-epic/scripts" "${BATS_FILE_TMPDIR}/skills/create-pr"
   cd "${BATS_FILE_TMPDIR}/skills" || return 1
   ln -s "${BATS_TEST_DIRNAME}"/oe-*.sh "${BATS_TEST_DIRNAME}"/oe-*.jq "${BATS_TEST_DIRNAME}/testdata/end-bin/oe" orchestrate-epic/scripts/
@@ -24,7 +28,7 @@ setup() {
   cd "${tmp}" || return 1
   # oe ready keeps its cache here, so the cache never outlives a test.
   export XDG_CACHE_HOME="${tmp}/cache"
-  export PATH="${BATS_TEST_DIRNAME}/testdata/path:${PATH}" OE_GITHUB="${tmp}/github.json" FAKE_OE_CALLS="${tmp}/oe-calls"
+  export PATH="${BATS_TEST_DIRNAME}/testdata/path:${BATS_FILE_TMPDIR}/system-bash:${PATH}" OE_GITHUB="${tmp}/github.json" FAKE_OE_CALLS="${tmp}/oe-calls"
   export OE_NOW=1800000000 # 2027-01-15 08:00 UTC
   export GIT_CONFIG_GLOBAL="${tmp}/gitconfig" GIT_CONFIG_NOSYSTEM=1
   lang en
@@ -54,14 +58,22 @@ comments() {
   jq '.issues[0].comments // [] | length' "${OE_GITHUB}"
 }
 
-# Prints the body of the first comment on Issue 5.
-end_body() {
-  jq -r '.issues[0].comments[0].body' "${OE_GITHUB}"
+# Sets record to the body of the first comment on Issue 5, and message to its heading and line, after the two hidden lines.
+read_record() {
+  record="$(jq -r '.issues[0].comments[0].body' "${OE_GITHUB}")"
+  message="${record#*$'\n'}"
+  message="${message#*$'\n'}"
+  message="${message%%$'\n\n<details>'*}"
+}
+
+# Succeeds when the record holds the line $1.
+has_line() {
+  [[ $'\n'"${record}"$'\n' == *$'\n'"$1"$'\n'* ]]
 }
 
 # Runs oe end for start $start_id on Issue 5, with the arguments given after the start ID.
 end() {
-  run --separate-stderr bash "${BATS_FILE_TMPDIR}/skills/orchestrate-epic/scripts/oe-end.sh" o/r 5 "${at}" "${start_id}" "$@"
+  run --separate-stderr bash "${BATS_FILE_TMPDIR}/skills/orchestrate-epic/scripts/oe-end.sh" o/r 5 "${at}" "${start_id}" "$@" 3>&-
 }
 
 @test "oe end records its start, preserving every byte of the Issue body, and removes that start's worktree" {
@@ -74,7 +86,8 @@ end() {
   [ "${status}" -eq 0 ]
   [ "$(body)" = "${before}" ]
   [ "$(comments)" -eq 1 ]
-  [ "$(end_body)" = "<!-- oe:end -->
+  read_record
+  [ "${record}" = "<!-- oe:end -->
 <!-- start=${start_id} -->" ]
   [ "$(cat "${FAKE_OE_CALLS}")" = "worktree remove 5 --start-id ${start_id}" ]
 }
@@ -86,7 +99,8 @@ end() {
   end exit:0 2027-01-15T07:47:10Z claude 2027-01-15T07:05:00Z
 
   [ "${status}" -eq 0 ]
-  [ "$(end_body)" = "<!-- oe:end -->
+  read_record
+  [ "${record}" = "<!-- oe:end -->
 <!-- start=${start_id} -->
 ### Owner ended
 
@@ -117,17 +131,19 @@ ${fence}
   end limit 2027-01-15T09:00:05Z claude "${at}"
 
   [ "${status}" -eq 0 ]
-  [ "$(end_body | sed -n 3,10p)" = '### abcdef0のVerifierが終了しました
+  read_record
+  [[ "${record}" == *'### abcdef0のVerifierが終了しました
 
 制限時間に達したため、ウォッチャーが停止しました。実行時間は2時間0分です。
 
 <details>
 <summary>詳細</summary>
 
-```text' ]
-  end_body | grep -qx "sha=${sha}"
-  end_body | grep -qx 'ended=limit'
-  end_body | grep -qx 'stopped=2027-01-15T09:00:05Z'
+```text
+'* ]] || false
+  has_line "sha=${sha}"
+  has_line 'ended=limit'
+  has_line 'stopped=2027-01-15T09:00:05Z'
 }
 
 @test "an agent the watcher stopped on a signal gets an end record that names the stop instead of the exit status" {
@@ -136,11 +152,12 @@ ${fence}
   end signal 2027-01-15T08:05:00Z dsh "${at}"
 
   [ "${status}" -eq 0 ]
-  [ "$(end_body | sed -n 3,5p)" = "### Owner ended
+  read_record
+  [ "${message}" = "### Owner ended
 
 Stopped by the watcher on a signal after 1h 5m." ]
-  end_body | grep -qx 'ended=signal'
-  end_body | grep -qx 'harness=dsh'
+  has_line 'ended=signal'
+  has_line 'harness=dsh'
 }
 
 @test "a start where no agent started gets an end record that says so, with no time run, in English when the reader's language cannot be resolved" {
@@ -151,11 +168,12 @@ Stopped by the watcher on a signal after 1h 5m." ]
 
   [ "${status}" -eq 0 ]
   [[ "${stderr}" == *"reader's language"* ]] || false
-  [ "$(end_body | sed -n 3,5p)" = "### Owner ended
+  read_record
+  [ "${message}" = "### Owner ended
 
 No agent started." ]
-  end_body | grep -qx 'ended=none'
-  end_body | grep -qx 'stopped=2027-01-15T07:00:01Z'
+  has_line 'ended=none'
+  has_line 'stopped=2027-01-15T07:00:01Z'
 }
 
 @test "an agent that ran under a minute shows its seconds, and a session ID holding a slash and an unknown harness are left out" {
@@ -165,11 +183,12 @@ No agent started." ]
   end exit:3 2027-01-15T07:00:42Z unknown "${at}"
 
   [ "${status}" -eq 0 ]
-  [ "$(end_body | sed -n 3,5p)" = "### Ownerが終了しました
+  read_record
+  [ "${message}" = "### Ownerが終了しました
 
 終了ステータス3で終了しました。実行時間は42秒です。" ]
-  [ -z "$(end_body | grep -E '^(session|harness)=')" ]
-  [[ "$(end_body)" != *home/me* ]] || false
+  [[ "${record}" != *$'\n'session=* && "${record}" != *$'\n'harness=* ]] || false
+  [[ "${record}" != *home/me* ]] || false
 }
 
 @test "a different start, or a marker that is missing or holds an inline end time, prevents both effects" {
@@ -253,7 +272,7 @@ ${start_id}|exit:0 tomorrow claude ${at}
 ${start_id}|exit:0 2027-01-15T07:42:10Z claude yesterday
 ${start_id}|exit:0 2027-01-15T07:42:10Z claude
 ROWS
-  run bash "${BATS_FILE_TMPDIR}/skills/orchestrate-epic/scripts/oe-end.sh" o/r 5 "${at}"
+  run bash "${BATS_FILE_TMPDIR}/skills/orchestrate-epic/scripts/oe-end.sh" o/r 5 "${at}" 3>&-
   [ "${status}" -eq 2 ]
   [ "$(comments)" -eq 0 ]
   [ ! -s "${FAKE_OE_CALLS}" ]
@@ -271,7 +290,7 @@ ROWS
       issue(7; $id; [{by: "OWNER", at: "07:58", body: $new_end}]),
       issue(8; $other; [{by: "OWNER", at: "07:58", body: $end}])]}' >"${OE_GITHUB}"
 
-  run bash "${BATS_TEST_DIRNAME}/oe" ready o/r 1
+  run bash "${BATS_TEST_DIRNAME}/oe" ready o/r 1 3>&-
 
   [ "${status}" -eq 0 ]
   [ "$(cut -f1,2 <<<"${output}")" = $'5\thold\n6\twait-agent\n7\thold\n8\twait-agent' ]
@@ -287,7 +306,8 @@ clone_with_worktree() {
   git commit -q --allow-empty -m base
   git push -q origin main HEAD:refs/heads/feat/issue-5
   wt="${tmp}/shared-oe/issue-5"
-  worktree add 5 --start-id "${start_id}"
+  git worktree add -q -b feat/issue-5 "${wt}" origin/feat/issue-5
+  echo "${start_id}" >.git/worktrees/issue-5/oe-start-id
   # A branch checked out elsewhere cannot be deleted, even with -D.
   git worktree add -q --force "${tmp}/other-worktree" feat/issue-5
 }

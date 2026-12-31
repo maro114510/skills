@@ -4,7 +4,7 @@
 # - The watcher and the agent are real processes in groups of their own. testdata/fake-agent.sh stands in for the harness.
 # - oe-watch.sh runs from a directory where oe is a stand-in that records what it was called with, so a test sees
 #   what the watcher tells oe end. test-oe-watch.bats runs the whole path from oe start to the record on GitHub.
-# - The clock is the file ${tmp}/clock, and the watcher's polls sleep a hundredth of a second, so no test waits for time to pass.
+# - The clock is the file ${tmp}/clock, and the watcher's polls hardly sleep, so no test waits for time to pass.
 # - The stand-ins are tracked files, because macOS checks an executable for malware the first time it runs, which takes
 #   half a second or more for each one a test writes.
 # - lsof finds nothing unless a test asks for the real one, so only the process group can stop the agent.
@@ -20,6 +20,8 @@ two_hours=7200
 system_path=/usr/bin:/bin:/usr/sbin:/sbin
 
 setup_file() {
+  mkdir "${BATS_FILE_TMPDIR}/no-lsof"
+  ln -s "$(type -P true)" "${BATS_FILE_TMPDIR}/no-lsof/lsof"
   # A harness whose interpreter is missing makes perl try the next one on PATH, which must never be a real one.
   for name in claude opencode dsh; do
     ! PATH="${system_path}" command -v "${name}" >/dev/null || {
@@ -45,11 +47,12 @@ setup() {
   log="${tmp}/run.log"
   agent="${tmp}/agent"
   export FAKE_AGENT_DIR="${agent}" FAKE_OE_DIR="${tmp}" FAKE_CLOCK="${tmp}/clock" FAKE_AGENT_MODE=exit:0
+  export SHORT_SLEEP=0.001
   unset OE_AGENT_LIMIT OE_KILL_GRACE OE_END_RETRY_WINDOW OE_END_RETRY_INTERVAL SHORT_SLEEPS
   mkdir -p "${record}" "${wt}"
   printf 'the prompt' >"${record}/prompt"
   set_clock "${start_epoch}"
-  test_path="${BATS_TEST_DIRNAME}/testdata/watch-bin:${BATS_TEST_DIRNAME}/testdata/no-lsof:${BATS_FILE_TMPDIR}/harnesses:${system_path}"
+  test_path="${BATS_TEST_DIRNAME}/testdata/watch-bin:${BATS_FILE_TMPDIR}/no-lsof:${BATS_FILE_TMPDIR}/harnesses:${system_path}"
 }
 
 teardown() {
@@ -66,20 +69,15 @@ set_clock() {
 # Starts the watcher of harness $1, claude by default, and role $2, owner by default, as oe start does, in a process
 # session of its own, with only system directories on PATH besides the stand-ins, so no real harness can be reached.
 watch() {
-  PATH="${test_path}" OE_WATCH_INTERVAL=0.05 \
+  PATH="${test_path}" OE_WATCH_INTERVAL="${interval:-0.02}" \
     perl -MPOSIX -e 'POSIX::setsid() >= 0 or die "setsid: $!\n"; exec @ARGV or die "exec: $!\n"' \
     bash "${BATS_FILE_TMPDIR}/scripts/oe-watch.sh" o/r 5 "${at}" "${start_id}" "${wt}" "${1:-claude}" "${record}" "${start_epoch}" "${2:-owner}" \
     </dev/null >>"${log}" 2>&1 3>&- &
   echo $! >"${record}/watcher"
 }
 
-# Succeeds once the command given succeeds, and fails when it has not within 20 seconds.
 soon() {
-  local end=$((SECONDS + 20))
-  until "$@"; do
-    ((SECONDS < end)) || return 1
-    sleep 0.02
-  done
+  eventually 20 "$@"
 }
 
 gone() {
@@ -115,10 +113,10 @@ told_end() {
     watch "${harness}" "${role}"
 
     soon watcher_done
-    [ "$(cat "${agent}/name")" = "${harness}" ]
+    [ "$(<"${agent}/name")" = "${harness}" ]
     [ "$(tr '\n' ' ' <"${agent}/args")" = "${args} " ]
-    [ "$(cat "${agent}/prompt")" = "the prompt" ]
-    [ "$(cat "${agent}/cwd")" = "${wt}" ]
+    [ "$(<"${agent}/prompt")" = "the prompt" ]
+    [ "$(<"${agent}/cwd")" = "${wt}" ]
     [ -z "$(grep -E '^(CLAUDECODE|CLAUDE_CODE_SESSION_ID|CLAUDE_PID|OPENCODE|OPENCODE_SESSION_ID|DSH_SESSION_ID|AGENT|AI_AGENT)=' "${agent}/env")" ]
     rm -r "${agent}"
   done <<ROWS
@@ -160,7 +158,7 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
 }
 
 @test "a harness executable with a missing interpreter ends the start without an agent exit" {
-  test_path="${BATS_TEST_DIRNAME}/testdata/no-interpreter:${BATS_TEST_DIRNAME}/testdata/watch-bin:${BATS_TEST_DIRNAME}/testdata/no-lsof:${system_path}"
+  test_path="${BATS_TEST_DIRNAME}/testdata/no-interpreter:${BATS_TEST_DIRNAME}/testdata/watch-bin:${BATS_FILE_TMPDIR}/no-lsof:${system_path}"
 
   watch
 
@@ -175,7 +173,7 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
 
   soon watcher_done
   [ ! -e "${agent}/pid" ]
-  [[ "$(cat "${tmp}/oe-calls")" == "end o/r 5 ${at} ${start_id} none "*" unknown " ]] || false
+  [[ "$(<"${tmp}/oe-calls")" == "end o/r 5 ${at} ${start_id} none "*" unknown " ]] || false
 }
 
 @test "an agent runs until the wall clock reaches the time limit, then is stopped and its end recorded" {
@@ -186,12 +184,12 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
   set_clock $((start_epoch + two_hours - 1))
   # A read already under way can still see the old clock, so the second read from here is the first sure to see the new one.
   soon clock_read $(($(wc -l <"${tmp}/clock.reads") + 3))
-  kill -0 "$(cat "${agent}/pid")"
+  kill -0 "$(<"${agent}/pid")"
   [ ! -e "${tmp}/oe-calls" ]
   set_clock $((start_epoch + two_hours))
 
   soon watcher_done
-  gone "$(cat "${agent}/pid")"
+  gone "$(<"${agent}/pid")"
   told_end limit
   grep -q 'stopping the agent at the time limit' "${log}"
   # 128 and the termination signal, so the agent had the chance to end before the kill.
@@ -206,7 +204,7 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
   set_clock $((start_epoch + two_hours))
 
   soon watcher_done
-  gone "$(cat "${agent}/pid")"
+  gone "$(<"${agent}/pid")"
   told_end limit
 }
 
@@ -230,26 +228,27 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
 
   watch
   soon test -s "${agent}/child"
-  kill -TERM "$(cat "${record}/watcher")"
+  kill -TERM "$(<"${record}/watcher")"
 
   soon watcher_done
-  gone "$(cat "${agent}/pid")"
-  gone "$(cat "${agent}/child")"
+  gone "$(<"${agent}/pid")"
+  gone "$(<"${agent}/child")"
   told_end signal
 }
 
 @test "the time limit cannot replace a signal that already began stopping the agent" {
-  # The grace lasts until the clock below has been read past the limit.
-  export FAKE_AGENT_MODE=stubborn OE_KILL_GRACE=2
+  # The clock is read several times within the grace, so the limit has its chance.
+  export FAKE_AGENT_MODE=stubborn OE_KILL_GRACE=1
+  interval=0.01
 
   watch
   soon test -e "${agent}/stubborn"
-  kill -TERM "$(cat "${record}/watcher")"
+  kill -TERM "$(<"${record}/watcher")"
   soon grep -q 'the watcher was asked to stop' "${log}"
   set_clock $((start_epoch + two_hours))
 
   soon watcher_done
-  gone "$(cat "${agent}/pid")"
+  gone "$(<"${agent}/pid")"
   told_end signal
 }
 
@@ -259,12 +258,12 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
   watch
   soon test -s "${record}/agent"
   soon test -s "${agent}/pid"
-  watcher="$(cat "${record}/watcher")"
+  watcher="$(<"${record}/watcher")"
   kill -KILL "${watcher}"
 
   soon group_gone "${watcher}"
-  kill -0 "$(cat "${agent}/pid")"
-  [ "$(cat "${record}/agent")" = "$(cat "${agent}/pid")" ]
+  kill -0 "$(<"${agent}/pid")"
+  [ "$(<"${record}/agent")" = "$(<"${agent}/pid")" ]
   [ ! -e "${tmp}/oe-calls" ]
 }
 
@@ -284,7 +283,8 @@ CLAUDE_CODE_USE_BEDROCK=1" ]
 }
 
 @test "a watcher that cannot record the end within the retry window logs it and removes its run record" {
-  export OE_END_RETRY_INTERVAL=0.1
+  # The clock can pass the window while oe end runs, which the watcher then stops with a second before the kill.
+  export OE_END_RETRY_INTERVAL=0.1 SHORT_SLEEPS="0.1 0.2 1"
   five_minutes=300
   touch "${tmp}/outage"
 
@@ -332,8 +332,8 @@ if pid == 0:
 open(sys.argv[2], "w").write(str(pid))
 os.waitpid(pid, 0)' "$1" "${tmp}/tty-pid") </dev/null >/dev/null 2>&1 3>&- &
   soon test -s "${tmp}/tty-pid"
-  printf '%s\n' "$(cat "${tmp}/tty-pid")" >>"${tmp}/bystanders"
-  soon runs_sleep "$(cat "${tmp}/tty-pid")"
+  printf '%s\n' "$(<"${tmp}/tty-pid")" >>"${tmp}/bystanders"
+  soon runs_sleep "$(<"${tmp}/tty-pid")"
 }
 
 @test "the sweep stops what the agent left in a session of its own in the worktree, and leaves alone a terminal there, a sibling worktree, and the rest of the host" {
@@ -348,7 +348,7 @@ os.waitpid(pid, 0)' "$1" "${tmp}/tty-pid") </dev/null >/dev/null 2>&1 3>&- &
   watch
 
   soon watcher_done
-  gone "$(cat "${agent}/child")"
+  gone "$(<"${agent}/child")"
   told_end exit:0
   [ "$(wc -l <"${tmp}/bystanders")" -eq 3 ]
   while read -r pid; do

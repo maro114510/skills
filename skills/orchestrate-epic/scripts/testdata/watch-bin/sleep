@@ -1,5 +1,5 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Shortens each time listed in SHORT_SLEEPS, by default the 0.1 and 0.2 seconds of oe start's and the watcher's polls,
-# to a hundredth of a second.
-[[ " ${SHORT_SLEEPS:-0.1 0.2} " != *" $1 "* ]] || exec /bin/sleep 0.01
+# to SHORT_SLEEP seconds, by default a hundredth of one.
+[[ " ${SHORT_SLEEPS:-0.1 0.2} " != *" $1 "* ]] || exec /bin/sleep "${SHORT_SLEEP:-0.01}"
 exec /bin/sleep "$@"
