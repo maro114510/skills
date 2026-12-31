@@ -12,7 +12,7 @@ setup() {
   git -C "${repo}" init -q
   git -C "${repo}" add .
   # The fixture's scripts are harmless, so the real sandbox, which only macOS has, is replaced by one that just runs the command.
-  printf '#!/usr/bin/env bash\nshift 2\nexec "$@"\n' >"${BATS_TEST_TMPDIR}/bin/sandbox-exec"
+  printf '#!/usr/bin/env bash\nshift 8\nexec "$@"\n' >"${BATS_TEST_TMPDIR}/bin/sandbox-exec"
   chmod +x "${BATS_TEST_TMPDIR}/bin/sandbox-exec"
   # Bats puts its internal bats first on PATH, which does not start on its own.
   PATH="${BATS_TEST_TMPDIR}/bin:${PATH//${BATS_LIBEXEC}:/}"
@@ -63,4 +63,38 @@ faults() {
 
   [ "${status}" -eq 2 ]
   [ "${output}" = "error: sandbox-exec is needed, because a broken script can write or signal anywhere" ]
+}
+
+# cancel_while_running: starts the run, stops it once a suite runs, and leaves the suite's process ID in ${suite}.
+cancel_while_running() {
+  local runner
+  bash "${repo}/tests/measure-faults.sh" 3>&- &
+  runner=$!
+  timeout 60 bash -c 'until [ -s "$1" ]; do sleep 0.1; done' _ "${BATS_TEST_TMPDIR}/suite"
+  suite="$(cat "${BATS_TEST_TMPDIR}/suite")"
+  kill -TERM "${runner}"
+  status=0
+  wait "${runner}" || status=$?
+}
+
+@test "a cancelled run stops the suites it started without a fault, before it exits" {
+  faults 'size.sh|tests/size.bats|2|-gt|-lt'
+  printf '@test "slow" {\n  echo "$$" >"%s"\n  exec sleep 60\n}\n' "${BATS_TEST_TMPDIR}/suite" >"${repo}/tests/size.bats"
+
+  cancel_while_running
+
+  [ "${status}" -eq 143 ]
+  run kill -0 "${suite}"
+  [ "${status}" -ne 0 ]
+}
+
+@test "a cancelled run stops the suites it started with a fault, before it exits" {
+  faults 'size.sh|tests/size.bats|2|-gt|-lt'
+  printf '@test "slow with the fault" {\n  grep -q -- -gt "${BATS_TEST_DIRNAME}/../size.sh" && return\n  echo "$$" >"%s"\n  exec sleep 60\n}\n' "${BATS_TEST_TMPDIR}/suite" >"${repo}/tests/size.bats"
+
+  cancel_while_running
+
+  [ "${status}" -eq 143 ]
+  run kill -0 "${suite}"
+  [ "${status}" -ne 0 ]
 }
