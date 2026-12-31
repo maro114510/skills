@@ -1,0 +1,4 @@
+#!/bin/bash
+# Shortens the watcher's polls, 0.1 and 0.2 seconds, to a hundredth of a second.
+case "$1" in 0.1 | 0.2) exec /bin/sleep 0.01 ;; esac
+exec /bin/sleep "$@"

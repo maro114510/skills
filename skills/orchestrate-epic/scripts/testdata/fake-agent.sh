@@ -11,7 +11,7 @@
 # | exit:N | Exits N at once |
 # | release | Waits until the file release appears in FAKE_AGENT_DIR, then exits 0 |
 # | hang | Never exits on its own, and exits on a termination signal |
-# | stubborn | Never exits on its own, and ignores a termination signal |
+# | stubborn | Never exits on its own, and ignores a termination signal once it has made the file stubborn |
 # | child | Starts a child that never exits on its own, writes its PID to child, then hangs |
 # | detached | Starts a child in a process session of its own with its cwd in the worktree, writes its PID to child, then exits 0 |
 #
@@ -48,6 +48,7 @@ release)
 hang) while [[ -d "${d}" ]]; do sleep 1; done ;;
 stubborn)
   trap '' TERM
+  touch "${d}/stubborn"
   while [[ -d "${d}" ]]; do sleep 1; done
   ;;
 child)
