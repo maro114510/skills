@@ -33,8 +33,8 @@ rejects("a container, its children, and a Verification Issue pass";
 rejects_body("list items in a code block and of another section are not counted";
   leaf(bullets(5) + "\n\n```\n" + bullets(3) + "\n## Requirements\n```"; "None."); []),
 
-rejects("ids"; [{id: "T1"}, {id: "T1"}, {id: "X1"}];
-  ["T1: the id is used 2 times", "X1: the id is not Epic, Tn, Tn.m, Pn, or Vn"]),
+rejects("ids and titles"; [{id: "T1"}, {id: "T1", title: null}, {id: "X1", title: "a\nb"}];
+  ["T1: the id is used 2 times", "X1: the id is not Epic, Tn, Tn.m, Pn, or Vn", "X1: its title is not one line", "T1: its title is not one line"]),
 rejects("a grandchild without its container"; [{id: "T3.1"}]; ["T3.1: T3 is not in the plan"]),
 rejects("blockers that no relation may name";
   [{id: "T1", body: "{{T1.1}}"}, {id: "T1.1", blocked_by: ["T2"]}, {id: "T2"}, {id: "T3", blocked_by: ["T1.1"]}, {id: "P1", blocked_by: ["P2"]}, {id: "P2"}];

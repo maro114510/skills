@@ -61,6 +61,7 @@ def problems:
   | ($all | group_by(.id)[] | select(length > 1) | "\(.[0].id): the id is used \(length) times"),
     ($all[] | . as $issue | "\(.id): " + (
       (select(.kind == null) | "the id is not Epic, Tn, Tn.m, Pn, or Vn"),
+      (select((.title // "") | test("^[^\\n\\t]+$") | not) | "its title is not one line"),
       (select(.kind == "subtask" and all($all[]; .id != $issue.parent)) | "\(.parent) is not in the plan"),
       # A Tn.m may wait only for its siblings.
       ((.blocked_by - [$all[] | select(
