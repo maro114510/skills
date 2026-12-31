@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Tests that each command a skill tells an agent to run delivers a session-written text as written and runs nothing in it.
 # The text comes from a session that reads a diff, so it can hold a line that ends a heredoc, such as `EOF`.
-# The forms are read from the skill files, and the command each one feeds is a stub that saves its input.
+# The forms are read from the skill files, and the command each one feeds is testdata/save-input.sh, which saves its input.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+.
 
 setup() {
@@ -12,21 +12,12 @@ setup() {
   text="${BATS_TEST_TMPDIR}/text"
   mkdir -p "${root}/create-pr/scripts" "${root}/orchestrate-epic/scripts" "${root}/pr-owner/scripts" "${BATS_TEST_TMPDIR}/bin" "${BATS_TEST_TMPDIR}/worktree"
 
-  cat >"${BATS_TEST_TMPDIR}/bin/gh" <<'STUB'
-#!/bin/bash
-# Saves the text that --body-file, or -i for mmdc, names, or stdin when it names none or `-`.
-file=-
-while [[ $# -gt 0 ]]; do
-  [[ "$1" == --body-file || "$1" == -i ]] && file="$2"
-  shift
-done
-cat -- "${file}" >"${SAVED}"
-STUB
-  chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
-  cp "${BATS_TEST_TMPDIR}/bin/gh" "${BATS_TEST_TMPDIR}/bin/mmdc"
-  cp "${BATS_TEST_TMPDIR}/bin/gh" "${root}/create-pr/scripts/create-linked-pr.sh"
-  cp "${BATS_TEST_TMPDIR}/bin/gh" "${root}/orchestrate-epic/scripts/oe"
-  cp "${BATS_TEST_TMPDIR}/bin/gh" "${root}/pr-owner/scripts/owner-notes.sh"
+  # Links to one script of this repository, because macOS checks every newly written executable at its first start.
+  local command
+  for command in "${BATS_TEST_TMPDIR}/bin/gh" "${BATS_TEST_TMPDIR}/bin/mmdc" "${root}/create-pr/scripts/create-linked-pr.sh" \
+    "${root}/orchestrate-epic/scripts/oe" "${root}/pr-owner/scripts/owner-notes.sh"; do
+    ln -s "${BATS_TEST_DIRNAME}/testdata/save-input.sh" "${command}"
+  done
 
   cat >"${text}" <<TEXT
 fix: keep \`touch ${marker}\` and \$(touch ${marker}) as text
@@ -89,8 +80,7 @@ check_forms() { # <file> <pattern> <count>
 }
 
 @test "create-pr Step 6.1 delivers a description holding a line EOF as written and runs nothing in it" {
-  printf '#!/bin/bash\n' >"${BATS_TEST_TMPDIR}/bin/git" # The form pushes first.
-  chmod +x "${BATS_TEST_TMPDIR}/bin/git"
+  ln -s "$(type -P true)" "${BATS_TEST_TMPDIR}/bin/git" # The form pushes first.
   check_forms "${skills}/create-pr/SKILL.md" 'create-linked-pr[.]sh' 1
 }
 

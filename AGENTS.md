@@ -84,6 +84,8 @@ Skills read them with `git config --get <key>`, so git decides between local and
 
 ## Workflow
 
+Before writing or changing a shell test, read [tests/README.md](tests/README.md).
+
 1. Create or edit `skills/<skill-name>/SKILL.md`
 2. Commit with Conventional Commits
 3. Run `claude plugin validate .`

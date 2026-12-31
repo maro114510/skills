@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs every bats suite under skills/ and tests/, one bats process per file, and exits 1 naming each failing file.
 # Usage: tests/run-bats.sh [<shard>/<total>], with BATS_JOBS files at a time, by default the CPU count.
+# A run starts the largest files first, so the last workers hold short ones.
 # Files run through xargs -P, not bats --jobs, because bats --jobs needs GNU parallel.
 # Shard k/n runs the cases whose ordinal across every suite, files sorted, leaves k-1 modulo n, so all shards together
 # run every case once and each shard runs its share of every file's cases. A test keeps its state in its own bats temp
@@ -71,8 +72,11 @@ run_one() {
 export -f run_one
 
 if [[ -z "${shard}" ]]; then
-  # shellcheck disable=SC2016 # $1 expands in the bash -c child, not here.
-  find skills tests -name '*.bats' -print0 | sort -z | xargs -0 -n 1 -P "${jobs}" bash -c 'run_one "$1"' _
+  # The largest file starts first, so the last workers hold short ones. Files of one size go by name.
+  # shellcheck disable=SC2016 # The variables expand in Perl and in the bash -c child, not here.
+  find skills tests -name '*.bats' -print0 |
+    perl -0 -e 'chomp(my @files = <>); print map { "$_\0" } sort { -s $b <=> -s $a || $a cmp $b } @files' |
+    xargs -0 -n 1 -P "${jobs}" bash -c 'run_one "$1"' _
 else
   mkdir -p "${logs}/filters"
   : >"${logs}/files"

@@ -10,10 +10,9 @@ setup() {
   bats_require_minimum_version 1.5.0
   notes="${BATS_TEST_DIRNAME}/owner-notes.sh"
   oe_dir="${BATS_TEST_DIRNAME}/../../orchestrate-epic/scripts"
-  mkdir -p "${BATS_TEST_TMPDIR}/bin"
-  printf '#!/usr/bin/env bash\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' "${oe_dir}" >"${BATS_TEST_TMPDIR}/bin/gh"
-  chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
-  export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+  # A test links the executables of testdata it needs into bin, because macOS checks every newly written one at its first start.
+  mkdir "${BATS_TEST_TMPDIR}/bin"
+  export PATH="${BATS_TEST_TMPDIR}/bin:${oe_dir}/testdata/path:${PATH}"
   export OE_GITHUB="${BATS_TEST_TMPDIR}/github.json"
   export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig"
   export GIT_CONFIG_NOSYSTEM=1
@@ -194,8 +193,7 @@ BLOCK
   git config skills.bot 'example[bot]'
   git config extensions.worktreeConfig true
   git config --worktree skills.bot.identity example
-  printf '#!/usr/bin/env bash\necho bot-token\n' >"${BATS_TEST_TMPDIR}/bin/bot-helper"
-  chmod +x "${BATS_TEST_TMPDIR}/bin/bot-helper"
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-bot-helper.sh" "${BATS_TEST_TMPDIR}/bin/bot-helper"
   git config --global skills.bot.helper bot-helper
 
   GH_TOKEN=person-token GH_EXPECT_WRITE_TOKEN=bot-token run bash "${notes}" o/r 5 <<<'Chosen: x'
@@ -206,16 +204,8 @@ BLOCK
 
 # Makes another writer append a line to the body of pull request 15 right after each of its first $1 reads.
 another_writer_after_reads() {
-  cat >"${BATS_TEST_TMPDIR}/bin/gh" <<GH
-#!/usr/bin/env bash
-bash "${oe_dir}/testdata/fake-gh.sh" "\$@" || exit
-[[ "\$*" == "api repos/o/r/pulls/15 --jq"* ]] || exit 0
-echo read >>"${BATS_TEST_TMPDIR}/reads"
-count="\$(grep -c read "${BATS_TEST_TMPDIR}/reads")"
-[[ "\${count}" -le $1 ]] || exit 0
-jq --arg line "Other writer \${count}" '.issues[0].pull_requests[0].body += "\n" + \$line' "${OE_GITHUB}" >"${OE_GITHUB}.new"
-mv "${OE_GITHUB}.new" "${OE_GITHUB}"
-GH
+  export WRITER_READS="$1" READS="${BATS_TEST_TMPDIR}/reads" OE_FAKE_GH="${oe_dir}/testdata/fake-gh.sh"
+  ln -s "${BATS_TEST_DIRNAME}/testdata/gh-other-writer.sh" "${BATS_TEST_TMPDIR}/bin/gh"
 }
 
 @test "notes keep the text another writer added to the body between the read and the write" {

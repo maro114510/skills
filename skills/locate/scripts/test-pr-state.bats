@@ -1,12 +1,10 @@
 #!/usr/bin/env bats
 # Tests for pr-state.sh. Normalization reads one edited raw GraphQL response through --normalize;
-# pagination runs against a stub gh on PATH, so no test calls GitHub.
+# pagination runs against testdata/fake-gh-pages.sh, so no test calls GitHub.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
-setup() {
-  target="${BATS_TEST_DIRNAME}/pr-state.sh"
-  conn='{"totalCount":0,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}'
-  raw="$(jq -nc --argjson empty "${conn}" '
+setup_file() {
+  raw="$(jq -nc '
     def page($nodes): {totalCount: ($nodes | length), pageInfo: {hasNextPage: false, endCursor: "end"}, nodes: $nodes};
     def c($id; $body; $who): {id: $id, body: $body, createdAt: "2026-01-01T00:00:00Z", url: "u/\($id)",
       isMinimized: false, authorAssociation: "MEMBER", author: {login: $who}};
@@ -30,6 +28,11 @@ setup() {
         run(101; "SUCCESS"; "2026-01-01T01:00:00Z"; 2),
         {__typename: "StatusContext", context: "ci/ext", state: "FAILURE", createdAt: "2026-01-01T00:00:00Z", targetUrl: "t"}
       ])}}}]}}}}}')"
+  export raw
+}
+
+setup() {
+  target="${BATS_TEST_DIRNAME}/pr-state.sh"
 }
 
 # Normalizes the raw response after the jq edit $1 to .data.repository.pullRequest.
@@ -43,6 +46,22 @@ field() {
   jq -r "$1" <<<"${output}"
 }
 
+# holds <filter> <wanted> [<filter> <wanted>]...: fails unless each jq filter on the output gives the text wanted. One jq reads them all,
+# and a filter that gives no value, or two, shifts the lines and fails too.
+holds() {
+  local filter="" want="" got newline=$'\n'
+  while [ $# -gt 0 ]; do
+    filter="${filter:+${filter}, }(($1) | tostring)"
+    want="${want:+${want}${newline}}$2"
+    shift 2
+  done
+  got="$(jq -r "${filter}" <<<"${output}")"
+  [ "${got}" = "${want}" ] || {
+    printf 'wanted:\n%s\ngot:\n%s\noutput: %s\n' "${want}" "${got}" "${output}"
+    return 1
+  }
+}
+
 expect() {
   if [ "$1" != "$2" ]; then
     echo "expected [$2], got [$1]; output: ${output}" >&2
@@ -50,25 +69,11 @@ expect() {
   fi
 }
 
-# Puts a gh on PATH that serves page1.json, page2.json for a comments cursor, and thread.json for a
-# thread node, and logs each call's arguments.
+# Puts testdata/fake-gh-pages.sh on PATH as gh.
 stub_gh() {
-  mkdir -p "${BATS_TEST_TMPDIR}/bin"
-  cat >"${BATS_TEST_TMPDIR}/bin/gh" <<EOF
-#!/usr/bin/env bash
-printf '%s\n' "\$*" | tr '\n' ' ' >>"${BATS_TEST_TMPDIR}/calls"
-echo >>"${BATS_TEST_TMPDIR}/calls"
-[ -e "${BATS_TEST_TMPDIR}/fail" ] && { echo "HTTP 502" >&2; exit 1; }
-for a in "\$@"; do
-  case "\$a" in
-  cComments=*) cat "${BATS_TEST_TMPDIR}/page2.json"; exit 0 ;;
-  id=*) cat "${BATS_TEST_TMPDIR}/thread.json"; exit 0 ;;
-  esac
-done
-cat "${BATS_TEST_TMPDIR}/page1.json"
-EOF
-  chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
-  export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+  mkdir "${BATS_TEST_TMPDIR}/bin"
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-gh-pages.sh" "${BATS_TEST_TMPDIR}/bin/gh"
+  export FAKE_GH="${BATS_TEST_TMPDIR}" PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
 }
 
 # Page 1 holds one of two issue comments and one of two comments in thread T1.
@@ -104,77 +109,77 @@ paged_fixtures() {
 @test "normalizes the pull request, viewer, and review state" {
   normalize
   [ "${status}" -eq 0 ]
-  expect "$(field .repo)" o/r
-  expect "$(field .number)" 7
-  expect "$(field .head)" aaa
-  expect "$(field .viewer)" me
-  expect "$(field .author)" me
-  expect "$(field .isCrossRepository)" false
-  expect "$(field .mergeable)" MERGEABLE
-  expect "$(field '[.reviewRequests[].reviewer] | join(",")')" dave,core
-  expect "$(field '.latestReviews[0].state')" APPROVED
-  expect "$(field '.threads[0].comments[0].id')" TC1
-  expect "$(field '.comments[0].authorAssociation')" MEMBER
-  expect "$(field '.reviews[0].state')" APPROVED
+  holds .repo o/r \
+    .number 7 \
+    .head aaa \
+    .viewer me \
+    .author me \
+    .isCrossRepository false \
+    .mergeable MERGEABLE \
+    '[.reviewRequests[].reviewer] | join(",")' dave,core \
+    '.latestReviews[0].state' APPROVED \
+    '.threads[0].comments[0].id' TC1 \
+    '.comments[0].authorAssociation' MEMBER \
+    '.reviews[0].state' APPROVED
 }
 
 @test "the normalized output holds exactly the documented fields" {
   normalize
   [ "${status}" -eq 0 ]
-  expect "$(field 'keys | join(",")')" "author,baseRef,checks,comments,head,headRef,isCrossRepository,isDraft,latestReviews,mergeStateStatus,mergeable,number,repo,reviewDecision,reviewRequests,reviews,state,threads,url,viewer"
+  holds 'keys | join(",")' "author,baseRef,checks,comments,head,headRef,isCrossRepository,isDraft,latestReviews,mergeStateStatus,mergeable,number,repo,reviewDecision,reviewRequests,reviews,state,threads,url,viewer"
 }
 
 @test "each latest review carries the commit it reviewed" {
   normalize '.latestOpinionatedReviews.nodes[0].commit = {oid: "bbb"}'
   [ "${status}" -eq 0 ]
-  expect "$(field '.latestReviews[0].commit')" bbb
+  holds '.latestReviews[0].commit' bbb
 }
 
 @test "each latest review carries its author's type, so a bot's review is told apart" {
   normalize '.latestOpinionatedReviews.nodes[0].author = {__typename: "Bot", login: "coderabbitai"}'
   [ "${status}" -eq 0 ]
-  expect "$(field '.latestReviews[0].authorType')" Bot
+  holds '.latestReviews[0].authorType' Bot
 }
 
 @test "each comment carries its author's type, so a review bot's comment is told apart" {
   normalize '.comments.nodes[0].author = {__typename: "Bot", login: "coderabbitai"}
     | .reviewThreads.nodes[0].comments.nodes[0].author = {__typename: "User", login: "carol"}'
   [ "${status}" -eq 0 ]
-  expect "$(field '.comments[0].authorType')" Bot
-  expect "$(field '.threads[0].comments[0].authorType')" User
+  holds '.comments[0].authorType' Bot \
+    '.threads[0].comments[0].authorType' User
 }
 
 @test "keeps only the latest run of each check, keyed stably across heads" {
   normalize
-  expect "$(field '.checks | length')" 2
-  expect "$(field '.checks[] | select(.kind == "check_run") | .key')" "github-actions/.github/workflows/ci.yml/pull_request/test"
-  expect "$(field '.checks[] | select(.kind == "check_run") | "\(.status) \(.runId) \(.attempt) \(.rerunnable)"')" "pass 101 2 true"
-  expect "$(field '.checks[] | select(.kind == "status") | "\(.key) \(.status) \(.rerunnable)"')" "status/ci/ext failed false"
+  holds '.checks | length' 2 \
+    '.checks[] | select(.kind == "check_run") | .key' "github-actions/.github/workflows/ci.yml/pull_request/test" \
+    '.checks[] | select(.kind == "check_run") | "\(.status) \(.runId) \(.attempt) \(.rerunnable)"' "pass 101 2 true" \
+    '.checks[] | select(.kind == "status") | "\(.key) \(.status) \(.rerunnable)"' "status/ci/ext failed false"
 }
 
 @test "a queued re-run counts as the latest run" {
   normalize '.commits.nodes[0].commit.statusCheckRollup.contexts.nodes[1] |= (.status = "QUEUED" | .conclusion = null | .startedAt = null)'
-  expect "$(field '.checks[] | select(.kind == "check_run") | .status')" pending
+  holds '.checks[] | select(.kind == "check_run") | .status' pending
 }
 
 @test "a check outside GitHub Actions cannot be re-run" {
   normalize '.commits.nodes[0].commit.statusCheckRollup.contexts.nodes |= map(if .checkSuite then .checkSuite = {app: {slug: "circleci"}, workflowRun: null} else . end)'
-  expect "$(field '[.checks[] | select(.kind == "check_run") | .rerunnable] | unique | join(",")')" false
+  holds '[.checks[] | select(.kind == "check_run") | .rerunnable] | unique | join(",")' false
 }
 
 @test "a head without a check rollup has no checks" {
   normalize '.commits.nodes[0].commit.statusCheckRollup = null'
   [ "${status}" -eq 0 ]
-  expect "$(field '.checks | length')" 0
+  holds '.checks | length' 0
 }
 
 @test "every comment carries a body hash that follows its body" {
   normalize
   first="$(field '.comments[0].bodyHash')"
   [ "${#first}" -eq 64 ]
-  expect "$(field '[.threads[].comments[], .reviews[]] | map(.bodyHash | length) | unique | join(",")')" 64
+  holds '[.threads[].comments[], .reviews[]] | map(.bodyHash | length) | unique | join(",")' 64
   normalize
-  expect "$(field '.comments[0].bodyHash')" "${first}"
+  holds '.comments[0].bodyHash' "${first}"
   normalize '.comments.nodes[0].body = "please rename it"'
   [ "$(field '.comments[0].bodyHash')" != "${first}" ]
 }
@@ -200,8 +205,8 @@ paged_fixtures() {
   paged_fixtures
   run bash "${target}" o/r 7
   [ "${status}" -eq 0 ]
-  expect "$(field '[.comments[].id] | join(",")')" IC1,IC2
-  expect "$(field '[.threads[0].comments[].id] | join(",")')" TC1,TC2
+  holds '[.comments[].id] | join(",")' IC1,IC2 \
+    '[.threads[0].comments[].id] | join(",")' TC1,TC2
   expect "$(wc -l <"${BATS_TEST_TMPDIR}/calls" | tr -d ' ')" 3
   # The second page asks only for the connection that had more.
   second="$(sed -n 2p "${BATS_TEST_TMPDIR}/calls")"

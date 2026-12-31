@@ -3,21 +3,28 @@
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 # So each mid-test `[[ ]]` ends in `|| false`, which fails it on every bash.
 
-setup() {
-  gate="${BATS_TEST_DIRNAME}/../.github/scripts/shell-gate.sh"
+setup_file() {
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
-  git init -q "${BATS_TEST_TMPDIR}/repo"
-  cd "${BATS_TEST_TMPDIR}/repo" || return 1
+  git init -q --template= "${BATS_FILE_TMPDIR}/repo"
+  cd "${BATS_FILE_TMPDIR}/repo" || return 1
   change skills/a/SKILL.md
   git tag base
+}
+
+setup() {
+  gate="${BATS_TEST_DIRNAME}/../.github/scripts/shell-gate.sh"
+  # Only the cases of decide read a repository, and each changes a copy of its own.
+  [[ "${BATS_TEST_DESCRIPTION}" == decide* ]] || return 0
+  cp -R "${BATS_FILE_TMPDIR}/repo" "${BATS_TEST_TMPDIR}/repo"
+  cd "${BATS_TEST_TMPDIR}/repo" || return 1
 }
 
 # change <path>...: commits one new line in each file.
 change() {
   local path
   for path in "$@"; do
-    mkdir -p "$(dirname "${path}")"
+    [[ "${path}" != */* ]] || mkdir -p "${path%/*}"
     echo "line ${RANDOM}" >>"${path}"
   done
   git add -A
@@ -126,13 +133,12 @@ decide() {
 
 # judge <decide result> <needed> [<job>=<result>]...: runs the gate on the results as the workflow's needs context holds them.
 judge() {
-  local result="$1" needed="$2" job needs
+  local job needs="{\"decide\": {\"result\": \"$1\", \"outputs\": {\"needed\": \"$2\"}}"
   shift 2
-  needs="$(jq -n --arg result "${result}" --arg needed "${needed}" '{decide: {result: $result, outputs: {needed: $needed}}}')"
   for job in "$@"; do
-    needs="$(jq --arg id "${job%%=*}" --arg result "${job#*=}" '.[$id] = {result: $result, outputs: {}}' <<<"${needs}")"
+    needs+=", \"${job%%=*}\": {\"result\": \"${job#*=}\", \"outputs\": {}}"
   done
-  NEEDS="${needs}" run "${gate}" gate
+  NEEDS="${needs}}" run "${gate}" gate
 }
 
 @test "gate passes when the tests were needed and every job succeeded" {

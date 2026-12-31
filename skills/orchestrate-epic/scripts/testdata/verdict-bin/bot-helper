@@ -1,0 +1,9 @@
+#!/bin/bash
+# The Bot helper of test-oe-verdict.bats: prints bot-token for o/r, or does what BOT_HELPER names.
+case "${BOT_HELPER:-}" in
+fail) echo "test helper failure" >&2 && exit 1 ;;
+nothing) exit 0 ;;
+*) ;;
+esac
+[[ $# -eq 2 && "$1" == token && "$2" == o/r ]] || exit 1
+echo bot-token

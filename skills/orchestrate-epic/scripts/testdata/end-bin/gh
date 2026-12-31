@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The gh of a test where GitHub changes under oe end: it replaces the state with the file OE_GITHUB_AFTER_MARKER names
+# when oe end reads the comments, which it does after it read the marker.
+[[ "$2" != "repos/o/r/issues/5/comments?per_page=100" ]] || cp "${OE_GITHUB_AFTER_MARKER}" "${OE_GITHUB}"
+# shellcheck source=skills/orchestrate-epic/scripts/testdata/fake-gh.sh
+source "${BASH_SOURCE[0]%/*}/../fake-gh.sh"
