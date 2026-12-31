@@ -219,9 +219,9 @@ skills/create-github-issues/scripts/create-issues.sh	skills/create-github-issues
 skills/create-github-issues/scripts/create-issues.sh	skills/create-github-issues/scripts/test-create-issues.bats	106	[[ -n 	[[ -z 
 skills/create-github-issues/scripts/create-issues.sh	skills/create-github-issues/scripts/test-create-issues.bats	117	 and 	 or 
 skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	34	, .wave	
-skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	79	 > 5	 > 6
-skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	86	 - .children	 - []
-skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	100	 | not	
-skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	123	 != 	 == 
-skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	134	 | not	
+skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	78	 > 5	 > 6
+skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	85	 - .children	 - []
+skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	99	 | not	
+skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	126	 != 	 == 
+skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	137	 | not	
 skills/create-github-issues/scripts/create-issues.sh	skills/create-github-issues/scripts/test-create-issues.bats	121	unsaved	created

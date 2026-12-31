@@ -53,18 +53,18 @@ save() {
 
 error_line() { tr '\n\t' '  ' <"${err}" | sed 's/ *$//'; }
 
-# Prints the URL of the one Issue whose title is that of $id, and nothing when none or several have it.
+# Prints the URL of the Issue that a create of $id left behind, and nothing when its title does not tell.
 find_by_title() {
   local title found
   title="$(rule 'entry($id).title')" || return
   found="$(gh issue list --repo "${repo}" --state all --search "in:title ${title}" --json title,url)" || return
-  jq -r --arg title "${title}" 'map(select(.title == $title)) | if length == 1 then .[0].url else empty end' <<<"${found}"
+  rule 'recovered($id; $found)' --argjson found "${found}"
 }
 
 create() {
-  local step title parent blockers args url error=""
+  local step parent blockers title args url error=""
   step="$(rule 'step($id)')" || die 1 "cannot read ${state}"
-  { IFS= read -r title; read -r parent; read -r blockers; } <<<"${step}"
+  { read -r parent; read -r blockers; IFS= read -r title; } <<<"${step}"
   args=(--repo "${repo}" --title "${title}")
   [[ -z "${parent}" ]] || args+=(--parent "${parent}")
   [[ -z "${blockers}" ]] || args+=(--blocked-by "${blockers}")

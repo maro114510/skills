@@ -1,6 +1,6 @@
 # Step 4 and Step 4.6: Body Rules and Pre-Creation Checks
 
-SKILL.md Step 4 reads this file in full before it writes any body, and Step 4.6 makes every check under Pre-Creation Checks.
+SKILL.md Step 4 reads this file in full before it writes any body, and Step 4.6 runs every check under Pre-Creation Checks.
 
 ## Leaf Issues
 
@@ -56,4 +56,5 @@ Re-read each generated body against every check below. They need judgment, and `
 
 - No item in a leaf Issue's (non-container `Tn`, or any `Tn.m`) Verification needs a person, another machine, a real device, or an environment, or is a deployment or other operational step.
 - No leaf Issue's Target State or Verification holds Expected behavior. Each Verification Issue's `blocked_by` names every implementation Issue of its Feature.
+- No Mermaid node label in the Step 3 preview, which the script never sees, contains a raw `"`.
 - Every leaf Issue's Verification has at least one item that observes the behavior or content that its own Requirements ask for. A regression-only item, such as "existing tests pass" or "CI passes", does not count toward this, because it shows only that nothing broke. Such an item that came from the source stays in the list. When a leaf fails, stop as Step 4.6 says: the missing item is an addition, so it goes back to Step 3 for approval, never written in at Step 4. The one exception is a leaf whose every requirement a Verification Issue holds: its Target State and its Verification are exactly the fixed lines of `references/structure.md` § Verification Issues, with no list.

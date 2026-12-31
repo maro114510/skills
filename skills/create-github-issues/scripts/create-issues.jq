@@ -61,7 +61,6 @@ def problems:
   | ($all | group_by(.id)[] | select(length > 1) | "\(.[0].id): the id is used \(length) times"),
     ($all[] | . as $issue | "\(.id): " + (
       (select(.kind == null) | "the id is not Epic, Tn, Tn.m, Pn, or Vn"),
-      (select((.title // "") | test("^[^\\n\\t]+$") | not) | "its title is not one line"),
       (select(.kind == "subtask" and all($all[]; .id != $issue.parent)) | "\(.parent) is not in the plan"),
       # A Tn.m may wait only for its siblings.
       ((.blocked_by - [$all[] | select(
@@ -96,14 +95,18 @@ def progress($id):
   | if .url or .error then "settled"
     elif .started then "started"
     else
-      ([$state.issues[] | select(.kind == "epic").id] + [.parent // empty] + (if .kind == "verification" then .blocked_by else [] end)) as $needs
-      | first($state.issues[] | select((.id | IN($needs[])) and .id != $id and (.url | not)) | "\(.id) was not created: \(.title)") // "ready"
+      ([.parent // empty] + (if .kind == "verification" then .blocked_by else [] end)) as $needs
+      | first($state.issues[] | select((.id | IN($needs[])) and (.url | not)) | "\(.id) was not created: \(.title)") // "ready"
     end;
 
-# The title, the parent's number, and the blockers' numbers, one a line, the last two empty when there is none.
+# The parent's number, the blockers' numbers, and the title, one a line, the first two empty when there is none.
 def step($id):
-  . as $state | entry($id) | .title, ([.parent] as $ids | [$state | created($ids) | number] | join(",")),
-    (.blocked_by as $ids | [$state | created($ids) | number] | join(","));
+  . as $state | entry($id) | ([.parent], .blocked_by | . as $ids | [$state | created($ids) | number] | join(",")), .title;
+
+# The URL of the one Issue found with the title of Issue $id, leaving out the other Issues of this run. Nothing when there is none or several.
+def recovered($id; $found):
+  entry($id).title as $title | [.issues[].url] as $known
+  | [$found[] | select(.title == $title and (.url | IN($known[]) | not)).url] | select(length == 1)[0];
 
 # The body with each child's token replaced.
 def replaced($id):

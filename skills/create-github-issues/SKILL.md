@@ -69,14 +69,13 @@ Then display the Epic, every child, every person Issue, and every Verification I
 
 ## Step 4.6: Automated Pre-Creation Validation
 
-Always make every check in `references/bodies.md` § Pre-Creation Checks. If any check fails, there or in the script of Step 5, stop, report the problem and its location to the user, and fix it before proceeding. Never silently patch it and never create Issues with a body known to be broken.
+Always run every check in `references/bodies.md` § Pre-Creation Checks. If any check fails, there or in the script of Step 5, stop, report the problem and its location to the user, and fix it before proceeding. Never silently patch it and never create Issues with a body known to be broken.
 
 ## Step 5: Create Issues
 
 Follow `references/commands.md`: write the plan file, run `scripts/create-issues.sh`, and act on its result. Read its "Tool permission contract" before adding or changing a command.
 
-- It creates every Issue with its relations, replaces the tokens, and verifies the relations against GitHub. Stop on a mismatch.
-- Only when `PROJECT_NUM` is set, run 5.7. Never map Wave numbers onto a `Stage` or `Wave` project field.
+Only when `PROJECT_NUM` is set, run 5.7. Never map Wave numbers onto a `Stage` or `Wave` project field.
 
 ## Step 6: Report Completion
 
