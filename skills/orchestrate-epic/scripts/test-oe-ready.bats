@@ -435,6 +435,18 @@ JSON
 READS
 }
 
+@test "with a cache, an answer on an Issue with no pull request shows at the next run" {
+  asked='{"by": "OWNER", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"}'
+  github <<<"{\"issues\": [{\"number\": 5, \"comments\": [${asked}]}]}"
+  run bash "${ready}" o/r 1
+  [ "$(action_of 5)" = wait-answer ]
+
+  github <<<"{\"issues\": [{\"number\": 5, \"comments\": [${asked}, {\"by\": \"OWNER\", \"at\": \"07:50\", \"body\": \"<!-- oe:answer -->\\nThe first.\"}]}]}"
+  run bash "${ready}" o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
+}
+
 @test "a shared cache override keeps each repository and Epic's actions separate" {
   export OE_READY_CACHE="${BATS_TEST_TMPDIR}/shared"
   working='{"issues": [{"number": 5, "body": "<!-- oe:working role=owner at=2027-01-15T07:30:00Z session=s1 -->"}]}'

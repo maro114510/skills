@@ -202,3 +202,19 @@ JSON
 
   cmp before.json "${OE_GITHUB}"
 }
+
+@test "a re-run is accepted when the head's only verdict is older than the latest re-run request" {
+  github <<'JSON'
+{"issues": [{"number": 5, "branch": true, "comments": [
+    {"by": "OWNER", "at": "07:25", "body": "<!-- oe:hold -->\nfailure verdict on bbbbbbb"},
+    {"by": "OWNER", "at": "07:30", "body": "<!-- oe:rerun -->\nJudge it again"},
+    {"by": "OWNER", "at": "07:40", "body": "<!-- oe:hold -->\npr-verify started at 07:31 and gave no result"}],
+  "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"},
+    "verdicts": [{"state": "success", "at": "07:20", "description": "Verifier success on PR #50"}]}]}]}
+JSON
+
+  rerun 5
+
+  [ "${status}" -eq 0 ]
+  [ "$(comment_count 5)" -eq 4 ]
+}
