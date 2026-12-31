@@ -213,3 +213,6 @@ skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-o
 skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	222	 || 	 && 
 skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	223	[[ -n 	[[ -z 
 skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	263	 || 	 && 
+skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	351	--arg n "${n}"	--arg n ""
+skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	336	${pushed:-null}	null
+skills/orchestrate-epic/scripts/oe-question.sh	skills/orchestrate-epic/scripts/test-oe-question.bats	256	--argjson open "${open}"	--argjson open null
