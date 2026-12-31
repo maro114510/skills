@@ -63,7 +63,7 @@ shows() {
 
 @test "only exit 0 with a reviewed result as the last line is completed, and each other end has its action and reason" {
   local reviewed='SELF_REVIEW status=reviewed range=a..b head=b1 bytes=5 verdict=none'
-  # shellcheck source=skills/implement/scripts/review-pass.sh
+  # shellcheck source=/dev/null
   source "${target}"
   {
     judge 0 $'a finding\n'"${reviewed}"
