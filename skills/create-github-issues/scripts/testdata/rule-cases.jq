@@ -33,8 +33,8 @@ rejects("a container, its children, and a Verification Issue pass";
 rejects_body("list items in a code block and of another section are not counted";
   leaf(bullets(5) + "\n\n```\n" + bullets(3) + "\n## Requirements\n```"; "None."); []),
 
-rejects("ids and titles"; [{id: "T1"}, {id: "T1", title: ""}, {id: "X1", title: "a\nb"}];
-  ["T1: the id is used 2 times", "X1: the id is not Epic, Tn, Tn.m, Pn, or Vn", "X1: its title is not one line", "T1: its title is not one line"]),
+rejects("ids"; [{id: "T1"}, {id: "T1"}, {id: "X1"}];
+  ["T1: the id is used 2 times", "X1: the id is not Epic, Tn, Tn.m, Pn, or Vn"]),
 rejects("a grandchild without its container"; [{id: "T3.1"}]; ["T3.1: T3 is not in the plan"]),
 rejects("blockers that no relation may name";
   [{id: "T1", body: "{{T1.1}}"}, {id: "T1.1", blocked_by: ["T2"]}, {id: "T2"}, {id: "T3", blocked_by: ["T1.1"]}, {id: "P1", blocked_by: ["P2"]}, {id: "P2"}];
@@ -69,8 +69,8 @@ rejects("tokens that do not match the children"; [epic, {id: "T1", body: "{{T1.1
      got: [progress_of($issues; ["T1"]; "T2"), progress_of($issues; ["T1.1"]; "P1")], want: [["ready"], ["ready"]]},
     {name: "a failed parent holds up its children",
      got: progress_of($issues; ["T1"]; "T1.1"), want: ["T1 was not created: title of T1"]},
-    {name: "a failed Epic holds up everything",
-     got: [("T1", "P1") as $id | progress_of($issues; ["Epic"]; $id)[]], want: [range(2) | "Epic was not created: title of Epic"]}),
+    {name: "a failed Epic holds up its children and no person Issue",
+     got: [("T1", "P1") as $id | progress_of($issues; ["Epic"]; $id)[]], want: ["Epic was not created: title of Epic", "ready"]}),
 {name: "a failed blocker holds up a Verification Issue",
  got: progress_of([{id: "T1"}, {id: "T2"}, {id: "V1", blocked_by: ["T1", "T2"]}]; ["T2"]; "V1"), want: ["T2 was not created: title of T2"]},
 

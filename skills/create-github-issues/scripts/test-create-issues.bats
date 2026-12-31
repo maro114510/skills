@@ -100,16 +100,19 @@ null [102] p' ]
 
 @test "a server error after the Issue was created leads to no duplicate, and its missing relation is reported until it is repaired" {
   plan <<'JQ'
-[{id: "Epic", title: "All", body: "{{T1}} {{T2}}"}, {id: "T1", title: "First", body: "t1"}, {id: "T2", title: "First again", body: "t2"}]
+[{id: "Epic", title: "All", body: "{{T1}} {{T2}} {{T3}}"},
+ {id: "T1", title: "First", body: "t1"}, {id: "T2", title: "First again", body: "t2"}, {id: "T3", title: "First", body: "t3"}]
 JQ
   ERROR_AFTER=First create
   [ "${status}" -eq 1 ]
-  [ "$(github '.[] | "\(.title): \(.body)"')" = $'All: #102 #103\nFirst: t1\nFirst again: t2' ]
+  [ "$(github '.[] | "\(.title): \(.body)"')" = $'All: #102 #103 #104\nFirst: t1\nFirst again: t2\nFirst: t3' ]
   [ "${lines[1]}" = $'created\tT1\t#102\tFirst\thttps://github.com/o/r/issues/102' ]
-  [ "${lines[3]}" = $'mismatch\tEpic\t#101\tI_101 lacks the sub-issue #102' ]
-  [ "${#lines[@]}" -eq 4 ]
+  [ "${lines[3]}" = $'created\tT3\t#104\tFirst\thttps://github.com/o/r/issues/104' ]
+  [ "${lines[4]}" = $'mismatch\tEpic\t#101\tI_101 lacks the sub-issue #102' ]
+  [ "${lines[5]}" = $'mismatch\tEpic\t#101\tI_101 lacks the sub-issue #104' ]
+  [ "${#lines[@]}" -eq 6 ]
 
-  jq '.[1].parent = 101' issues.json >repaired.json
+  jq 'map(.parent = if .number == 101 then null else 101 end)' issues.json >repaired.json
   cp repaired.json issues.json
   create
   [ "${status}" -eq 0 ]
