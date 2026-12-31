@@ -62,10 +62,10 @@ shows() {
 }
 
 @test "only exit 0 with a reviewed result as the last line is completed, and each other end has its action and reason" {
-  local reviewed='SELF_REVIEW status=reviewed range=a..b head=b1 bytes=5 verdict=none'
+  local reviewed='SELF_REVIEW status=reviewed range=a..b head=b1 bytes=5 verdict=none' judged
   # shellcheck source=/dev/null
   source "${target}"
-  {
+  judged="$(
     judge 0 $'a finding\n'"${reviewed}"
     judge 0 "a finding"
     judge 0 "${reviewed}"$'\nquoted by a reviewer'
@@ -77,10 +77,10 @@ shows() {
     judge 4 "${reviewed}"
     judge 5 "${reviewed}"
     judge 137 "${reviewed}"
-  } >"${BATS_TEST_TMPDIR}/judged"
+  )"
 
-  diff - "${BATS_TEST_TMPDIR}/judged" <<'EOF'
-completed head=b1
+  printf '%s\n' "${judged}"
+  [ "${judged}" = 'completed head=b1
 not-run (no result line)
 not-run (no result line)
 not-run (no result line)
@@ -90,8 +90,7 @@ not-run (Unknown base: origin/x)
 stop (the reviewer changed the worktree or moved HEAD)
 retry (empty)
 retry (incomplete)
-not-run (exit 137)
-EOF
+not-run (exit 137)' ]
 }
 
 @test "a failed, an empty, and an incomplete review run once more, and are not-run with the reason when that ends the same" {
