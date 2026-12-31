@@ -62,6 +62,8 @@ case "${1:-} $#" in
   gh api graphql -f d="$2" -F b=@"$3" -f query='mutation($d:ID!,$b:String!){updateDiscussion(input:{discussionId:$d,body:$b}){discussion{url}}}'
   ;;
 "close 4")
+  # GitHub would refuse a wrong reason only after the comment is public.
+  [[ "$3" =~ ^(RESOLVED|OUTDATED|DUPLICATE)$ ]] || usage
   comment "$2" "$4" || exit 1
   close=(gh api graphql -f d="$2" -f r="$3" -f query='mutation($d:ID!,$r:DiscussionCloseReason!){closeDiscussion(input:{discussionId:$d,reason:$r}){discussion{url closed}}}')
   "${close[@]}" || {
