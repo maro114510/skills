@@ -73,7 +73,7 @@ if [[ -n "${GH_ANSWER_TO:-}" && "${args}" == *"${GH_ANSWER_TO}"* ]]; then
   exit 0
 fi
 if [[ -n "${GH_HANG:-}" && "${args}" == *"${GH_HANG}"* ]]; then
-  exec sleep 30
+  exec /bin/sleep 30
 fi
 
 filter="." path="" query="" num="" method=GET fields=()
@@ -170,14 +170,23 @@ if [[ "${method}" == POST || "${method}" == PATCH || "${method}" == PUT ]]; then
     ;;
   *) unexpected ;;
   esac
-  result="$(jq -n --argjson state "$(<"${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" \
-    --argjson fields "$(jq -cn '[$ARGS.positional[] | index("=") as $i | {(.[:$i]): .[$i + 1:]}] | add // {}' --args ${fields[@]+"${fields[@]}"})" -f "${here}/fake-github-write.jq")" || exit 99
-  if [[ "$(jq -r '.error // empty' <<<"${result}")" != "" ]]; then
-    echo "gh: $(jq -r .error <<<"${result}")" >&2
-    exit 1
-  fi
-  jq '.state' <<<"${result}" >"${OE_GITHUB}"
-  jq '.response' <<<"${result}" | jq -r "${filter}"
+  # The first line is the error of a refused write as JSON, or null, the second the new state, and the rest the filtered response.
+  result="$(jq -nr --argjson state "$(<"${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" \
+    '([$ARGS.positional[] | index("=") as $i | {(.[:$i]): .[$i + 1:]}] | add // {}) as $fields |'$'\n'"$(<"${here}/fake-github-write.jq")"'
+    | (.error | tojson), (.state | tojson), if .error then empty else .response | ('"${filter}"$'\n) end' \
+    --args ${fields[@]+"${fields[@]}"})" || exit 99
+  # The body of a pull request can be long, and cutting a long string with a pattern is slow in bash.
+  {
+    IFS= read -r error
+    IFS= read -r state
+    if [[ "${error}" != null ]]; then
+      error="${error#\"}"
+      echo "gh: ${error%\"}" >&2
+      exit 1
+    fi
+    printf '%s\n' "${state}" >"${OE_GITHUB}"
+    while IFS= read -r line; do printf '%s\n' "${line}"; done
+  } <<<"${result}"
   exit
 fi
 [[ "${method}" == GET ]] || unexpected

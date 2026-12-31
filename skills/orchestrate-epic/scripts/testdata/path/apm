@@ -1,0 +1,4 @@
+#!/bin/bash
+# The apm of the tests that put this directory on PATH, which the version log asks for the install record: nothing is installed.
+[[ "$*" == "list -g -f json" ]] || exit 2
+echo '{"items": []}'

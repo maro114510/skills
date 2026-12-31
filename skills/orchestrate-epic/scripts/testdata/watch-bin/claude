@@ -1,3 +1,0 @@
-#!/bin/bash
-# The fake agent under the name of the harness that test-oe-watch-process.bats uses.
-exec bash "${BASH_SOURCE[0]%/*}/../fake-agent.sh" "$@"

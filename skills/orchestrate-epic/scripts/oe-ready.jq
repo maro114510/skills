@@ -341,7 +341,7 @@ def next_deadline:
 # and a clone without it would otherwise pass over an open question or hold.
 def classify:
   if .data.repository.issue.state == "CLOSED" then .data.repository.issue | act("done"; "closed")
-  else ([.data.repository.issue.comments.nodes[] | select(unknown_bot_record) | .author.login] | first) as $bot
-    | if $bot != null
-      then unreadable("Issue #\(.data.repository.issue.number) holds a record by the Bot \($bot), which git config skills.bot does not name; set it in this clone to the login of the agents' bot")
+  else ([.data.repository.issue.comments.nodes[] | select(unknown_bot_record)] | first) as $record
+    | if $record != null
+      then unreadable("Issue #\(.data.repository.issue.number) holds a record by the Bot \($record.author.login), which git config skills.bot does not name, in \($record.url); set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub")
       else issue_state | next_action end end;

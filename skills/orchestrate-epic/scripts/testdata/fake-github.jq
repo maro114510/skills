@@ -193,24 +193,19 @@ def commits_page($size; $before):
   | ([$end - $size, 0] | max) as $start
   | {pageInfo: {hasPreviousPage: ($start > 0), startCursor: "\($start)"}, nodes: .[$start:$end]};
 
-# A review-thread comment as the Issue read returns it, with the Bot type a listed bot carries.
-def thread_comment:
-  {authorAssociation: (.by // "NONE"), author: {login: (.login // ""), __typename: (.type // "User")},
-    body, createdAt: (.at | time)};
+# A review-thread comment as the Issue read selects it: a thread's first comment by its author, and every comment by its author's association.
+def root_comment: {author: {login: (.login // ""), __typename: (.type // "User")}, body, createdAt: (.at | time)};
+def thread_comment: {authorAssociation: (.by // "NONE"), body, createdAt: (.at | time)};
 
 # A review thread with its root comment apart from the comments a trusted reply can appear in.
 def review_thread:
   {isResolved: (.resolved // false), isOutdated: (.outdated // false),
-    root: {nodes: [(.comments // [])[0]? | thread_comment]},
+    root: {nodes: [(.comments // [])[0]? | root_comment]},
     comments: {nodes: [.comments[]? | thread_comment]}};
 
 # The review threads of a pull request: its threads, or one thread of its thread_comments.
 def review_threads:
-  if .threads then [.threads[] | review_thread]
-  else [{isResolved: false, isOutdated: false,
-    root: {nodes: [(.thread_comments // [])[0]? | thread_comment]},
-    comments: {nodes: [.thread_comments[]? | thread_comment]}}]
-  end;
+  if .threads then [.threads[] | review_thread] else [{comments: .thread_comments} | review_thread] end;
 
 def pull_request:
   (read_sha) as $sha

@@ -18,19 +18,20 @@ teardown() {
   [ -n "${BATS_TEST_COMPLETED:-}" ] || printf 'exit=%s\nstdout: %s\nstderr: %s\n' "${rc}" "${out}" "${err}" >&3
 }
 
-# A fresh repository, so local config set by one case never reaches another.
+# A fresh repository, so local config set by one case never reaches another. git reads one that holds only these.
 repo_with() { # [skills.lang value]
-  repo="$(mktemp -d "${BATS_TEST_TMPDIR}/repo.XXXXXX")"
-  git init -q "${repo}"
-  if [[ $# -gt 0 ]]; then git -C "${repo}" config skills.lang "$1"; fi
-  return 0
+  repo="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "${repo}/.git/objects" "${repo}/.git/refs"
+  echo 'ref: refs/heads/main' >"${repo}/.git/HEAD"
+  printf '[core]\n\trepositoryformatversion = 0\n' >"${repo}/.git/config"
+  if [[ $# -gt 0 ]]; then printf '[skills]\n\tlang = "%s"\n' "$1" >>"${repo}/.git/config"; fi
 }
 
 # invoke <args...>: runs the script in the repo, into rc, out and err.
 invoke() {
   rc=0
   out="$(cd "${repo}" && bash "${target}" "$@" 2>"${BATS_TEST_TMPDIR}/err")" || rc=$?
-  err="$(cat "${BATS_TEST_TMPDIR}/err")"
+  err="$(<"${BATS_TEST_TMPDIR}/err")"
 }
 
 @test "skills.lang=en and no argument: en from git config" {

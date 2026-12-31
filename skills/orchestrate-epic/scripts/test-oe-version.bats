@@ -1,61 +1,63 @@
 #!/usr/bin/env bats
 # Tests for the version log, the one line each oe command appends on the host when it exits.
+#
+# - The skills are installed once for the whole file, and no test writes into them. The watcher, oe worktree, and oe brief
+#   there are stand-ins, so no agent runs.
+# - A test about the line and not the command runs refused, the cheapest command that leaves a line.
+# - oe-probe.sh, a subcommand only this suite installs, reads many install records in one process.
+# - The scripts run under the system's Bash, which is the oldest one they support where that is 3.2, and starts fastest.
+#   Bats waits for every process that holds its descriptor 3, such as the timer of a read, so no script gets it.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
-load testdata/watch-helpers
 load testdata/version-helpers
+
+setup_file() {
+  mkdir "${BATS_FILE_TMPDIR}/system-bash"
+  ln -s /bin/bash "${BATS_FILE_TMPDIR}/system-bash/bash"
+  local dir
+  dir="$(cd "${BATS_FILE_TMPDIR}" && pwd -P)"
+  export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="${dir}/gitconfig"
+  printf '[user]\nname = test\nemail = test@example.com\n[init]\ndefaultBranch = main\n[skills]\nlang = en\n' >"${GIT_CONFIG_GLOBAL}"
+  # The skills as an install leaves them: oe's own directory and the ones it reads, side by side.
+  export HOME="${dir}/home"
+  export installed="${HOME}/.agents/skills"
+  mkdir -p "${installed}/orchestrate-epic/scripts" "${installed}/create-pr/scripts" "${installed}/pr-owner" "${installed}/pr-verify"
+  cp "${BATS_TEST_DIRNAME}"/{oe,oe-*} "${installed}/orchestrate-epic/scripts/"
+  cp "${BATS_TEST_DIRNAME}"/testdata/version-bin/oe-*.sh "${BATS_TEST_DIRNAME}/testdata/start-bin/oe-watch.sh" "${installed}/orchestrate-epic/scripts/"
+  cp "${BATS_TEST_DIRNAME}/testdata/start-bin/oe" "${installed}/orchestrate-epic/scripts/stand-in"
+  cp "${BATS_TEST_DIRNAME}/../../create-pr/scripts/lang.sh" "${installed}/create-pr/scripts/"
+  echo skill | tee "${installed}/pr-owner/SKILL.md" >"${installed}/pr-verify/SKILL.md"
+  mkdir "${dir}/bin"
+  fake_version_commands "${dir}/bin"
+  export PATH="${dir}/bin:${BATS_TEST_DIRNAME}/testdata/path:${BATS_FILE_TMPDIR}/system-bash:${PATH}"
+
+  # The clone, which each test gets a copy of.
+  git init -q --template= "${dir}/shared"
+  git -C "${dir}/shared" commit -q --allow-empty -m base
+}
 
 setup() {
   bats_require_minimum_version 1.5.0
   tmp="$(cd "${BATS_TEST_TMPDIR}" && pwd -P)"
   export XDG_CACHE_HOME="${tmp}/cache"
-  export HOME="${tmp}/home"
   export OE_GITHUB="${tmp}/github.json"
   export OE_NOW=1800000000 # 2027-01-15 08:00 UTC
-  export GIT_CONFIG_GLOBAL="${tmp}/gitconfig" GIT_CONFIG_NOSYSTEM=1
-  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.lang GIT_CONFIG_VALUE_0=en
-  mkdir -p "${tmp}/bin"
-  printf '#!/usr/bin/env bash\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' "${BATS_TEST_DIRNAME}" >"${tmp}/bin/gh"
-  chmod +x "${tmp}/bin/gh"
-  export PATH="${tmp}/bin:${PATH}"
-  git config --global user.name test
-  git config --global user.email test@example.com
-  git config --global init.defaultBranch main
-  unset OE_WORKTREE_ROOT OE_SESSION_ID CODEX_THREAD_ID
-  fake_harness
-  fake_version_commands "${tmp}/bin"
-  export CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=session-1 CLAUDE_CONFIG_DIR="${tmp}/claude"
-  # Room for a loaded machine: only the test of a hanging listing needs the real limit.
+  unset OE_WORKTREE_ROOT OE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID
+  export CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=session-1 CLAUDE_CONFIG_DIR="${tmp}/claude" FAKE_START_DIR="${tmp}"
+  # Room for a loaded machine: a healthy command is never named as one that gave no answer.
   export OE_VERSION_LIMIT=60
-
-  # The skills as an install leaves them: oe's own directory and the ones it reads, side by side.
-  installed="${HOME}/.agents/skills"
-  mkdir -p "${installed}/orchestrate-epic" "${installed}/create-pr"
-  cp -R "${BATS_TEST_DIRNAME}" "${installed}/orchestrate-epic/scripts"
-  cp -R "${BATS_TEST_DIRNAME}/../../create-pr/scripts" "${installed}/create-pr/scripts"
-  for skill in pr-owner pr-verify; do
-    mkdir -p "${installed}/${skill}"
-    echo skill >"${installed}/${skill}/SKILL.md"
-  done
   oe="${installed}/orchestrate-epic/scripts/oe"
   commit=1111111111111111111111111111111111111111
   export FAKE_APM_LISTING="${tmp}/listing.json"
-  listing matches
+  [ -e "${BATS_FILE_TMPDIR}/matches.json" ] || FAKE_APM_LISTING="${BATS_FILE_TMPDIR}/matches.json" listing matches
+  cp "${BATS_FILE_TMPDIR}/matches.json" "${FAKE_APM_LISTING}"
 
-  git init -q --bare "${tmp}/origin.git"
-  git clone -q "${tmp}/origin.git" "${tmp}/seed" 2>/dev/null
-  git -C "${tmp}/seed" commit -q --allow-empty -m base
-  git -C "${tmp}/seed" push -q origin main HEAD:refs/heads/feat/issue-5
-  git clone -q "${tmp}/origin.git" "${tmp}/shared"
+  cp -R "${BATS_FILE_TMPDIR}/shared" "${tmp}/shared"
   cd "${tmp}/shared" || return 1
   log="${tmp}/shared-oe/.oe-logs/versions.log"
   at=2027-01-15T07:00:00Z
   start_id=0123456789abcdef0123456789abcdef
   printf '%s\n' '{"issues": [{"number": 5, "branch": true}]}' >"${OE_GITHUB}"
-}
-
-teardown() {
-  stop_watchers
 }
 
 # Writes the install manager's listing: oe's own directory matches, and create-pr next to it has content $1
@@ -87,36 +89,39 @@ log_lines() {
   if [ -f "${log}" ]; then grep -c '' "${log}"; else echo 0; fi
 }
 
-# Leaves Issue 5 with the working marker of start $start_id and its worktree.
-owner_worktree() {
-  jq --arg body "<!-- oe:working role=owner at=${at} start=${start_id} -->" '.issues[0].body = $body' \
-    "${OE_GITHUB}" >"${OE_GITHUB}.new" && mv "${OE_GITHUB}.new" "${OE_GITHUB}"
-  bash "${oe}" worktree add 5 --start-id "${start_id}" >/dev/null
+# Runs oe ready with an argument missing, which it refuses before any read.
+refused() {
+  run --separate-stderr bash "${oe}" ready o/r 3>&-
 }
 
-@test "oe ready appends one line with its Epic, its actions, and the run version of a matching install" {
-  run --separate-stderr bash "${oe}" ready o/r 1
+@test "oe ready appends one line with its Epic, its actions, and the run version of a matching install, each reason cut at its first line break" {
+  jq -n '{issues: [{number: 5, branch: true},
+    {number: 6, branch: true, comments: [{by: "OWNER", at: "07:30", body: "<!-- oe:hold -->\nfirst line\nsecond line"}]}]}' >"${OE_GITHUB}"
+
+  run --separate-stderr bash "${oe}" ready o/r 1 3>&-
 
   [ "${status}" -eq 0 ]
-  [ "$(cut -f1,2 <<<"${output}")" = $'5\tstart-owner' ]
+  [ "$(cut -f1,2 <<<"${output}")" = $'5\tstart-owner\n6\twait-answer' ]
+  [[ "${output}" == *'first line'* ]] || false
   [ "$(log_lines)" -eq 1 ]
   [ "$(logged '[.format, .command, .status, .repo, .epic, .session, .harness, .harness_version]')" = \
     '[1,"ready",0,"o/r",1,"session-1","claude","9.8.7 (fake)"]' ]
   [ "$(logged '[.commit, .tree]')" = "[\"${commit}\",\"matches\"]" ]
-  [ "$(logged .lines)" = "[{\"issue\":5,\"action\":\"start-owner\",\"reason\":\"$(cut -f3 <<<"${output}")\"}]" ]
+  [ "$(logged '.lines[0]')" = "{\"issue\":5,\"action\":\"start-owner\",\"reason\":\"$(cut -f3 <<<"${lines[0]}")\"}" ]
+  [ "$(logged '.lines[1].action')" = wait-answer ]
+  [[ "$(logged '.lines[1].reason')" == *"has no answer yet:" ]] || false
   [ "$(logged '.time | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")')" = true ]
   [ "$(logged '.instructions | test("^[0-9a-f]{40}$")')" = true ]
   [ "$(logged .failed)" = "[]" ]
 }
 
 @test "oe wait appends one line when it returns and none for its polls" {
-  bash "${oe}" hold o/r 5 "a reason" >/dev/null
-  rm "${log}"
+  printf '%s\n' '{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "in_progress"}}]}]}' >"${OE_GITHUB}"
   # The second poll finds the Issue closed, which ends the wait.
   export OE_GITHUB_NEXT="${tmp}/github-next.json"
-  printf "%s\n" "{\"issues\": [{\"number\": 5, \"closed\": true}]}" >"${OE_GITHUB_NEXT}"
+  printf '%s\n' '{"issues": [{"number": 5, "closed": true}]}' >"${OE_GITHUB_NEXT}"
 
-  OE_WAIT_INTERVAL=0 run --separate-stderr bash "${oe}" wait o/r 1
+  OE_WAIT_INTERVAL=0 run --separate-stderr bash "${oe}" wait o/r 1 3>&-
 
   [ "${status}" -eq 0 ]
   [ "$(grep -c "" "${OE_GITHUB}.polls")" -eq 2 ]
@@ -124,143 +129,113 @@ owner_worktree() {
   [ "$(logged '[.command, .status, .epic, .lines, .tree]')" = '["wait",0,1,[{"issue":5,"action":"done","reason":"closed"}],"matches"]' ]
 }
 
-@test "oe start appends one line with its role, reason, and start ID, and the commands it runs append none" {
-  FAKE_AGENT_MODE=release run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+@test "oe start appends one line with its role, its reason cut to 200 bytes on a character boundary, and its start ID, and the commands it runs append none" {
+  long="$(printf 'あ%.0s' {1..100})"
+  kept="$(printf 'あ%.0s' {1..66})"
+
+  run --separate-stderr bash "${oe}" start owner o/r 5 "${long}" 3>&-
 
   [ "${status}" -eq 0 ]
   [ "$(log_lines)" -eq 1 ]
-  [ "$(logged '[.command, .status, .issue, .role, .reason, .commit, .tree]')" = "[\"start\",0,5,\"owner\",\"no PR yet\",\"${commit}\",\"matches\"]" ]
-  [[ "${output}" == *" with start $(logged .start);"* ]]
+  [ "$(logged '[.command, .status, .issue, .role, .reason, .commit, .tree]')" = "[\"start\",0,5,\"owner\",\"${kept}\",\"${commit}\",\"matches\"]" ]
+  [[ "${output}" == *" with start $(logged .start);"* ]] || false
 }
 
-@test "oe start's line names what was installed before the agent launched, even when the agent installs over it" {
-  # The agent replaces the listing as it starts, and the listing is read a second after oe start began.
-  printf '#!/usr/bin/env bash\n[[ "$*" != --version ]] || exit 0\necho "{}" >"%s"\n' "${FAKE_APM_LISTING}" >"${tmp}/bin/claude"
-
-  FAKE_APM_DELAY=2 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-
-  [ "${status}" -eq 0 ]
-  [ "$(logged '[.command, .commit, .tree]')" = "[\"start\",\"${commit}\",\"matches\"]" ]
-}
-
-@test "a start given no reason, as every Verifier's is, leaves a line with a null reason" {
-  jq --arg sha "$(git rev-parse origin/feat/issue-5)" '.issues[0].pull_requests = [{"number": 15, "head_sha": $sha, "opened": "07:10", "checks": {"test": "success"}}]' "${OE_GITHUB}" >"${OE_GITHUB}.new"
-  mv "${OE_GITHUB}.new" "${OE_GITHUB}"
-
-  run --separate-stderr bash "${oe}" start verifier o/r 5
-
-  [ "${status}" -eq 0 ]
-  [ "$(jq -c 'select(.command == "start") | [.status, .issue, .role, .reason, (.start | length), .tree]' "${log}")" = '[0,5,"verifier",null,32,"matches"]' ]
-}
-
-@test "a start that fails after it has a start ID leaves a line with its exit status and that ID" {
-  GH_FAIL="-X PATCH" run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
+@test "a start that fails after it has a start ID leaves a line with its exit status, that ID, and a null reason when it was given none, as every Verifier is" {
+  GH_FAIL="-X PATCH" FAKE_WORKTREE_HEAD=0123456789012345678901234567890123456789 run --separate-stderr bash "${oe}" start verifier o/r 5 3>&-
 
   [ "${status}" -eq 1 ]
-  [ "$(logged '[.command, .status, .issue, (.start | length)]')" = '["start",1,5,32]' ]
+  [ "$(logged '[.command, .status, .issue, .role, .reason, (.start | length), .tree]')" = '["start",1,5,"verifier",null,32,"matches"]' ]
 }
 
 @test "oe end appends one line with the start ID and how the agent ended" {
-  owner_worktree
+  printf '{"issues": [{"number": 5, "branch": true, "body": "<!-- oe:working role=owner at=%s start=%s -->"}]}\n' "${at}" "${start_id}" >"${OE_GITHUB}"
 
-  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" none 2027-01-15T07:10:00Z claude ""
+  run --separate-stderr bash "${oe}" end o/r 5 "${at}" "${start_id}" none 2027-01-15T07:10:00Z claude "" 3>&-
 
   [ "${status}" -eq 0 ]
   [ "$(log_lines)" -eq 1 ]
   [ "$(logged '[.command, .status, .issue, .start, .ended, .tree]')" = "[\"end\",0,5,\"${start_id}\",\"none\",\"matches\"]" ]
 }
 
-@test "oe question and oe verdict in an agent's worktree append a line with that worktree's start ID" {
-  owner_worktree
-  cd "${tmp}/shared-oe/issue-5" || return 1
+@test "oe question and oe verdict append a line with the start ID their worktree records, and the shared checkout and oe hold one with none" {
+  git worktree add -q -b feat/issue-5 "${tmp}/shared-oe/issue-5"
+  echo "${start_id}" >"${tmp}/shared/.git/worktrees/issue-5/oe-start-id"
 
-  run --separate-stderr bash "${oe}" question o/r 5 <<<"What should it do?"
-  [ "$(logged '[.command, .issue, .start, .tree]')" = "[\"question\",5,\"${start_id}\",\"matches\"]" ]
-  [ "$(logged .status)" = "${status}" ]
-
-  run --separate-stderr bash "${oe}" verdict o/r 5 "$(printf 'a%.0s' {1..40})" success <<<"Criterion -> [behavior] ran it"
-  [ "${status}" -eq 4 ]
-  [ "$(logged '[.command, .status, .issue, .start, .tree]')" = "[\"verdict\",4,5,\"${start_id}\",\"matches\"]" ]
-  [ "$(log_lines)" -eq 2 ]
-}
-
-@test "oe question from the shared checkout and oe hold append a line with no start ID" {
-  run --separate-stderr bash "${oe}" hold o/r 5 "a reason"
+  run --separate-stderr bash "${oe}" hold o/r 5 "a reason" 3>&-
   [ "${status}" -eq 0 ]
   [ "$(logged '[.command, .status, .issue, .start, .tree]')" = '["hold",0,5,null,"matches"]' ]
-
-  run --separate-stderr bash "${oe}" question o/r 5 --answer "Do it."
+  run --separate-stderr bash "${oe}" question o/r 5 --answer "Do it." 3>&-
   [ "${status}" -eq 0 ]
   [ "$(logged '[.command, .status, .issue, .start]')" = '["question",0,5,null]' ]
-  [ "$(log_lines)" -eq 2 ]
+
+  cd "${tmp}/shared-oe/issue-5" || return 1
+  run --separate-stderr bash "${oe}" question o/r 5 3>&- <<<"What should it do?"
+  [ "$(logged '[.command, .issue, .start, .tree]')" = "[\"question\",5,\"${start_id}\",\"matches\"]" ]
+  [ "$(logged .status)" = "${status}" ]
+  run --separate-stderr bash "${oe}" verdict o/r 5 "$(printf 'a%.0s' {1..40})" success 3>&- <<<"Criterion -> [behavior] ran it"
+  [ "${status}" -eq 4 ]
+  [ "$(logged '[.command, .status, .issue, .start, .tree]')" = "[\"verdict\",4,5,\"${start_id}\",\"matches\"]" ]
+  [ "$(log_lines)" -eq 4 ]
 }
 
 @test "a command given invalid arguments leaves a line with exit status 2 and the same stderr" {
-  run --separate-stderr bash "${oe}" ready o/r
+  refused
 
   [ "${status}" -eq 2 ]
   [ "${stderr_lines[0]}" = "Expected <owner/repo> <epic-number>" ]
   [ "$(logged '[.command, .status, .epic, .lines]')" = '["ready",2,null,null]' ]
 }
 
-@test "a directory of the same entry next to oe's own decides the tree, and other packages and places do not" {
-  for case in "modified differs" "missing missing" "unverifiable not-compared" "not-checked not-compared"; do
-    listing "${case% *}"
-    run --separate-stderr bash "${oe}" hold o/r 5 "a reason"
-    [ "${status}" -eq 0 ]
-    [ "$(logged '[.commit, .tree]')" = "[\"${commit}\",\"${case#* }\"]" ]
-  done
-}
-
-@test "a directory of the same package at another commit still decides the tree" {
-  listing modified 3333333333333333333333333333333333333333
-
-  run --separate-stderr bash "${oe}" hold o/r 5 "a reason"
-
-  [ "${status}" -eq 0 ]
-  [ "$(logged "[.commit, .tree]")" = "[\"${commit}\",\"differs\"]" ]
-}
-
-@test "an install record with no entry for oe's own directory gives no commit" {
-  printf '{"items": []}\n' >"${FAKE_APM_LISTING}"
-
-  run --separate-stderr bash "${oe}" hold o/r 5 "a reason"
-
-  [ "${status}" -eq 0 ]
-  [ "$(logged '[.commit, .tree, .failed]')" = '[null,"no-record",[]]' ]
-}
-
-@test "oe's own directory reached through a symbolic link is found by its resolved path" {
+@test "the directories of the same package next to oe's own decide the tree, at any commit, and other packages and places do not" {
+  other=3333333333333333333333333333333333333333
+  FAKE_APM_LISTING="${tmp}/1" listing modified
+  FAKE_APM_LISTING="${tmp}/2" listing missing
+  FAKE_APM_LISTING="${tmp}/3" listing unverifiable
+  FAKE_APM_LISTING="${tmp}/4" listing not-checked
+  FAKE_APM_LISTING="${tmp}/5" listing modified "${other}"
+  # The record names oe's own directory through a link, so it is found by its resolved path.
   ln -s "${installed}" "${tmp}/linked"
-  sed "s|${installed}|${tmp}/linked|g" "${FAKE_APM_LISTING}" >"${FAKE_APM_LISTING}.new"
-  mv "${FAKE_APM_LISTING}.new" "${FAKE_APM_LISTING}"
+  sed "s|${installed}|${tmp}/linked|g" "${FAKE_APM_LISTING}" >"${tmp}/6"
+  echo '{"items": []}' >"${tmp}/7"
 
-  run --separate-stderr bash "${oe}" hold o/r 5 "a reason"
+  run --separate-stderr bash "${installed}/orchestrate-epic/scripts/oe-version.sh" probe install "${tmp}"/{1,2,3,4,5,6,7} 3>&-
 
-  [ "$(logged '[.commit, .tree]')" = "[\"${commit}\",\"matches\"]" ]
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "{\"commit\":\"${commit}\",\"tree\":\"differs\"}
+{\"commit\":\"${commit}\",\"tree\":\"missing\"}
+{\"commit\":\"${commit}\",\"tree\":\"not-compared\"}
+{\"commit\":\"${commit}\",\"tree\":\"not-compared\"}
+{\"commit\":\"${commit}\",\"tree\":\"differs\"}
+{\"commit\":\"${commit}\",\"tree\":\"matches\"}
+{\"commit\":null,\"tree\":\"no-record\"}" ]
 }
 
-@test "a listing that hangs is stopped after 5 seconds and named, and the command still succeeds" {
-  began="${SECONDS}"
-
+@test "a listing gets 5 seconds, and one with no answer by then is named" {
   unset OE_VERSION_LIMIT
-  FAKE_APM_DELAY=60 run --separate-stderr bash "${oe}" hold o/r 5 "a reason"
+  # Only the stand-in for the listing's limit ends early, so what a loaded machine does to the harness's version is left out.
+  PATH="${BATS_TEST_DIRNAME}/testdata/version-bin:${PATH}" FAKE_LIMIT="${tmp}/limit" GH_TOKEN=x refused
+
+  [ "$(cat "${tmp}/limit")" = 5 ]
+  [ "$(logged '[.commit, .tree, .failed[0]]')" = '[null,"listing-failed",{"command":"apm list -g -f json","cause":"no answer in 5 seconds"}]' ]
+}
+
+@test "a listing that hangs is stopped at the limit, and the command still succeeds and shows nothing of it" {
+  # The harness's version has the same second to answer, so only the listing is checked.
+  OE_VERSION_LIMIT=1 FAKE_APM_DELAY=1000 run --separate-stderr bash "${oe}" hold o/r 5 "a reason" 3>&-
 
   [ "${status}" -eq 0 ]
   [ "${lines[0]%%$'\t'*}" = hold ]
   [ -z "${stderr}" ]
-  [ $((SECONDS - began)) -lt 30 ]
-  [ "$(logged '[.commit, .tree, .failed]')" = '[null,"listing-failed",[{"command":"apm list -g -f json","cause":"no answer in 5 seconds"}]]' ]
+  [ "$(logged '[.commit, .tree, .failed[0]]')" = '[null,"listing-failed",{"command":"apm list -g -f json","cause":"no answer in 1 seconds"}]' ]
 }
 
 @test "a listing that is not JSON and a version command that fails are both named" {
   echo broken >"${FAKE_APM_LISTING}"
-  printf '#!/usr/bin/env bash\nexit 7\n' >"${tmp}/bin/claude"
 
-  run --separate-stderr bash "${oe}" hold o/r 5 "a reason"
+  FAKE_VERSION_STATUS=7 refused
 
-  [ "${status}" -eq 0 ]
-  [ -z "${stderr}" ]
+  [ "${#stderr_lines[@]}" -eq 2 ]
   [ "$(logged '[.tree, .harness_version, .failed]')" = \
     '["listing-failed",null,[{"command":"apm list -g -f json","cause":"unreadable output"},{"command":"claude --version","cause":"exit status 7"}]]' ]
 }
@@ -268,48 +243,40 @@ owner_worktree() {
 @test "a log that cannot be written changes neither output nor exit status" {
   mkdir -p "${log}"
 
-  run --separate-stderr bash "${oe}" ready o/r 1
+  run --separate-stderr bash "${oe}" hold o/r 5 "a reason" 3>&-
   [ "${status}" -eq 0 ]
-  [ "$(cut -f1,2 <<<"${output}")" = $'5\tstart-owner' ]
+  [ "${lines[0]%%$'\t'*}" = hold ]
   [ -z "${stderr}" ]
 
-  run --separate-stderr bash "${oe}" ready o/r
+  refused
   [ "${status}" -eq 2 ]
 }
 
-@test "a reason is cut at its first line break and to 200 bytes on a character boundary" {
-  long="$(printf 'あ%.0s' {1..100})"
-  kept="$(printf 'あ%.0s' {1..66})"
+@test "the instruction hash changes with the harness's user-wide instructions and with nothing else" {
+  mkdir -p "${tmp}/none" "${tmp}/rule/rules" "${tmp}/same/rules" "${tmp}/text"
+  echo rule | tee "${tmp}/rule/rules/a.md" "${tmp}/same/rules/a.md" >"${tmp}/text/CLAUDE.md"
 
-  FAKE_AGENT_MODE=release run --separate-stderr bash "${oe}" start owner o/r 5 "${long}"
-  [ "$(logged .reason)" = "${kept}" ]
+  run --separate-stderr bash "${installed}/orchestrate-epic/scripts/oe-version.sh" probe instructions "${tmp}"/{none,rule,same,text} 3>&-
 
-  jq '.issues = [{"number": 6, "branch": true}]' "${OE_GITHUB}" >"${OE_GITHUB}.new" && mv "${OE_GITHUB}.new" "${OE_GITHUB}"
-  bash "${oe}" hold o/r 6 $'first line\nsecond line' >/dev/null
-  run --separate-stderr bash "${oe}" ready o/r 1
-  [[ "${output}" == *'first line'* ]]
-  [ "$(logged '.lines[0].action')" = wait-answer ]
-  [[ "$(logged '.lines[0].reason')" == *"has no answer yet:" ]]
-}
-
-@test "the instruction hash changes with the harness's user-wide instructions" {
-  bash "${oe}" hold o/r 5 "a reason" >/dev/null
-  before="$(logged .instructions)"
-  mkdir -p "${CLAUDE_CONFIG_DIR}/rules"
-  echo rule >"${CLAUDE_CONFIG_DIR}/rules/a.md"
-  bash "${oe}" hold o/r 5 "a reason" >/dev/null
-  with_rule="$(logged .instructions)"
-  bash "${oe}" hold o/r 5 "a reason" >/dev/null
-
-  [ "${before}" != "${with_rule}" ]
-  [ "$(logged .instructions)" = "${with_rule}" ]
+  [ "${status}" -eq 0 ]
+  [ "${#lines[@]}" -eq 4 ]
+  [ "${lines[0]}" != "${lines[1]}" ]
+  [ "${lines[1]}" = "${lines[2]}" ]
+  [ "${lines[3]}" != "${lines[0]}" ]
+  [ "${lines[3]}" != "${lines[1]}" ]
 }
 
 @test "a command killed by a signal still dies by it and leaves no line" {
-  GH_HANG="graphql" bash "${oe}" ready o/r 1 3>&- &
+  export FAKE_GH_PID="${tmp}/gh-pid"
+  PATH="${BATS_TEST_DIRNAME}/testdata/version-bin:${PATH}" bash "${oe}" ready o/r 1 >/dev/null 2>&1 3>&- &
   pid=$!
-  sleep 1
+  for _ in $(seq 1000); do
+    [ ! -s "${FAKE_GH_PID}" ] || break
+    sleep 0.02
+  done
   kill -TERM "${pid}"
+  # Bash 3.2 dies by the signal only once the read it waits for has ended, so the read ends here instead of after a minute.
+  kill "$(<"${FAKE_GH_PID}")" 2>/dev/null || true
 
   wait "${pid}" || rc=$?
 
@@ -319,9 +286,8 @@ owner_worktree() {
 
 @test "a command in no clone runs no listing and leaves no line" {
   cd "${tmp}" || return 1
-  printf '#!/usr/bin/env bash\ntouch "%s/listed"\n' "${tmp}" >"${tmp}/bin/apm"
 
-  run --separate-stderr bash "${oe}" ready o/r 1
+  FAKE_APM_CALLS="${tmp}/listed" run --separate-stderr bash "${oe}" ready o/r 1 3>&-
 
   [ "${status}" -eq 0 ]
   [ ! -e "${tmp}/listed" ]

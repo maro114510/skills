@@ -16,10 +16,10 @@
 .github/rulesets/apply.sh	tests/apply-ruleset.bats	22	 == 	 != 
 .github/rulesets/apply.sh	tests/apply-ruleset.bats	22	exit 1	exit 0
 .github/rulesets/apply.sh	tests/apply-ruleset.bats	30	exit 1	exit 0
-tests/run-bats.sh	tests/run-bats.bats	17	exit 2	exit 0
-tests/run-bats.sh	tests/run-bats.bats	22	exit 2	exit 0
-tests/run-bats.sh	tests/run-bats.bats	109	 = 	 != 
-tests/run-bats.sh	tests/run-bats.bats	122	 = 	 != 
+tests/run-bats.sh	tests/run-bats.bats	18	exit 2	exit 0
+tests/run-bats.sh	tests/run-bats.bats	23	exit 2	exit 0
+tests/run-bats.sh	tests/run-bats.bats	113	 = 	 != 
+tests/run-bats.sh	tests/run-bats.bats	126	 = 	 != 
 tests/run-bats.sh	tests/run-bats.bats	128	 = 	 != 
 tests/run-bats.sh	tests/run-bats.bats	129	 = 	 != 
 tests/validate-skill-descriptions.sh	tests/validate-skill-descriptions.bats	19	 == 	 != 
@@ -49,9 +49,8 @@ skills/locate/scripts/pr-state.sh	skills/locate/scripts/test-pr-state.bats	269	 
 skills/feature-verify/scripts/next-step.sh	skills/feature-verify/scripts/test-next-step.bats	31	exit 2	exit 0
 skills/feature-verify/scripts/next-step.sh	skills/feature-verify/scripts/test-next-step.bats	43	 || 	 && 
 skills/feature-verify/scripts/next-step.sh	skills/feature-verify/scripts/test-next-step.bats	97	 = 	 != 
-skills/feature-verify/scripts/next-step.sh	skills/feature-verify/scripts/test-next-step.bats	100	 == 	 != 
-skills/feature-verify/scripts/next-step.sh	skills/feature-verify/scripts/test-next-step.bats	110	 = 	 != 
-skills/feature-verify/scripts/next-step.sh	skills/feature-verify/scripts/test-next-step.bats	157	 || 	 && 
+skills/feature-verify/scripts/next-step.sh	skills/feature-verify/scripts/test-next-step.bats	108	 = 	 != 
+skills/feature-verify/scripts/next-step.sh	skills/feature-verify/scripts/test-next-step.bats	173	 || 	 && 
 skills/pick-next/scripts/pick.sh	skills/pick-next/scripts/test-pick.bats	23	exit 2	exit 0
 skills/pick-next/scripts/pick.sh	skills/pick-next/scripts/test-pick.bats	56	 || 	 && 
 skills/pick-next/scripts/pick.sh	skills/pick-next/scripts/test-pick.bats	65	[[ -z 	[[ -n 
@@ -118,12 +117,12 @@ skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test
 skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	332	 == 	 != 
 skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	335	 != 	 == 
 skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	335	 and 	 or 
-skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	107	 || 	 && 
-skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	122	 || 	 && 
+skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	102	 || 	 && 
+skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	117	 || 	 && 
 skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	171	 == 	 != 
 skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	177	 = 	 != 
-skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	226	 != 	 == 
-skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	260	 == 	 != 
+skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	234	 != 	 == 
+skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	269	 == 	 != 
 skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	31	 > 	 >= 
 skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	41	 > 	 >= 
 skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	53	 != 	 == 
@@ -187,9 +186,9 @@ skills/orchestrate-epic/scripts/oe-hold.sh	skills/orchestrate-epic/scripts/test-
 skills/orchestrate-epic/scripts/oe-verdict.sh	skills/orchestrate-epic/scripts/test-oe-verdict.bats	74	exit 1	exit 0
 skills/orchestrate-epic/scripts/oe-verdict.sh	skills/orchestrate-epic/scripts/test-oe-verdict.bats	77	 || 	 && 
 skills/orchestrate-epic/scripts/oe-verdict.sh	skills/orchestrate-epic/scripts/test-oe-verdict.bats	96	 || 	 && 
-skills/orchestrate-epic/scripts/oe-verdict.sh	skills/orchestrate-epic/scripts/test-oe-verdict.bats	125	 == 	 != 
-skills/orchestrate-epic/scripts/oe-verdict.sh	skills/orchestrate-epic/scripts/test-oe-verdict.bats	188	 == 	 != 
-skills/orchestrate-epic/scripts/oe-verdict.sh	skills/orchestrate-epic/scripts/test-oe-verdict.bats	224	[[ -n 	[[ -z 
+skills/orchestrate-epic/scripts/oe-verdict.jq	skills/orchestrate-epic/scripts/test-oe-verdict.bats	20	 == 	 != 
+skills/orchestrate-epic/scripts/oe-verdict.sh	skills/orchestrate-epic/scripts/test-oe-verdict.bats	162	 == 	 != 
+skills/orchestrate-epic/scripts/oe-verdict.sh	skills/orchestrate-epic/scripts/test-oe-verdict.bats	198	[[ -n 	[[ -z 
 skills/orchestrate-epic/scripts/oe-worktree.sh	skills/orchestrate-epic/scripts/test-oe-worktree.bats	59	 || 	 && 
 skills/orchestrate-epic/scripts/oe-worktree.sh	skills/orchestrate-epic/scripts/test-oe-worktree.bats	117	exit 3	exit 1
 skills/orchestrate-epic/scripts/oe-worktree.sh	skills/orchestrate-epic/scripts/test-oe-worktree.bats	146	 != 	 == 

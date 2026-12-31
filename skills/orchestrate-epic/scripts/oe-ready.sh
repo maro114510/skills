@@ -210,13 +210,21 @@ all_checks() {
 # Read 1: the Epic.
 epic_response="$(gh_read api graphql -f query="${epic_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" -F epic="${epic}" \
   2>"${err}")" || fail "Epic read failed: $(head -n1 "${err}")"
-epic_lines="$(jq -r "$(program epic_lines)" <<<"${epic_response}" 2>"${err}")" ||
+# One jq run prints what every later step reads of the Epic: its lines, the facts of its Issues, and the field of each open one in read 2.
+# The programs of the one jq run per answer are variables, because bash 3.2 misreads such quotes inside nested command substitutions.
+epic_program='epic_lines, (epic_facts
+    | "facts\t\(tojson)",
+      (to_entries[] | select(.value.state == "OPEN")
+        | "field\tissue_\(.key): ref(qualifiedName: \"refs/heads/\(branch_prefix)\(.key)\") { target { oid } associatedPullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number headRefOid headRefName headRepository { nameWithOwner } baseRepository { nameWithOwner } } } }"))'
+epic_lines="$(jq -r "$(program "${epic_program}")" <<<"${epic_response}" 2>"${err}")" ||
   fail "Epic read failed: $(head -n1 "${err}")"
 
 issues=()
 closed=" "
 titles=""
 default_name=""
+epic_facts=""
+branch_fields=""
 while IFS=$'\t' read -r kind a b c; do
   case "${kind}" in
   default) default_name="${a}" ;;
@@ -226,11 +234,12 @@ while IFS=$'\t' read -r kind a b c; do
     [[ "${b}" != CLOSED ]] || closed+="${a} "
     titles+="${a}"$'\t'"${c}"$'\n'
     ;;
+  facts) epic_facts="${a}" ;;
+  field) branch_fields+="${a}"$'\n' ;;
   *) fail "unexpected Epic read line: ${kind}" ;;
   esac
 done <<<"${epic_lines}"
 [[ "${default_name}" =~ ^[A-Za-z0-9._/-]+$ ]] || fail "default branch unreadable"
-epic_facts="$(jq -c "$(program epic_facts)" <<<"${epic_response}" 2>"${err}")" || fail "Epic read failed: $(head -n1 "${err}")"
 
 # Prints $1 in single quotes, so a shell reads it back unchanged in any locale.
 shell_quote() {
@@ -275,23 +284,24 @@ fi
 # A merged PR that no answer released, and a closed PR whose head matches the Issue branch, can still decide an action, as oe-ready.jq's issue_state reads them,
 # so the full Issue reads below provide those, and the branch heads here let the cache skip an unchanged Issue.
 branch_refs='{}'
-branch_fields="$(jq -r --arg prefix "refs/heads/${branch_prefix}" '
-  to_entries[] | select(.value.state == "OPEN")
-  | "issue_\(.key): ref(qualifiedName: \"\($prefix)\(.key)\") { target { oid } associatedPullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number headRefOid headRefName headRepository { nameWithOwner } baseRepository { nameWithOwner } } } }"' <<<"${epic_facts}")"
+pulls=""
 if [[ -n "${branch_fields}" ]]; then
   branch_query="$(printf "query IssueBranches(\$owner: String!, \$repo: String!) { repository(owner: \$owner, name: \$repo) {\n%s\n} }" \
-    "${branch_fields}")"
+    "${branch_fields%$'\n'}")"
+  # The first line is the refs, and each later one an open pull request: the Issue's number, the head, and the pull request's number.
+  # A pull request whose branch lives in a fork, or that merges into another repository, is never the Issue's.
+  # shellcheck disable=SC2016 # The $ names are jq's.
+  refs_program='.data.repository // {} | tojson, (("'"${repo}"'" | ascii_downcase) as $repo
+      | to_entries[] | (.key | ltrimstr("issue_")) as $n | .value.associatedPullRequests.nodes[]?
+      | select((.headRepository.nameWithOwner // "" | ascii_downcase) == $repo
+        and (.baseRepository.nameWithOwner // "" | ascii_downcase) == $repo
+        and .headRefName == "'"${branch_prefix}"'" + $n)
+      | "\($n)\t\(.headRefOid)\t\(.number)")'
   branch_refs="$(gh_read api graphql -f query="${branch_query}" -F owner="${repo%/*}" -F repo="${repo#*/}" \
-    --jq '.data.repository // {}' 2>"${err}")" || fail "branch head read failed: $(head -n1 "${err}")"
+    --jq "${refs_program}" 2>"${err}")" || fail "branch head read failed: $(head -n1 "${err}")"
+  [[ "${branch_refs}" != *$'\n'* ]] || pulls="${branch_refs#*$'\n'}"
+  branch_refs="${branch_refs%%$'\n'*}"
 fi
-# A pull request whose branch lives in a fork, or that merges into another repository, is never the Issue's.
-pulls="$(jq -r --arg repo "${repo}" --arg prefix "${branch_prefix}" '
-  to_entries[] | (.key | ltrimstr("issue_")) as $n | .value.associatedPullRequests.nodes[]?
-  | select((.headRepository.nameWithOwner // "" | ascii_downcase) == ($repo | ascii_downcase)
-    and (.baseRepository.nameWithOwner // "" | ascii_downcase) == ($repo | ascii_downcase)
-    and .headRefName == $prefix + $n)
-  | "\($n)\t\(.headRefOid)\t\(.number)"' <<<"${branch_refs}" 2>"${err}")" ||
-  fail "branch head read failed: $(head -n1 "${err}")"
 
 # Read 3 for the commit $1.
 # Statuses come newest first, so the first verdict status that is not pending is the latest verdict.
@@ -357,6 +367,23 @@ read_marker_sha() {
     '{sha: $sha, verdict: $verdict, verdict_at: $verdict_at}')" || fail "statuses of $1 unreadable"
 }
 
+# What the steps of read 5 ask of an Issue's answer, one per line: the number of comments when the answer holds fewer,
+# whether commits or checks have more pages, and the SHA of a Verifier's working marker.
+issue_program='if (.data.repository.issue | type) != "object" then empty else
+  (try (.data.repository.issue.comments | if .totalCount > (.nodes | length) then .totalCount else "" end) catch "unreadable"),
+  any(.. | objects; .state? == "OPEN" and .commits?.pageInfo?.hasPreviousPage == true),
+  (try any(.. | objects; .statusCheckRollup?.contexts.pageInfo.hasNextPage == true) catch true),
+  (try (.data.repository.issue.body // "" | working_marker | if .role == "verifier" then .sha else "" end) catch "unreadable")
+end'
+# The line of an Issue and, for the cache, the entry that holds it.
+# shellcheck disable=SC2016 # The $ names are jq's.
+line_program='classify as $line | $line, if $facts == null or ($facts.head != null and $facts.head.light.checks !=
+    # The pull request of the light read is the newest open one of this repository, as issue_state picks it.
+    ([.data.repository.pullRequests.nodes[] | select(.state == "OPEN" and .isCrossRepository == false)]
+      | first | .headRef.target.statusCheckRollup.state)) then empty else
+  {key: $key, scope: $scope, facts: ($facts + {marker: $marker}), line: $line, deadline: next_deadline, branch_oid: .data.repository.ref.target.oid}
+end'
+
 # Read 5: each Issue, classified by oe-ready.jq.
 # A closed Issue is done without a read, which is what classify gives it.
 out=""
@@ -389,12 +416,15 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
     -f branch="${branch_prefix}${n}" -f ref="refs/heads/${branch_prefix}${n}" 2>"${err}")" ||
     fail "Issue #${n} read failed: $(head -n1 "${err}")"
   # An answer with no Issue in it would classify nothing, so the Issue's line would go missing instead of failing the read.
-  jq -e '(.data.repository.issue | type) == "object"' <<<"${response}" >/dev/null 2>&1 ||
-    fail "Issue #${n} read returned no data"
+  {
+    read -r total
+    read -r more_commits
+    read -r more_checks
+    read -r sha
+  } < <(jq -r "$(program "${issue_program}")" <<<"${response}" 2>/dev/null) || fail "Issue #${n} read returned no data"
   # Every comment decides the Issue, so comments older than the last 100 are read too.
   # A read that holds fewer comments than the Issue read counted is cut short, so no action is decided from part of them.
-  total="$(jq -r '.data.repository.issue.comments | select(.totalCount > (.nodes | length)) | .totalCount' <<<"${response}")" ||
-    fail "the comments of Issue #${n} are unreadable"
+  [[ "${total}" != unreadable ]] || fail "the comments of Issue #${n} are unreadable"
   if [[ -n "${total}" ]]; then
     comments="$(read_issue_comments "${repo}" "${n}" 2>"${err}")" ||
       fail "reading the comments of Issue #${n} failed: $(head -n1 "${err}")"
@@ -404,30 +434,21 @@ for n in ${sorted[@]+"${sorted[@]}"}; do
       '.data.repository.issue.comments.nodes = $comments[0]' <<<"${response}")" ||
       fail "the comments of Issue #${n} are unreadable"
   fi
-  response="$(all_commits "${response}")" || exit 1
-  response="$(all_checks "${response}")" || exit 1
-  sha="$(jq -r "$(program '.data.repository.issue.body // "" | working_marker | select(.role == "verifier") | .sha')" \
-    <<<"${response}" 2>"${err}")" || fail "Issue #${n} read failed: $(head -n1 "${err}")"
+  if [[ "${more_commits}" == true ]]; then response="$(all_commits "${response}")" || exit 1; fi
+  if [[ "${more_commits}${more_checks}" == *true* ]]; then response="$(all_checks "${response}")" || exit 1; fi
   [[ "${sha}" == "${marker_sha}" ]] || read_marker_sha "${sha}"
-  line="$(jq -r "$(program classify "${pr_heads%,}" "${marker_heads}")" <<<"${response}" 2>"${err}")" ||
+  line="$(jq -r --arg key "${rules_key}" --arg scope "${cache_scope}" --argjson facts "${facts:-null}" --argjson marker "${marker_facts:-null}" \
+    "$(program "${line_program}" "${pr_heads%,}" "${marker_heads}")" <<<"${response}" 2>"${err}")" ||
     fail "Issue #${n} read failed: $(head -n1 "${err}")"
-  # The pull request of the light read is the newest open one of this repository, as issue_state picks it.
-  if [[ -n "${facts}" ]] && jq -e --argjson facts "${facts}" '
-    $facts.head == null or $facts.head.light.checks ==
-      ([.data.repository.pullRequests.nodes[] | select(.state == "OPEN" and .isCrossRepository == false)]
-        | first | .headRef.target.statusCheckRollup.state)' <<<"${response}" >/dev/null 2>&1; then
-    facts="$(jq -c --argjson marker "${marker_facts:-null}" '. + {marker: $marker}' <<<"${facts}")" ||
-      fail "Issue #${n} read failed"
-    deadline="$(jq -r "$(program next_deadline "${pr_heads%,}" "${marker_heads}")" <<<"${response}" 2>"${err}")" ||
-      fail "Issue #${n} read failed: $(head -n1 "${err}")"
+  # The second line, the cache entry, is missing when the head's checks changed between the light read and this one.
+  if [[ "${line}" == *$'\n'* ]]; then
+    cached="${line#*$'\n'}"
+    line="${line%%$'\n'*}"
     # The entry is written aside and renamed, so a run alongside never reads half of it.
     # A sandbox that denies writes outside the workspace must still get the actions, so a cache that cannot be written only costs reads.
     entry=""
     if ! { mkdir -p "${cache}" && entry="$(mktemp "${cache}/.${n}.json.XXXXXX")" &&
-      jq --arg key "${rules_key}" --arg scope "${cache_scope}" --argjson facts "${facts}" --arg line "${line}" \
-        --argjson deadline "${deadline:-null}" \
-        '{key: $key, scope: $scope, facts: $facts, line: $line, deadline: $deadline, branch_oid: .data.repository.ref.target.oid}' \
-        <<<"${response}" >"${entry}" &&
+      printf '%s\n' "${cached}" >"${entry}" &&
       mv -f "${entry}" "${cache}/${n}.json"; } 2>/dev/null; then
       [[ -z "${entry}" ]] || rm -f "${entry}"
       echo "oe ready: cannot write the cache ${cache}; reading every open Issue" >&2

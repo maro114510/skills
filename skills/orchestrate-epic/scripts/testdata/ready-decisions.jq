@@ -18,6 +18,7 @@
 # | bot | The login of the agents' bot | None |
 # | mark_ready | Whether oe reads a PR's draft state | true |
 #
+# - $request_issues is the state in request-issues.json, which test-oe-request.bats uses too.
 # - Every case is decided at 08:00 on the same day, so a working marker started at 02:00 or earlier has expired.
 # - What only the whole script shows stays in test-oe-ready.bats: arguments, exit codes, failed and paged reads, the cache, and the printed commands.
 
@@ -46,6 +47,13 @@ def merge_hold($pr; $at): {by: "OWNER", at: $at,
 # The answer record oe question --answer wrote at $at to the $n-th comment on Issue 5.
 def answer_to($n; $at): {by: "OWNER", at: $at,
   body: "<!-- oe:answer -->\n### Answer to the question, recorded by the orchestrate-epic session\n\nhttps://github.com/o/r/issues/5#issuecomment-\($n)\n\nB. Continue the remaining work"};
+
+# A request and a re-run request of the person's, written at $at.
+def request($at): {by: "OWNER", at: $at, body: "<!-- oe:request -->\nRename the flag"};
+def rerun($at): {by: "OWNER", at: $at, body: "<!-- oe:rerun -->\nJudge it as it is"};
+
+# An Issue with $comments whose PR, pushed at 07:10, passed its checks and has no verdict.
+def requested($comments): {issues: [{number: 5, branch: true, comments: $comments, pull_requests: [{number: 50, opened: "07:10", checks: {test: "success"}}]}]};
 
 # An Issue whose Verifier marker started at 07:30 on the commit judged, which the head pushed at 07:40 moved past,
 # with $comments, the head's check result $check, and the oe/verify states $verdicts on the commit judged.
@@ -83,6 +91,16 @@ def cases:
     github: {"issues": [{"number": 5, "branch": true, "comments": [
       {"by": "OWNER", "at": "07:10", "body": "<!-- oe:question -->\n### Question from the orchestrate-epic agent working on this Issue\n\nDecision: Which option?\n\nOptions:\n- A. Keep it\n  - No work.\n\n---\nAnswer in the session's conversation."}
     ]}]}},
+  {case: "the hidden lines of a record are left out of the reason, and the text of a hold's cause is kept",
+    want: {
+      "5": ["wait-answer", "question https://github.com/o/r/issues/5#issuecomment-1 has no answer yet:\\nDecision: Which option?"],
+      "6": ["wait-answer", "hold https://github.com/o/r/issues/6#issuecomment-1 has no answer yet:\\nPR #60 merged; the Issue is still open\\n\\nDecide whether the merge completed the Issue.\\nYou can: close the Issue on GitHub."]},
+    github: {"issues": [
+      {"number": 5, "branch": true, "comments": [{"by": "OWNER", "at": "07:10",
+        "body": "<!-- oe:question -->\n<!-- start=0123456789abcdef0123456789abcdef -->\n### Question\n\nDecision: Which option?\n\n---\nAnswer."}]},
+      {"number": 6, "branch": true, "comments": [{"by": "OWNER", "at": "07:10",
+        "body": "<!-- oe:hold -->\n<!-- session=ses-1 harness=claude -->\n<!-- pr=60 -->\n### Held\n\nPR #60 merged; the Issue is still open\n\nDecide whether the merge completed the Issue.\nYou can: close the Issue on GitHub.\n\n---\nAnswer."}]}
+    ]}},
   {case: "a question from the configured bot waits for the answer", bot: "agent-app",
     want: {"5": ["wait-answer"]},
     github: {"issues": [{"number": 5, "branch": true,
@@ -172,7 +190,7 @@ def cases:
       }]
     }},
   {case: "with no bot configured, a question from a bot is never passed over",
-    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name; set it in this clone to the login of the agents' bot"]},
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
     github: {
       "issues": [{
         "number": 5,
@@ -184,27 +202,32 @@ def cases:
       }]
     }},
   {case: "with another bot configured, a hold from a bot is never passed over", bot: "other-app",
-    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name; set it in this clone to the login of the agents' bot"]},
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
     github: {"issues": [{"number": 5, "branch": true,
       "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:hold -->\nHold it"}],
       "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
+  {case: "with another bot configured, a hold from a bot that is a MEMBER is not passed over either", bot: "other-app",
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
+    github: {"issues": [{"number": 5, "branch": true,
+      "comments": [{"by": "MEMBER", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:hold -->\nHold it"}],
+      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
   {case: "with no bot configured, the answer record of a bot is never passed over",
-    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name; set it in this clone to the login of the agents' bot"]},
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
     github: {"issues": [{"number": 5, "branch": true,
       "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:answer -->\nText"}],
       "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
   {case: "with no bot configured, the rerun record of a bot is never passed over",
-    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name; set it in this clone to the login of the agents' bot"]},
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
     github: {"issues": [{"number": 5, "branch": true,
       "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:rerun -->\nText"}],
       "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
   {case: "with no bot configured, the request record of a bot is never passed over",
-    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name; set it in this clone to the login of the agents' bot"]},
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
     github: {"issues": [{"number": 5, "branch": true,
       "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:request -->\nText"}],
       "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
   {case: "with no bot configured, the end record of a bot is never passed over",
-    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name; set it in this clone to the login of the agents' bot"]},
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
     github: {"issues": [{"number": 5, "branch": true,
       "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:end -->\nText"}],
       "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
@@ -326,7 +349,7 @@ def cases:
     want: {"5": ["error: [permanent] Issue #5 has more dependencies than one read holds"]},
     github: {"issues": [{"number": 5, "blocked_by": [{"number": 7, "state": "completed"}], "older_blocked_by": 100}]}},
   {case: "an Issue whose dependency closed as not planned or duplicate is held",
-    want: {"5": ["hold", "dependency #4 closed as not_planned"], "6": ["hold"]},
+    want: {"5": ["hold", "dependency #4 closed as not_planned", "dependency-dropped"], "6": ["hold"]},
     github: {
       "issues": [
         {"number": 5, "blocked_by": [{"number": 3, "state": "completed"}, {"number": 4, "state": "not_planned"}]},
@@ -349,7 +372,7 @@ def cases:
     want: {"5": ["wait-agent"]},
     github: {"issues": [{"number": 5, "updated": $started, "body": marker("owner"; $started; null; null)}]}}),
   {case: "an Owner's marker with no end time is held as expired at 2 hours 10 minutes",
-    want: {"5": ["hold", "pr-owner started at 2027-01-15T05:50:00Z and gave no result within 2 hours and 10 minutes"]},
+    want: {"5": ["hold", "pr-owner started at 2027-01-15T05:50:00Z and gave no result within 2 hours and 10 minutes", "owner-no-result"]},
     github: {"issues": [{"number": 5, "updated": "05:50", "body": marker("owner"; "05:50"; null; null)}]}},
   ((["06:00", "wait-agent"], ["05:51", "wait-agent"], ["05:50", "hold"]) as [$started, $action]
     | {case: "a Verifier's marker with no end time, started at \($started), gives \($action)",
@@ -366,7 +389,7 @@ def cases:
     want: {"5": ["wait-agent"]},
     github: moved_past_marker([]; "success"; [{"state": "pending", "at": "07:35"}])},
   {case: "a Verifier's marker whose SHA got no verdict before the head moved is held once it ended",
-    want: {"5": ["hold", "pr-verify started at 2027-01-15T07:30:00Z, ended at 2027-01-15T07:58:00Z, and gave no result"]},
+    want: {"5": ["hold", "pr-verify started at 2027-01-15T07:30:00Z, ended at 2027-01-15T07:58:00Z, and gave no result", "verifier-no-result"]},
     github: moved_past_marker([end_record("07:58")]; "success"; [{"state": "pending", "at": "07:35"}])},
   {case: "an Owner's marker started an hour ago, with no push or question since, waits for the agent",
     want: {"5": ["wait-agent"]},
@@ -448,7 +471,7 @@ def cases:
       }]
     }},
   {case: "an Owner's marker whose end was 2 minutes ago with no push or question since is held as ended",
-    want: {"5": ["hold", "pr-owner started at 2027-01-15T07:00:00Z, ended at 2027-01-15T07:58:00Z, and gave no result"]},
+    want: {"5": ["hold", "pr-owner started at 2027-01-15T07:00:00Z, ended at 2027-01-15T07:58:00Z, and gave no result", "owner-no-result"]},
     github: {"issues": [{"number": 5, "body": marker("owner"; "07:00"; null; start_id), "comments": [end_record("07:58")]}]}},
   {case: "an Owner's marker whose end was 1 minute ago with no push or question since waits for the agent",
     want: {"5": ["wait-agent"]},
@@ -650,7 +673,7 @@ def cases:
       }]
     }},
   {case: "the third commit of the PR with a failed check holds the Issue",
-    want: {"5": ["hold", "3 commits of PR #50 had a failed check since the latest answer; still: checks failed on bbbbbbb: test"]},
+    want: {"5": ["hold", "3 commits of PR #50 had a failed check since the latest answer; still: checks failed on bbbbbbb: test", "repair-cap"]},
     github: {
       "issues": [{
         "number": 5,
@@ -705,7 +728,7 @@ def cases:
     want: {"5": ["wait-ci"]},
     github: {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "committed": "06:00", "pushed": "07:55"}]}]}},
   {case: "a PR head with no checks ten minutes after its push is held",
-    want: {"5": ["hold", "no checks on bbbbbbb 1200s after its push"]},
+    want: {"5": ["hold", "no checks on bbbbbbb 1200s after its push", "no-checks"]},
     github: {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "pushed": "07:40"}]}]}},
   {case: "a check cancelled in one suite and passed by a later run of the same name in another suite counts as passed",
     want: {"5": ["start-verifier"]},
@@ -783,7 +806,7 @@ def cases:
       }]
     }},
   {case: "a failure verdict on the head when an earlier commit of the PR had one since the latest answer holds the Issue",
-    want: {"5": ["hold", "failure verdict on bbbbbbb"]},
+    want: {"5": ["hold", "failure verdict on bbbbbbb", "verify-failed"]},
     github: {
       "issues": [{
         "number": 5,
@@ -848,7 +871,7 @@ def cases:
       }]
     }},
   {case: "a failure verdict newer than a re-run request since the latest answer holds the Issue",
-    want: {"5": ["hold", "failure verdict on bbbbbbb"]},
+    want: {"5": ["hold", "failure verdict on bbbbbbb", "verify-failed"]},
     github: {
       "issues": [{
         "number": 5,
@@ -875,7 +898,7 @@ def cases:
       }]
     }},
   {case: "a re-run request does not reset the cap of 3 commits with a failed check",
-    want: {"5": ["hold", "3 commits of PR #50 had a failed check since the latest answer; still: checks failed on bbbbbbb: test"]},
+    want: {"5": ["hold", "3 commits of PR #50 had a failed check since the latest answer; still: checks failed on bbbbbbb: test", "repair-cap"]},
     github: {
       "issues": [{
         "number": 5,
@@ -941,7 +964,7 @@ def cases:
     want: {"5": ["wait-merge"]},
     github: {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "success"}, "verdicts": ["success", "pending"]}]}]}},
   {case: "a success verdict on a PR still a draft holds the Issue, and on a PR ready for review waits for the merge, state 1",
-    want: {"5": ["hold", "success verdict on bbbbbbb, but PR #50 is still a draft"]},
+    want: {"5": ["hold", "success verdict on bbbbbbb, but PR #50 is still a draft", "verified-draft"]},
     github: {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "draft": true, "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
   {case: "a success verdict on a PR still a draft holds the Issue, and on a PR ready for review waits for the merge, state 2",
     want: {"5": ["wait-merge"]},
@@ -976,7 +999,47 @@ def cases:
     }},
   {case: "older PRs left out of the read do not fail it, and the newest one decides the action",
     want: {"5": ["start-verifier"]},
-    github: {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "success"}}], "older_pull_requests": 100}]}};
+    github: {"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "success"}}], "older_pull_requests": 100}]}},
+
+  # Requests, which oe question --request writes
+  {case: "a request newer than the push of the PR's head gets an Owner",
+    want: {"5": ["start-owner"]}, github: requested([request("07:30")])},
+  {case: "a request older than the push of the PR's head starts no Owner",
+    want: {"5": ["start-verifier"]}, github: requested([request("07:05")])},
+  {case: "a request from an untrusted author is ignored",
+    want: {"5": ["start-verifier"]}, github: requested([request("07:30") + {by: "NONE"}])},
+  {case: "an Owner's question followed by a request still waits on the person",
+    want: {"5": ["wait-answer"]}, github: requested([{by: "OWNER", at: "07:30", body: "<!-- oe:question -->\nDecision: x"}, request("07:40")])},
+  {case: "a request newer than a live working marker neither ends it nor starts an Owner",
+    want: {"5": ["wait-agent"]}, github: (requested([request("07:40")]) | .issues[0].body = marker("owner"; "07:20"; null; null))},
+  {case: "a re-run request newer than a request withdraws it, so the head gets a Verifier and no Owner",
+    want: {"5": ["start-verifier"]},
+    github: requested([request("07:30"), {by: "OWNER", at: "07:40", body: "<!-- oe:question -->\nDecision: x"}, rerun("07:50")])},
+  (([[], "hold"], [[request("07:50")], "start-owner"]) as [$requests, $action]
+    | {case: "a failure verdict newer than a re-run request, with \($requests | length) requests after that, gives \($action)",
+      want: {"5": [$action]},
+      github: {issues: [{number: 5, branch: true, comments: ([{by: "OWNER", at: "07:30", body: "<!-- oe:hold -->\nfailure verdict"}, rerun("07:40")] + $requests),
+        pull_requests: [{number: 50, opened: "07:10", pushed: "07:52", checks: {test: "success"}, verdicts: [{state: "failure", at: "07:55"}]}]}]}},
+    {case: "3 commits with a failed check, with \($requests | length) requests after them, give \($action)",
+      want: {"5": [$action]},
+      github: {issues: [{number: 5, branch: true, comments: $requests,
+        pull_requests: [{number: 50, opened: "07:00", committed: "07:40", pushed: "07:40", checks: {test: "failure"},
+          commits: [{sha: "1111111111111111111111111111111111111111", committed: "07:10", checks: {test: "failure"}},
+            {sha: "3333333333333333333333333333333333333333", committed: "07:30", checks: {lint: "failure"}}]}]}]}}),
+  # test-oe-request.bats asks oe question for a request on the same Issues, so the two commands read a marker and a wait alike.
+  {case: "an Issue waits on the person, is held by a live marker, or is free after the marker's result",
+    want: {"5": ["wait-answer"], "6": ["wait-agent"], "7": ["start-verifier"], "8": ["wait-merge"], "9": ["wait-agent"]},
+    github: $request_issues},
+
+  # Whose records count, which test-oe-answer.bats checks for pr-owner's read of the same comments
+  ((["OWNER", "wait-answer"], ["MEMBER", "wait-answer"], ["COLLABORATOR", "wait-answer"], ["CONTRIBUTOR", "start-owner"], ["NONE", "start-owner"]) as [$by, $action]
+    | {case: "a hold by an author with the association \($by) gives \($action)",
+      want: {"5": [$action]}, github: {issues: [{number: 5, branch: true, comments: [{by: $by, at: "07:30", body: "<!-- oe:hold -->\nPR #50 was closed without merging"}]}]}}),
+  ((["example", "Bot", "wait-answer"], ["example", "User", "start-owner"]) as [$login, $type, $action]
+    | {case: "with the bot example, a hold by \($login), a \($type), gives \($action)", bot: "example",
+      want: {"5": [$action]},
+      github: {issues: [{number: 5, branch: true,
+        comments: [{by: "NONE", login: $login, type: $type, at: "07:30", body: "<!-- oe:hold -->\nPR #50 was closed without merging"}]}]}});
 
 # The verdicts and push times of the open pull requests of $state, read as oe-ready.sh reads them.
 def head_facts($state):

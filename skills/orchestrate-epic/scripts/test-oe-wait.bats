@@ -1,804 +1,325 @@
 #!/usr/bin/env bats
 # Tests for oe wait.
 #
-# - Each test writes the GitHub state it needs as JSON, then runs oe wait against it.
-# - testdata/fake-gh.sh stands in for gh and answers every read from that state.
-# - OE_GITHUB_NEXT swaps in a second state at the second poll, so a change lands at a point the test controls.
-# - OE_WAIT_INTERVAL=0 polls without sleeping, so a test waits only as long as its --timeout.
-# - Every test runs at 08:00 on the same day.
+# - oe wait sees GitHub only as the output of oe ready, so most tests run it beside testdata/fake-ready.sh, which gives it the runs that OE_RUNS lists.
+# - testdata/clock holds a clock that its own sleep moves, so no test waits for real, and a test reads how long each pause was.
+# - The last tests run the real oe ready on a state that testdata/fake-gh.sh answers from, to show which Issues it reads again.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
 setup() {
   bats_require_minimum_version 1.5.0
   oe="${BATS_TEST_DIRNAME}/oe"
-  mkdir -p "${BATS_TEST_TMPDIR}/bin"
-  printf '#!/usr/bin/env bash\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' "${BATS_TEST_DIRNAME}" >"${BATS_TEST_TMPDIR}/bin/gh"
-  chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
-  export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
-  export OE_GITHUB="${BATS_TEST_TMPDIR}/github.json"
-  export OE_WAIT_INTERVAL=0
-  export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig"
-  export GIT_CONFIG_NOSYSTEM=1
+  scripts="${BATS_TEST_DIRNAME}"
+  cd "${BATS_TEST_TMPDIR}" || return 1
+  mkdir scripts
+  ln -s "${BATS_TEST_DIRNAME}/oe-wait.sh" "${BATS_TEST_DIRNAME}/oe-config.sh" scripts/
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-ready.sh" scripts/oe-ready.sh
+  export PATH="${BATS_TEST_DIRNAME}/testdata/clock:${BATS_TEST_DIRNAME}/testdata/path:${PATH}"
+  export OE_RUNS="${BATS_TEST_TMPDIR}/runs" OE_CLOCK="${BATS_TEST_TMPDIR}/clock" OE_GITHUB="${BATS_TEST_TMPDIR}/github.json"
+  export OE_WAIT_INTERVAL=1
+  export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig" GIT_CONFIG_NOSYSTEM=1
   # oe ready keeps its cache here, so the cache never outlives a test.
   export XDG_CACHE_HOME="${BATS_TEST_TMPDIR}/cache"
-  cd "${BATS_TEST_TMPDIR}" || return 1
-  unset OE_WORKTREE_ROOT
+  unset OE_WORKTREE_ROOT OE_NOW OE_READ_TIMEOUT
   # 2027-01-15 08:00 UTC
-  export OE_NOW=1800000000
+  echo 1800000000 >"${OE_CLOCK}"
+  echo '{"issues": []}' >"${OE_GITHUB}"
 }
 
-# Saves the GitHub state from stdin.
-github() {
-  cat >"${OE_GITHUB}"
-}
-
-# Leaves an Owner running on Issue $1 the way oe start leaves it: a working marker started at 07:30 at the end of its body.
-agent_runs() {
-  jq --argjson n "$1" '.issues |= map(if .number == $n then .body = "<!-- oe:working role=owner at=2027-01-15T07:30:00Z -->" else . end)' \
-    "${OE_GITHUB}" >"${OE_GITHUB}.new" && mv "${OE_GITHUB}.new" "${OE_GITHUB}"
-}
-
-# Saves, from stdin, the state that replaces the current one at the second poll.
-github_at_second_poll() {
-  export OE_GITHUB_NEXT="${BATS_TEST_TMPDIR}/github-next.json"
-  cat >"${OE_GITHUB_NEXT}"
-}
-
-# Saves a state where Issue 5, has its PR 15 still running a check.
-pr_15_checks_running() {
-  github <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{
-    "number": 5,
-    "branch": true,
-    "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "in_progress"}}]
-  }]
-}
-JSON
-}
-
-# Prints the action that the output gave the Issue numbered $1.
-action_of() {
-  printf '%s\n' "${lines[@]}" | while IFS=$'\t' read -r n action _; do
-    if [ "${n}" = "$1" ]; then
-      echo "${action}"
-    fi
+# waits RUN... -- ARGUMENT...: runs oe wait on Epic 1 with the arguments, at 08:00, while oe ready gives the runs, each written as fake-ready.sh reads them.
+waits() {
+  rm -f "${OE_RUNS}" "${OE_RUNS}.count" "${OE_CLOCK}.sleeps"
+  echo 1800000000 >"${OE_CLOCK}"
+  while [ "$1" != -- ]; do
+    echo "$1" >>"${OE_RUNS}"
+    shift
   done
+  shift
+  touch "${OE_CLOCK}.sleeps"
+  run --separate-stderr bash scripts/oe-wait.sh o/r 1 "$@"
 }
 
-@test "wait returns the new next actions as soon as the state changes between two polls" {
-  pr_15_checks_running
-  github_at_second_poll <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{
-    "number": 5,
-    "branch": true,
-    "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "success"}}]
-  }]
+# Prints how often oe ready ran in the last wait.
+runs() {
+  grep -c '' "${OE_RUNS}.count"
 }
-JSON
 
-  run bash "${oe}" wait o/r 1 --timeout 60
+# Prints the seconds of each pause of the last wait, in order.
+pauses() {
+  tr '\n' ' ' <"${OE_CLOCK}.sleeps"
+}
 
+@test "a wait ends at once for an Issue to start while an agent slot is free, and for a hold whatever runs" {
+  # what it shows | arguments | the actions of the first run | exit code
+  while IFS='|' read -u 4 -r name arguments first code; do
+    # shellcheck disable=SC2086 # The arguments are words.
+    waits "0 ${first}" -- --timeout 1 ${arguments}
+    echo "${name}: exit ${status}, ${output}"
+    [ "${status}" -eq "${code}" ]
+    [ "${output}" = "$(tr ':/' '\t\n' <<<"${first}")" ]
+  done 4<<'CASES'
+an Issue to start|--max-agents 3|5:start-owner:no PR yet|0
+as many agents as allowed|--max-agents 2|5:start-owner/6:wait-agent/7:wait-agent/8:start-owner|5
+one agent fewer than allowed|--max-agents 2|5:start-owner/6:wait-agent/7:start-owner/8:start-owner|0
+no agent allowed, as after a failed start|--max-agents 0|5:start-owner|5
+three agents, the default cap||5:start-owner/6:wait-agent/7:wait-agent/8:wait-agent|5
+a hold with every slot taken|--max-agents 0|5:hold|0
+an Issue that waits on a person||5:wait-answer|5
+a check that runs||5:wait-ci|5
+CASES
+}
+
+@test "a changed action returns the new output, while a changed reason or title does not end the wait" {
+  waits "0 5:wait-ci:checks pending::Issue 5" "0 5:start-verifier:checks passed::Issue 5" -- --timeout 60
   [ "${status}" -eq 0 ]
-  [ "${#lines[@]}" -eq 1 ]
-  [ "$(action_of 5)" = start-verifier ]
-}
+  [ "${output}" = $'5\tstart-verifier\tchecks passed\t\tIssue 5' ]
+  [ "$(runs)" -eq 2 ]
 
-@test "a reason whose elapsed time grows between polls while every action stays the same does not end the wait" {
-  github <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{
-    "number": 5,
-    "branch": true,
-    "pull_requests": [{"number": 15, "opened": "07:55"}]
-  }]
-}
-JSON
-  github_at_second_poll <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{
-    "number": 5,
-    "branch": true,
-    "pull_requests": [{"number": 15, "opened": "07:54"}]
-  }]
-}
-JSON
-
-  run bash "${oe}" wait o/r 1 --timeout 1
-
-  [ "${status}" -eq 5 ]
-  [ "$(action_of 5)" = wait-ci ]
-}
-
-@test "a title that changes between polls while every action stays the same does not end the wait" {
-  github <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{"number": 5, "title": "Old title", "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "in_progress"}}]}]
-}
-JSON
-  github_at_second_poll <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{"number": 5, "title": "New title", "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "in_progress"}}]}]
-}
-JSON
-
-  run bash "${oe}" wait o/r 1 --timeout 4
-
-  [ "${status}" -eq 5 ]
-  [ "$(action_of 5)" = wait-ci ]
-  [ "$(awk -F '\t' '{ print $5 }' <<<"${lines[0]}")" = "New title" ]
-}
-
-@test "wait returns at the timeout with the unchanged next actions when nothing changes" {
-  pr_15_checks_running
-
-  run bash "${oe}" wait o/r 1 --timeout 1
-
-  [ "${status}" -eq 5 ]
-  [ "${#lines[@]}" -eq 1 ]
-  [ "$(action_of 5)" = wait-ci ]
-}
-
-# Saves a state where Issue 5, waits for the answer to its question.
-issue_5_waits_for_an_answer() {
-  github <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{
-    "number": 5,
-    "branch": true,
-    "comments": [{"by": "OWNER", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"}]
-  }]
-}
-JSON
-}
-
-@test "with every Issue waiting on a person, wait runs until its timeout" {
-  issue_5_waits_for_an_answer
-
-  run bash "${oe}" wait o/r 1 --timeout 1
-
-  [ "${status}" -eq 5 ]
-  [ "$(action_of 5)" = wait-answer ]
-}
-
-@test "an answer that arrives on an Issue waiting on a person returns the wait with the Issue's Owner to start" {
-  issue_5_waits_for_an_answer
-  github_at_second_poll <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{
-    "number": 5,
-    "branch": true,
-    "comments": [
-      {"by": "OWNER", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"},
-      {"by": "OWNER", "at": "07:20", "body": "<!-- oe:answer -->\nUse option A"}
-    ]
-  }]
-}
-JSON
-
-  run bash "${oe}" wait o/r 1 --timeout 60
-
+  waits "0 5:wait-answer" "0 5:start-owner" -- --timeout 60
   [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-owner ]
-}
+  [ "${output}" = $'5\tstart-owner' ]
 
-# Saves a state where PR 15 of Issue 5 passed its checks and waits for a Verifier, so oe ready reads its head's statuses through REST.
-pr_15_ready_to_verify() {
-  github <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "success"}}]}]
-}
-JSON
-}
-
-# Saves a state where Issue 5 has no branch yet and nothing blocks it.
-issue_5_ready_to_claim() {
-  github <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{"number": 5}]
-}
-JSON
-}
-
-@test "a first read that holds an Issue to start returns it at once, before any change" {
-  issue_5_ready_to_claim
-
-  run bash "${oe}" wait o/r 1 --timeout 2
-
+  waits "0 5:wait-agent" "0 5:wait-ci" -- --timeout 30
   [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-owner ]
-}
+  [ "${output}" = $'5\twait-ci' ]
 
-# Saves a state where Issue 5 has no branch yet and nothing blocks it, and Issues 6 to 8 have no branch either.
-issues_5_to_8_ready_to_claim() {
-  github <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{"number": 5}, {"number": 6}, {"number": 7}, {"number": 8}]
-}
-JSON
-}
-
-@test "with as many agents running as --max-agents allows, an Issue to start at the first read keeps the wait running until the timeout" {
-  issues_5_to_8_ready_to_claim
-  agent_runs 6
-  agent_runs 7
-
-  run bash "${oe}" wait o/r 1 --max-agents 2 --timeout 1
-
+  waits "0 5:wait-ci:no checks yet, 300s after its push::Old title" "0 5:wait-ci:no checks yet, 360s after its push::New title" -- --timeout 4
   [ "${status}" -eq 5 ]
-  [ "$(action_of 5)" = start-owner ]
+  [ "${output}" = $'5\twait-ci\tno checks yet, 360s after its push\t\tNew title' ]
+  [ "$(pauses)" = "1 1 1 1 " ]
 }
 
-@test "with --max-agents 0, as after a start that failed with no agent running, an Issue to start at the first read keeps the wait running until the timeout" {
-  issue_5_ready_to_claim
+@test "a failed run ends nothing, and the next one comes a poll interval later" {
+  OE_WAIT_INTERVAL=2 waits 1 "0 5:start-owner" -- --timeout 60
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'5\tstart-owner' ]
+  [ "$(pauses)" = "2 " ]
 
-  run bash "${oe}" wait o/r 1 --max-agents 0 --timeout 1
-
+  # A failure after the first run keeps the latest actions.
+  waits "0 5:wait-ci" 1 "0 5:wait-ci" -- --timeout 2
   [ "${status}" -eq 5 ]
-  [ "$(action_of 5)" = start-owner ]
-}
+  [ "${output}" = $'5\twait-ci' ]
+  [ "$(runs)" -eq 3 ]
 
-@test "without --max-agents, three running agents keep an Issue to start from ending the wait, as the skill's default of three agents" {
-  issues_5_to_8_ready_to_claim
-  agent_runs 6
-  agent_runs 7
-  agent_runs 8
-
-  run bash "${oe}" wait o/r 1 --timeout 1
-
-  [ "${status}" -eq 5 ]
-}
-
-@test "running agents counted from the working markers on GitHub, below --max-agents, let an Issue to start at the first read return the wait at once" {
-  issues_5_to_8_ready_to_claim
-  agent_runs 6
-
-  run bash "${oe}" wait o/r 1 --max-agents 2 --timeout 1
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-owner ]
-  [ "$(action_of 6)" = wait-agent ]
-}
-
-@test "a first read that holds a hold returns at once even with every agent slot taken, because the hold starts no agent" {
-  github <<'JSON'
-{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "state": "closed", "opened": "07:10"}]}]}
-JSON
-
-  run bash "${oe}" wait o/r 1 --max-agents 0 --timeout 1
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = hold ]
-}
-
-@test "an agent that pushes during a wait makes that wait return with the Issue's new action" {
-  github <<'JSON'
-{"issues": [{"number": 5}]}
-JSON
-  agent_runs 5
-  github_at_second_poll <<'JSON'
-{"issues": [{"number": 5, "branch": true, "body": "<!-- oe:working role=owner at=2027-01-15T07:30:00Z -->",
-  "pull_requests": [{"number": 15, "opened": "07:50", "checks": {"test": "in_progress"}}]}]}
-JSON
-
-  run --separate-stderr bash "${oe}" wait o/r 1 --timeout 30
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = wait-ci ]
-}
-
-@test "a failed first read keeps the wait running, and the next read comes no sooner than the poll interval" {
-  issue_5_ready_to_claim
-  interval=2
-
-  GH_FAIL_EPIC_READ=1 OE_WAIT_INTERVAL="${interval}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 60
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-owner ]
-  failed_read="$(sed -n 1p "${OE_GITHUB}.epic-read-times")"
-  next_read="$(sed -n 2p "${OE_GITHUB}.epic-read-times")"
-  [ "$((next_read - failed_read))" -ge "${interval}" ]
-}
-
-@test "a read that fails after the first keeps the wait running until the timeout, with the latest next actions" {
-  pr_15_checks_running
-
-  GH_FAIL_EPIC_READ=2 run --separate-stderr bash "${oe}" wait o/r 1 --timeout 1
-
-  [ "${status}" -eq 5 ]
-  [ "$(action_of 5)" = wait-ci ]
-}
-
-@test "reads failing until the timeout end the wait with an error and no next actions" {
-  pr_15_checks_running
-
-  GH_FAIL=graphql run --separate-stderr bash "${oe}" wait o/r 1 --timeout 1
-
+  # Every run fails until the timeout, while no rate limit is exhausted.
+  waits 1 -- --timeout 1
   [ "${status}" -eq 1 ]
   [ -z "${output}" ]
-  case "${stderr}" in
-  *"Epic read failed"*) ;;
-  *) return 1 ;;
-  esac
-}
-
-@test "reads that never return end the wait with an error within its timeout plus one poll interval" {
-  pr_15_checks_running
-  timeout=3
-  interval=4
-  started="$(date +%s)"
-
-  GH_HANG=api OE_READ_TIMEOUT=1 OE_WAIT_INTERVAL="${interval}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout "${timeout}"
-
-  [ "$(($(date +%s) - started))" -le "$((timeout + interval))" ]
-  [ "${status}" -eq 1 ]
-  [ -z "${output}" ]
+  [ "${stderr}" != "${stderr#*oe ready: run 2 failed}" ]
+  [ "${stderr}" = "${stderr#*reset}" ]
 }
 
 @test "a state that no retry reads differently ends the wait at once with exit 3, oe ready's error, and no next actions" {
-  github <<'JSON'
-{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "success"}, "older_threads": 100}]}]}
-JSON
-  timeout=5
-  started="$(date +%s)"
-
-  run --separate-stderr bash "${oe}" wait o/r 1 --timeout "${timeout}"
-
-  [ "$(($(date +%s) - started))" -lt "${timeout}" ]
-  [ "${status}" -eq 3 ]
-  [ -z "${output}" ]
-  case "${stderr}" in
-  *"PR #15 has more review threads than one read holds"*) ;;
-  *) return 1 ;;
-  esac
-}
-
-@test "a question by a bot this clone does not name ends the wait at once with exit 3 and names the bot" {
-  github <<'JSON'
-{"issues": [{"number": 5, "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"}]}]}
-JSON
-
-  run --separate-stderr bash "${oe}" wait o/r 1 --timeout 60
+  waits 3 -- --timeout 5
 
   [ "${status}" -eq 3 ]
   [ -z "${output}" ]
-  [ "${stderr}" != "${stderr#*Bot agent-app*skills.bot}" ]
+  [ "${stderr}" = "oe ready: run 1 failed" ]
+  [ -z "$(pauses)" ]
 }
 
-# Prints the UTC time of epoch second $1 as oe wait shows a reset time, YYYY-MM-DDTHH:MM:SSZ.
-utc_time() {
-  date -u -d "@$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ'
-}
-
-@test "an exhausted GraphQL bucket does not end the wait: it shows the reset time, waits for it, and then returns the next actions" {
-  issue_5_ready_to_claim
-  reset_in_two_seconds="$(($(date +%s) + 2))"
-
-  GH_RATE_LIMIT_UNTIL="${reset_in_two_seconds}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 60
-
+@test "an exhausted rate limit shows its reset time, and the next run comes at that time" {
+  # 08:00:02 and 08:00:05 on the day of the test, whose waits would poll every second without the limit.
+  GH_RATE_LIMIT_UNTIL=1800000002 waits 1 "0 5:start-owner" -- --timeout 60
   [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-owner ]
-  [ "$(date +%s)" -ge "${reset_in_two_seconds}" ]
-  case "${stderr}" in
-  *"$(utc_time "${reset_in_two_seconds}")"*) ;;
-  *) return 1 ;;
-  esac
-}
+  [ "${output}" = $'5\tstart-owner' ]
+  [ "$(pauses)" = "2 " ]
+  [ "${stderr}" != "${stderr#*GraphQL rate limit*2027-01-15T08:00:02Z}" ]
 
-@test "an exhausted GraphQL bucket that resets after the timeout ends the wait at the timeout with an error and no next actions, after showing the reset time" {
-  issue_5_ready_to_claim
-  reset_in_an_hour="$(($(date +%s) + 3600))"
-  started="$(date +%s)"
-
-  GH_RATE_LIMIT_UNTIL="${reset_in_an_hour}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 1
-
-  [ "${status}" -eq 1 ]
-  [ -z "${output}" ]
-  [ "$(($(date +%s) - started))" -lt 30 ]
-  case "${stderr}" in
-  *"$(utc_time "${reset_in_an_hour}")"*) ;;
-  *) return 1 ;;
-  esac
-}
-
-@test "an exhausted REST bucket alone does not end the wait: it shows the reset time, reads again only after it, and then returns the next actions" {
-  pr_15_ready_to_verify
-  reset_in_five_seconds="$(($(date +%s) + 5))"
-
-  GH_REST_RATE_LIMIT_UNTIL="${reset_in_five_seconds}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 60
-
+  GH_REST_RATE_LIMIT_UNTIL=1800000005 waits 1 "0 5:start-verifier" -- --timeout 60
   [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-verifier ]
-  [ "$(date +%s)" -ge "${reset_in_five_seconds}" ]
-  # With no poll interval, a wait that ignored the reset would have read many times before it.
-  [ "$(wc -l <"${OE_GITHUB}.polls")" -eq 2 ]
-  case "${stderr}" in
-  *"REST rate limit"*"$(utc_time "${reset_in_five_seconds}")"*) ;;
-  *) return 1 ;;
-  esac
+  [ "${output}" = $'5\tstart-verifier' ]
+  [ "$(pauses)" = "5 " ]
+  [ "$(runs)" -eq 2 ]
+  [ "${stderr}" != "${stderr#*REST rate limit*2027-01-15T08:00:05Z}" ]
 }
 
-@test "an exhausted REST bucket that resets after the timeout ends the wait at the timeout with an error and no next actions, after showing the reset time" {
-  pr_15_ready_to_verify
-  reset_in_an_hour="$(($(date +%s) + 3600))"
-  started="$(date +%s)"
+@test "a rate limit that resets after the timeout ends the wait at the timeout with an error, after showing the reset time" {
+  for limit in GH_RATE_LIMIT_UNTIL GH_REST_RATE_LIMIT_UNTIL; do
+    export "${limit}=1800003600"
+    waits 1 -- --timeout 1
+    unset "${limit}"
+    echo "${limit}: ${status} ${stderr}"
+    [ "${status}" -eq 1 ]
+    [ -z "${output}" ]
+    [ "$(pauses)" = "1 " ]
+    [ "${stderr}" != "${stderr#*2027-01-15T09:00:00Z}" ]
+  done
+}
 
-  GH_REST_RATE_LIMIT_UNTIL="${reset_in_an_hour}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 1
-
+@test "a rate limit read that fails or never returns is an ordinary failed read" {
+  GH_FAIL=rate_limit GH_REST_RATE_LIMIT_UNTIL=1800003600 waits 1 -- --timeout 2
   [ "${status}" -eq 1 ]
   [ -z "${output}" ]
-  [ "$(($(date +%s) - started))" -lt 30 ]
-  case "${stderr}" in
-  *"$(utc_time "${reset_in_an_hour}")"*) ;;
-  *) return 1 ;;
-  esac
-}
+  [ "$(pauses)" = "1 1 " ]
+  [ "${stderr}" = "${stderr#*reset}" ]
 
-@test "a failed rate limit read is an ordinary failed read: the wait shows no reset time and reads again at the next poll interval" {
-  pr_15_ready_to_verify
-  reset_in_an_hour="$(($(date +%s) + 3600))"
-  started="$(date +%s)"
-
-  GH_FAIL=rate_limit GH_REST_RATE_LIMIT_UNTIL="${reset_in_an_hour}" OE_WAIT_INTERVAL=1 run --separate-stderr bash "${oe}" wait o/r 1 --timeout 4
-
+  read_limit=1
+  seconds_for_the_rest=10
+  started="$(/bin/date +%s)"
+  GH_HANG=rate_limit OE_READ_TIMEOUT="${read_limit}" waits 1 -- --timeout 0
+  [ "$(($(/bin/date +%s) - started))" -le "$((read_limit + seconds_for_the_rest))" ]
   [ "${status}" -eq 1 ]
   [ -z "${output}" ]
-  [ "$(($(date +%s) - started))" -lt 30 ]
-  [ "$(wc -l <"${OE_GITHUB}.polls")" -ge 2 ]
-  case "${stderr}" in
-  *"reset"*) return 1 ;;
-  *) ;;
-  esac
 }
 
-@test "reads failing while the GraphQL bucket has calls left still end the wait, as before" {
-  issue_5_ready_to_claim
+@test "a read of the real oe ready that never returns ends the wait with an error, within the read limit" {
+  read_limit=1
+  # The run shares the machine, and a hanging read takes 30 seconds.
+  seconds_for_the_rest=14
+  started="$(/bin/date +%s)"
 
-  GH_FAIL=graphql run --separate-stderr bash "${oe}" wait o/r 1 --timeout 1
+  GH_HANG=graphql OE_READ_TIMEOUT="${read_limit}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 0
 
+  [ "$(($(/bin/date +%s) - started))" -le "$((read_limit + seconds_for_the_rest))" ]
   [ "${status}" -eq 1 ]
-  case "${stderr}" in
-  *"reset"*) return 1 ;;
-  *) ;;
-  esac
-}
-
-@test "a default branch head without checks past the grace holds nothing, so the wait returns the Issue to claim" {
-  github <<'JSON'
-{
-  "default_branch": {"pushed": "07:00"},
-  "issues": [{"number": 5}]
-}
-JSON
-
-  run bash "${oe}" wait o/r 1 --timeout 1
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-owner ]
-}
-
-@test "an agent cap written with a leading zero is refused" {
-  pr_15_checks_running
-
-  run --separate-stderr bash "${oe}" wait o/r 1 --max-agents 08 --timeout 0
-
-  [ "${status}" -eq 2 ]
-}
-
-@test "a timeout that is not a whole number of seconds is refused" {
-  pr_15_checks_running
-
-  run --separate-stderr bash "${oe}" wait o/r 1 --timeout soon
-
-  [ "${status}" -eq 2 ]
-}
-
-@test "--running and --idle-since, which no caller passes any more, are refused as unknown arguments" {
-  pr_15_checks_running
-
-  run --separate-stderr bash "${oe}" wait o/r 1 --running 6
-
-  [ "${status}" -eq 2 ]
   [ -z "${output}" ]
+  [ "${stderr}" != "${stderr#*Epic read failed}" ]
+}
 
-  run --separate-stderr bash "${oe}" wait o/r 1 --idle-since 1700000000
-
-  [ "${status}" -eq 2 ]
-  [ -z "${output}" ]
+@test "an argument it does not know or cannot use is refused before any run" {
+  # The last two are arguments that oe wait took once.
+  for arguments in "--max-agents 08 --timeout 0" "--timeout soon" "--running 6" "--idle-since 1700000000"; do
+    # shellcheck disable=SC2086 # The arguments are words.
+    waits "0 5:wait-ci" -- ${arguments}
+    echo "${arguments}: exit ${status}, ${output}"
+    [ "${status}" -eq 2 ]
+    [ -z "${output}" ]
+    [ ! -e "${OE_RUNS}.count" ]
+  done
 }
 
 @test "a second wait for the same Epic while one runs waits on its own, and returns at its timeout" {
-  pr_15_checks_running
-  OE_WAIT_INTERVAL=1 bash "${oe}" wait o/r 1 --timeout 30 >/dev/null 2>&1 3>&- &
+  echo "0 5:wait-ci" >"${OE_RUNS}"
+  # The first wait stays in its first pause, because its clock directory holds the real sleep only.
+  PATH="${PATH#*:}" OE_WAIT_INTERVAL=20 bash scripts/oe-wait.sh o/r 1 --timeout 30 >/dev/null 2>&1 3>&- &
   first=$!
-  sleep 2
+  until [ -s "${OE_RUNS}.count" ]; do /bin/sleep 0.05; done
 
-  run --separate-stderr bash "${oe}" wait o/r 1 --timeout 1
-  pkill -P "${first}" 2>/dev/null || true
+  run --separate-stderr bash scripts/oe-wait.sh o/r 1 --timeout 1
+  kill -0 "${first}"
+  pkill -P "${first}" || true
   kill "${first}" 2>/dev/null || true
 
   [ "${status}" -eq 5 ]
-  [ "$(action_of 5)" = wait-ci ]
-}
-# Reads of one Issue each, across the polls of one call
-
-# Puts a date in front of the real one that prints the epoch second in the file OE_CLOCK, so a test moves time with OE_CLOCK_STEP.
-clock_starts_at_eight() {
-  real_date="$(command -v date)"
-  # shellcheck disable=SC2016 # The shim expands $* and $@ when it runs, not here.
-  printf '#!/usr/bin/env bash\nif [[ "$*" == "-u +%%s" ]]; then cat "${OE_CLOCK}"; else exec "%s" "$@"; fi\n' "${real_date}" >"${BATS_TEST_TMPDIR}/bin/date"
-  chmod +x "${BATS_TEST_TMPDIR}/bin/date"
-  export OE_CLOCK="${BATS_TEST_TMPDIR}/clock"
-  echo 1800000000 >"${OE_CLOCK}"
-  unset OE_NOW
+  [ "${output}" = $'5\twait-ci' ]
 }
 
-# Prints how many times the Issue read ran for Issue $1.
-issue_reads_of() {
-  grep -cx "$1" "${OE_GITHUB}.issue-reads"
+# Which Issues oe ready reads again
+
+# Saves the GitHub state from stdin, and forgets the reads made so far.
+github() {
+  cat >"${OE_GITHUB}"
+  rm -f "${OE_GITHUB}.issue-reads"
 }
 
-@test "two polls with nothing changed read an open Issue once" {
-  pr_15_checks_running
-  github_at_second_poll <"${OE_GITHUB}"
-  clock_starts_at_eight
+# Changes the GitHub state with the jq filter $1.
+github_changes() {
+  jq "$1" "${OE_GITHUB}" >"${OE_GITHUB}.new" && mv "${OE_GITHUB}.new" "${OE_GITHUB}"
+}
 
-  OE_CLOCK_STEP=1 run bash "${oe}" wait o/r 1 --timeout 4
+# Prints the Issues that oe ready read one by one since the last call of this function, in order.
+issues_read() {
+  sort -n "${OE_GITHUB}.issue-reads" 2>/dev/null | tr '\n' ' '
+  rm -f "${OE_GITHUB}.issue-reads"
+}
+
+# Runs oe ready on Epic 1, or on $1, and checks that it succeeds.
+ready() {
+  run --separate-stderr bash "${scripts}/oe-ready.sh" o/r "${1:-1}"
+  echo "oe ready ${1:-1}: exit ${status}, ${output}, ${stderr}"
+  [ "${status}" -eq 0 ]
+}
+
+# Prints the actions of the last run, in the order of its lines.
+actions() {
+  printf '%s\n' "${lines[@]}" | cut -f2 | tr '\n' ' '
+}
+
+one_issue='{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "in_progress"}}]}]}'
+
+@test "the polls of oe wait and a run of oe ready share a cache, so an unchanged Issue is read once" {
+  github <<<"${one_issue}"
+
+  run --separate-stderr bash "${oe}" wait o/r 1 --timeout 1
 
   [ "${status}" -eq 5 ]
-  [ "$(wc -l <"${OE_GITHUB}.polls")" -ge 2 ]
-  [ "$(issue_reads_of 5)" -eq 1 ]
+  [ "$(actions)" = "wait-ci " ]
+  [ "$(grep -c '' "${OE_GITHUB}.polls")" -eq 2 ]
+  ready
+  [ "$(issues_read)" = "5 " ]
 }
 
-@test "a check that finishes between two polls makes the next poll read the Issue again" {
-  pr_15_checks_running
-  github_at_second_poll <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{
-    "number": 5,
-    "branch": true,
-    "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "success"}}]
-  }]
-}
-JSON
-
-  run bash "${oe}" wait o/r 1 --timeout 60
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-verifier ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-@test "a comment on an open Issue between two polls makes the next poll read the Issue again" {
-  pr_15_checks_running
-  github_at_second_poll <<'JSON'
-{
-  "default_branch": {"checks": {"test": "success"}},
-  "issues": [{
-    "number": 5,
-    "branch": true,
-    "comments": [{"by": "NONE", "at": "07:30", "body": "Thanks"}],
-    "pull_requests": [{"number": 15, "opened": "07:10", "checks": {"test": "in_progress"}}]
-  }]
-}
-JSON
-  clock_starts_at_eight
-
-  OE_CLOCK_STEP=1 run bash "${oe}" wait o/r 1 --timeout 4
-
-  [ "${status}" -eq 5 ]
-  [ "$(action_of 5)" = wait-ci ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-@test "a head that has had no checks for 10 minutes makes the next poll read the Issue again, with nothing else changed" {
+@test "between two runs, only an Issue that changed, or whose time came, is read again" {
+  # Issue 5 stays as it is. By 08:07 a head with no checks since 07:55 and a marker started at 05:55 pass their limits of 10 minutes and
+  # of 2 hours and 10 minutes, and a marker that ended at 07:59 passes its 2 minutes.
   github <<'JSON'
-{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:55"}]}]}
+{"issues": [
+  {"number": 5, "branch": true, "pull_requests": [{"number": 50, "opened": "07:10", "checks": {"test": "in_progress"}}]},
+  {"number": 6, "branch": true, "pull_requests": [{"number": 60, "opened": "07:10", "checks": {"test": "in_progress"}}]},
+  {"number": 7, "branch": true, "pull_requests": [{"number": 70, "opened": "07:10", "checks": {"test": "in_progress"}}]},
+  {"number": 8, "blocked_by": [{"number": 4, "state": "open"}]},
+  {"number": 9, "branch": true, "pull_requests": [{"number": 90, "opened": "07:55"}]},
+  {"number": 10, "body": "<!-- oe:working role=owner at=2027-01-15T05:55:00Z -->"},
+  {"number": 11, "body": "<!-- oe:working role=owner at=2027-01-15T07:30:00Z start=0123456789abcdef0123456789abcdef -->",
+    "comments": [{"by": "OWNER", "at": "07:59", "body": "<!-- oe:end -->\n<!-- start=0123456789abcdef0123456789abcdef -->"}]}
+]}
 JSON
-  clock_starts_at_eight
-  seven_minutes=420
+  OE_NOW=1800000000 ready
+  [ "$(actions)" = "wait-ci wait-ci wait-ci wait-dependencies wait-ci wait-agent wait-agent " ]
+  [ "$(issues_read)" = "5 6 7 8 9 10 11 " ]
 
-  OE_CLOCK_STEP="${seven_minutes}" run bash "${oe}" wait o/r 1 --timeout 3600
+  # A check that finishes, a comment, and a dependency that completes.
+  github_changes '(.issues[1].pull_requests[0].checks.test) = "success"
+    | .issues[2].comments = [{by: "NONE", at: "07:30", body: "Thanks"}] | .issues[3].blocked_by[0].state = "completed"'
+  OE_NOW=1800000420 ready
 
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = hold ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
+  [ "$(actions)" = "wait-ci start-verifier wait-ci start-owner hold hold hold " ]
+  [ "$(issues_read)" = "6 7 8 9 10 11 " ]
 }
 
-@test "a working marker that expires between two polls makes the next poll read the Issue again, with nothing else changed" {
-  github <<'JSON'
-{"issues": [{"number": 5}]}
-JSON
-  agent_runs 5
-  clock_starts_at_eight
-  one_hour=3600
+@test "a cached line is not reused for another bot or version of the scripts, or from a damaged entry" {
+  github <<<"${one_issue}"
+  ready
+  [ "$(issues_read)" = "5 " ]
 
-  # The marker started at 07:30 and expires 2 hours and 10 minutes later, at 09:40, so the poll at 09:00 is before it and the poll at 10:00 after it.
-  OE_CLOCK_STEP="${one_hour}" run bash "${oe}" wait o/r 1 --timeout 72000
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = hold ]
-  [ "$(wc -l <"${OE_GITHUB}.polls")" -eq 3 ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-@test "a working marker that ended 1 minute ago reaches its end plus 2 minutes between two polls, which makes the next poll read the Issue again, with nothing else changed" {
-  github <<'JSON'
-{"issues": [{
-  "number": 5,
-  "body": "<!-- oe:working role=owner at=2027-01-15T07:30:00Z start=0123456789abcdef0123456789abcdef -->",
-  "comments": [{"by": "OWNER", "at": "07:59", "body": "<!-- oe:end -->\n<!-- start=0123456789abcdef0123456789abcdef -->"}]
-}]}
-JSON
-  clock_starts_at_eight
-  one_minute=60
-
-  OE_CLOCK_STEP="${one_minute}" run bash "${oe}" wait o/r 1 --timeout 3600
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = hold ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-# Reads of one Issue each, across calls
-
-@test "oe wait, then oe ready, then oe wait on an unchanged Epic read an open Issue once in total" {
-  pr_15_checks_running
-
-  run bash "${oe}" wait o/r 1 --timeout 1
-  [ "${status}" -eq 5 ]
-  run bash "${oe}" ready o/r 1
-  [ "${status}" -eq 0 ]
-  run bash "${oe}" wait o/r 1 --timeout 1
-
-  [ "${status}" -eq 5 ]
-  [ "$(action_of 5)" = wait-ci ]
-  [ "$(issue_reads_of 5)" -eq 1 ]
-}
-
-@test "a comment on an open Issue between two calls makes the next call read the Issue again" {
-  pr_15_checks_running
-  run bash "${oe}" ready o/r 1
-  [ "${status}" -eq 0 ]
-  jq '.issues[0].comments = [{"by": "NONE", "at": "07:30", "body": "Thanks"}]' "${OE_GITHUB}" >"${OE_GITHUB}.new" &&
-    mv "${OE_GITHUB}.new" "${OE_GITHUB}"
-
-  run bash "${oe}" ready o/r 1
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = wait-ci ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-@test "a dependency that completes between two calls makes the next call read the Issue again, with nothing else changed" {
-  github <<'JSON'
-{"issues": [{"number": 5, "blocked_by": [{"number": 4, "state": "open"}]}]}
-JSON
-  run bash "${oe}" ready o/r 1
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = wait-dependencies ]
-  jq '.issues[0].blocked_by[0].state = "completed"' "${OE_GITHUB}" >"${OE_GITHUB}.new" &&
-    mv "${OE_GITHUB}.new" "${OE_GITHUB}"
-
-  run bash "${oe}" ready o/r 1
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = start-owner ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-@test "a head that reaches 10 minutes with no checks between two calls makes the next call read the Issue again, with nothing else changed" {
-  github <<'JSON'
-{"issues": [{"number": 5, "branch": true, "pull_requests": [{"number": 15, "opened": "07:55"}]}]}
-JSON
-  run bash "${oe}" ready o/r 1
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = wait-ci ]
-  seven_minutes=420
-
-  OE_NOW=$((OE_NOW + seven_minutes)) run bash "${oe}" ready o/r 1
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = hold ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-@test "a call for another Epic reads its open Issue, though a call for the first Epic read the same Issue" {
-  pr_15_checks_running
-  run bash "${oe}" ready o/r 1
-  [ "${status}" -eq 0 ]
-
-  run bash "${oe}" ready o/r 2
-
-  [ "${status}" -eq 0 ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-@test "a change of git config skills.bot between two calls makes the next call read the Issue again" {
-  pr_15_checks_running
-  run bash "${oe}" ready o/r 1
-  [ "${status}" -eq 0 ]
   export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=skills.bot GIT_CONFIG_VALUE_0=oe-agent
+  ready
+  [ "$(issues_read)" = "5 " ]
 
-  run bash "${oe}" ready o/r 1
-
-  [ "${status}" -eq 0 ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-@test "a half-written cache entry makes the next call read the Issue again" {
-  pr_15_checks_running
-  run bash "${oe}" ready o/r 1
-  [ "${status}" -eq 0 ]
-  entry="$(find "${XDG_CACHE_HOME}" -name 5.json)"
-  [ -n "${entry}" ]
+  entry="$(find "${XDG_CACHE_HOME}" -path '*/1/5.json')"
   head -c 20 "${entry}" >"${entry}.half" && mv "${entry}.half" "${entry}"
+  ready
+  [ "$(actions)" = "wait-ci " ]
+  [ "$(issues_read)" = "5 " ]
 
-  run bash "${oe}" ready o/r 1
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = wait-ci ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
+  # The next version differs only in a comment, so the version alone decides the read.
+  mkdir oe-next
+  cp "${BATS_TEST_DIRNAME}"/oe* oe-next/
+  printf '\n# A later version.\n' >>oe-next/oe-ready.sh
+  scripts="${PWD}/oe-next" ready
+  [ "$(actions)" = "wait-ci " ]
+  [ "$(issues_read)" = "5 " ]
 }
 
-@test "a cache that cannot be made still gives the next actions, and the next call reads the Issue again" {
-  pr_15_checks_running
+@test "a cache that cannot be made or written still gives the next actions" {
+  github <<<"${one_issue}"
   # A file where the cache directory would go, as a sandbox that denies the write leaves it unmakeable.
   touch "${XDG_CACHE_HOME}"
-  run --separate-stderr bash "${oe}" ready o/r 1
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = wait-ci ]
+  ready
+  [ "$(actions)" = "wait-ci " ]
+  [ "$(issues_read)" = "5 " ]
 
-  run --separate-stderr bash "${oe}" ready o/r 1
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = wait-ci ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-@test "a cached line written by another version of oe's scripts is not reused, and the next call reads the Issue again" {
-  pr_15_checks_running
-  cp -R "${BATS_TEST_DIRNAME}" "${BATS_TEST_TMPDIR}/oe-old"
-  run bash "${BATS_TEST_TMPDIR}/oe-old/oe" ready o/r 1
-  [ "${status}" -eq 0 ]
-  # The next version differs only in a comment, so the version alone decides the read.
-  printf '\n# A later version.\n' >>"${BATS_TEST_TMPDIR}/oe-old/oe-ready.sh"
-
-  run bash "${BATS_TEST_TMPDIR}/oe-old/oe" ready o/r 1
-
-  [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = wait-ci ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
-}
-
-@test "a cache made earlier that can no longer be written still gives the next actions when an Issue changed" {
-  pr_15_checks_running
-  run bash "${oe}" ready o/r 1
-  [ "${status}" -eq 0 ]
-  entry="$(find "${XDG_CACHE_HOME}" -name 5.json)"
-  [ -n "${entry}" ]
+  rm "${XDG_CACHE_HOME}"
+  ready
+  issues_read >/dev/null
   # A later run under a sandbox that denies writes outside the workspace finds the directory but cannot write in it.
-  chmod 555 "$(dirname "${entry}")"
-  jq '.issues[0].comments = [{"by": "NONE", "at": "07:30", "body": "Thanks"}]' "${OE_GITHUB}" >"${OE_GITHUB}.new" &&
-    mv "${OE_GITHUB}.new" "${OE_GITHUB}"
-
-  run --separate-stderr bash "${oe}" ready o/r 1
-  chmod 755 "$(dirname "${entry}")"
-
+  written="$(dirname "$(find "${XDG_CACHE_HOME}" -name 5.json)")"
+  chmod 555 "${written}"
+  github_changes '.issues[0].comments = [{by: "NONE", at: "07:30", body: "Thanks"}]'
+  run --separate-stderr bash "${scripts}/oe-ready.sh" o/r 1
+  chmod 755 "${written}"
   [ "${status}" -eq 0 ]
-  [ "$(action_of 5)" = wait-ci ]
-  [ "$(issue_reads_of 5)" -eq 2 ]
+  [ "$(actions)" = "wait-ci " ]
+  [ "$(issues_read)" = "5 " ]
 }
