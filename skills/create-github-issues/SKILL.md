@@ -7,79 +7,36 @@ argument-hint: "[repo <owner/repo>] [lang <ja|en>] [project <n>]"
 
 # create-github-issues
 
-Create GitHub Issues, and an Epic only when needed, from conversation context, with length-capped bodies, explicit dependencies, native `gh` hierarchy and dependency links, and a dependency graph in the Epic.
+Turn what the owner decided into GitHub Issues an agent can carry to a verified pull request without asking again.
 
-**Core rule for every step: an Issue body contains only source items and the additions the owner named in Step 3. Step 4 is formatting, not authoring — never introduce a new requirement, spec detail, or dependency while writing a body.** If a body needs something new, go back to Step 3 and get it approved there first.
-Source is only the documents the owner named, the owner's own words, and Step 1.5 answers; your own analysis is not source unless the owner approved that item by name. Anything else, safety or correctness items included, is an addition, and an approval that names no addition includes none. An item the source defers or excludes appears only on Step 3's out-of-scope line, never in a Tn, not even as an exclusion.
+Paths below are relative to this skill's directory, and `<skills-root>` is its parent.
 
-Paths below are relative to this skill's directory. Read each reference file when its step says so.
+## Limits
 
-## Step 0: Determine Output Language
+- **An Issue body contains only source items and the additions the owner named.** Source is only the documents the owner named, the owner's own words, and the owner's answers; your own analysis is not source. Anything else, safety or correctness items included, is an addition: list it apart with its reason, and an approval that names no addition includes none.
+- Create nothing until the owner approves the summary, which holds everything the bodies will say. End your response there and wait. On requested changes, show it again.
+- When someone other than the owner made the request and you had to infer what they want, tag the guess with the confirmation tag. A plain approval then creates no Issue; only a reply that says to start anyway does, with the tag kept.
+- An item the source defers, excludes, or assigns elsewhere appears only on the summary's out-of-scope line. So does an item that would add to `REPO`'s root `AGENTS.md` something the criterion that file states for its own content excludes.
+- When an answer changes a merged Design Doc or implementation plan that the Issues cite, create no Issue: say which document must change first, and stop.
 
-Before anything else, run `bash <skills-root>/create-pr/scripts/lang.sh [<value after lang in $ARGUMENTS>]`, where `<skills-root>` is the parent of this skill's directory, and on a non-zero exit show its output and stop.
-Otherwise show `Language: ` and its whole output line, such as `Language: en (git config)`, then write everything in this run in its first word, `LANG`, as `references/templates.md` § Output Language says.
+## Clarify
 
-## Step 1: Identify Repository
+Run `bash <skills-root>/create-pr/scripts/lang.sh [<value after lang in $ARGUMENTS>]`; on a non-zero exit show its output and stop. Write everything in the language its first word names, as `references/templates.md` says. `REPO` is `repo <owner/repo>` from `$ARGUMENTS`, or else the current repository.
 
-Use `repo <owner/repo>` from `$ARGUMENTS`, or else `gh repo view --json nameWithOwner -q .nameWithOwner`, and store it as `REPO`.
-Store `project <number>` from `$ARGUMENTS`, if given, as `PROJECT_NUM`; Step 5 links to it after creation.
+Ask only what the sources leave open and what changes a requirement, a dependency, or a verification outcome, a claim the plan rests on that nobody checked included. Write each question as `references/question.md` says and wait for the answers. When the user proceeds with an item unresolved, tag it with the confirmation tag; never decide it later.
 
-## Step 1.5: Specification Clarification
+## Structure
 
-Judge whether the context is clear on each axis:
+- One Issue is one change unit as `references/change-units.md` defines it, verifiable on its own. More than 5 requirements, specs, or verification items is a sign to split, never to drop items. When a merged document owns a longer verification list, keep the 5 that fail in different ways and point to it.
+- Create an Epic only when one task depends on another or the owner asks for one. Give a task sub-issues of its own only when the owner asks.
+- A dependency is one the source states or clearly implies, never inferred. Ask about a cycle, and flag a check that needs what another task delivers.
+- Requirements say what must be true. Never write a procedure, pseudocode, or function-level detail; link the design document instead.
+- An implementation Issue's Verification holds only what a checkout or CI can show without a person's credentials, with at least one item that observes the Issue's own behavior rather than that nothing broke. Deployment and other operational work goes into no Issue.
+- A check the plan requires that needs a person, such as a real device, or the check of a reported failure no test can reproduce, becomes a person Issue, blocked by the Issues it waits for and under no parent.
+- Behavior only a run of the product in an isolated environment shows becomes, without an Epic, one Verification Issue per feature, blocked by every implementation Issue of that feature and under no parent. It holds only the Expected behavior in the source's terms and never how it was built. The implementing Issue keeps the behavior as a requirement and leaves it out of its Target State and Verification; when nothing else is left there, use the two fixed lines of the templates.
+- With an Epic, create no Verification Issue, because `oe ready` cannot tell it apart from work for an Owner. Put that behavior into the Epic's Verification and say so in the summary.
 
-| Axis | Criterion |
-|------|-----------|
-| Granularity | Can each task be implemented and merged as an independent PR? |
-| Acceptance criteria | Can completion be confirmed with numbered verification steps? |
-| Specification | Are there implementation choices that could be interpreted more than one way, where the reading changes a requirement, a dependency, or a verification outcome? |
-| Premise | Was every claim the plan rests on checked? A claim about how a tool, file, or system behaves, or about a count or usage, is unclear when the context gives no measurement, reproduction, source reference, or observed data for it |
+## Create
 
-Judge each axis on its own: a checked premise does not make any other axis clear.
-
-- All clear: go to Step 2 without asking.
-- Any unclear: read `references/question.md` in full, then ask with **AskUserQuestion** in the "Step 1.5: Clarification Question Format" of `references/templates.md`, one question per unclear item on the unclear axes only, in one call of up to 4 questions, in the order `references/question.md` sets. **Stop after calling AskUserQuestion; do not proceed to Step 2 until the user responds.**
-- The user says to proceed with items unresolved: output the "Step 1.5: Warning Format" and mark those sections with its confirmation tag.
-- An answer changes a merged Design Doc or implementation plan that the Issues cite: create no Issue. Say which document and change must merge first, then stop; the owner runs this skill again after it has.
-
-Anything still unresolved is never decided later: it gets the confirmation tag or stays out of the Issue.
-
-## Step 2: Structure Tasks and Dependencies
-
-Read `references/structure.md` in full first, and follow it.
-Create an Epic only when a `depends_on` edge joins two tasks or the owner asked for one; otherwise every task is a standalone Issue.
-From the context, extract the Epic, if any (title, purpose, scope), and child tasks `T1`, `T2`, ... with title, role, at most 5 requirement bullets and 5 spec bullets, and `depends_on` taken only from what the conversation stated or clearly implied. Move each manual verification the plan explicitly requires, and the check of a reported failure that no test can reproduce, into a person Issue `P1`, `P2`, ..., and keep deployment and other operational work out of every Issue, as its § Person Issues says. Move behavior that only a run of the product shows into a Verification Issue `V1`, `V2`, ..., as its § Verification Issues says. Compute waves by topological order. On a dependency cycle, ask with **AskUserQuestion** instead of breaking it.
-
-## Step 3: Show Summary and Get Approval
-
-Use the "Step 3: Summary Format" in `references/templates.md`. Per task, or once for tasks that differ only in one value as the template allows, show its `Tn` id, title, wave/dependency, one-line background, requirement bullets, spec bullets, one-line target state, the full verification list, and any point-option pointer; for the Epic, if any, its background, any out-of-scope items, target state, and verification; each person Issue with its title, the Issues it waits for, and its What to do items; each Verification Issue with its title, the Issues it waits for, its Expected behavior, and the template's consent lines; and, with an Epic, a dependency preview keyed by `Tn`; with no Epic, say so and why, and show no preview — Mermaid for 12 or fewer tasks, the wave table for more, the same form Step 4 renders. Step 4.5 is skipped by default, so approving this summary must be equivalent to approving the final bodies.
-
-**End your response here and wait for the user's reply. Do not proceed to Step 4 until approval is received.**
-When someone other than the owner made the request and you have to infer what they want, because they name only a means or leave it open, write the guess in that task's Background with the confirmation tag. A plain approval then creates no Issue: say so and wait. Only a reply that says to start anyway creates them, with the tag kept.
-On requested changes, update the summary, including the graph and waves, and show it again.
-
-## Step 4: Generate Issue Bodies
-
-Read `references/bodies.md` in full first. Write the Epic, child, person Issue, and Verification Issue bodies from the templates in `references/templates.md`, using only the content approved in Step 3, without adding, softening, or elaborating it.
-
-## Step 4.5: Full Draft Review (only if requested)
-
-Skip by default. Run only when the user explicitly asked to see the full draft (e.g. "ドラフト見せて", "本文を確認したい", "show me the draft"), in their Step 3 reply or earlier.
-Then display the Epic, every child, every person Issue, and every Verification Issue in the "Step 4.5: Body Review Format", noting that `{{Tn}}` tokens become real numbers (`#123`) after creation. **Stop after presenting; do not proceed to Step 4.6 until the user explicitly approves.** Apply requested changes and display again.
-
-## Step 4.6: Automated Pre-Creation Validation
-
-Always run every check in `references/bodies.md` § Pre-Creation Checks. If any check fails, stop, report the problem and its location to the user, and fix it before proceeding. Never silently patch it and never create Issues with a body known to be broken.
-
-## Step 5: Create Issues
-
-Follow `references/commands.md`, including its failure rules. Every command starts with `gh`; read its "Tool permission contract" before adding or changing one.
-
-- Create the Epic first if there is one, then every `Tn` in wave order with `--parent <Epic>`, omitted without an Epic, and `--blocked-by` for created dependencies, then each container's `Tn.m` with `--parent <that Tn>` and `--blocked-by` limited to its siblings, then each person Issue and each Verification Issue with `--blocked-by` and no `--parent`. Never pass a number that does not exist.
-- Substitute bottom-up: each container's `{{Tn.m}}` first, then the Epic's `{{Tn}}`; a failed create becomes "creation failed", and a failed `Tn` gets no grandchildren.
-- Verify the sub-issue and blocked-by relations against GitHub before Step 6, and stop on a mismatch.
-- Only when `PROJECT_NUM` is set, run 5.7. Never map Wave numbers onto a `Stage` or `Wave` project field.
-
-## Step 6: Report Completion
-
-Use the "Step 6: Completion Report" template in `references/templates.md`, including every person Issue, every Verification Issue, failed creates, and dropped edges.
+Write the bodies from the approved summary without adding, softening, or elaborating. Show them first only when the user asked to see the draft, and then wait for approval again.
+Create them as `references/commands.md` says, confirm on GitHub that every parent and blocked-by relation matches the approved one, and report every created Issue with its link, every failed create, and every relation left out because of one.

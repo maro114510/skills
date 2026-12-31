@@ -2,7 +2,7 @@
 
 create-github-issues owns this definition. Other skills reference this file and never restate it.
 
-A unit is a group of commits that a reviewer verifies as one kind of thing, never a single commit. A test and the code it drives are one unit although their playbook commits them separately.
+A unit is a group of commits that a reviewer verifies as one kind of thing, never a single commit. A test and the code it drives are one unit although they are committed separately.
 
 Split into units only for one of these reasons:
 
@@ -12,14 +12,6 @@ Split into units only for one of these reasons:
 4. Changes that do not depend on each other. Changes that apply one requirement to several targets and verify each target the same way, such as one size limit across many skills, are one unit; a target whose verification differs, even by one added check, is its own unit
 5. Changes that must be reverted separately
 
-Never split for size alone, a test from the code it drives, or a new function or type from its first usage. A schema or contract change is split from the code that uses it by reason 3. A large change to which no reason above applies is one unit.
+Never split for size alone, a test from the code it drives, or a new function or type from its first usage. About 200 to 400 lines of production code is a guide to look for a seam among the reasons above, not a limit.
 
-Size is a guide only: a unit changes about 200 to 400 lines of production code, not counting tests, generated files, or diagrams. A unit well above that looks for a seam among the reasons above, and never splits for size alone.
-
-List the units in the order structure change, behavior change, cleanup, and never before a unit they depend on. One line each:
-
-```
-<n>. <one sentence: what changes> | depends on: <unit numbers, or none> | separate because: <every reason number that applies, and why>
-```
-
-A change with no reason to split is one unit and needs only the sentence.
+Order the units structure change, behavior change, cleanup, and never before a unit they depend on.
