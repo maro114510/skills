@@ -207,9 +207,9 @@ skills/orchestrate-epic/scripts/oe-brief.sh	skills/orchestrate-epic/scripts/test
 skills/orchestrate-epic/scripts/oe-brief.sh	skills/orchestrate-epic/scripts/test-oe-brief.bats	94	 || 	 && 
 skills/orchestrate-epic/scripts/oe-brief.sh	skills/orchestrate-epic/scripts/test-oe-brief.bats	98	 || 	 && 
 skills/orchestrate-epic/scripts/oe-brief.sh	skills/orchestrate-epic/scripts/test-oe-brief.bats	99	 == 	 != 
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	50	 || 	 && 
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	88	return 1	return 0
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	165	 != 	 == 
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	226	 || 	 && 
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	227	[[ -n 	[[ -z 
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	267	 || 	 && 
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	46	 || 	 && 
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	84	return 1	return 0
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	161	 != 	 == 
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	222	 || 	 && 
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	223	[[ -n 	[[ -z 
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	263	 || 	 && 

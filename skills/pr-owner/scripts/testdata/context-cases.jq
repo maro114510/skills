@@ -8,8 +8,8 @@ def head: "b" * 40;
 def at: "2027-01-15T\(.):00Z";
 def by($association): {authorAssociation: $association, author: {login: "someone", __typename: "User"}};
 def bot: {authorAssociation: "NONE", author: {login: "example", __typename: "Bot"}};
-def said($at; $body): {createdAt: ($at | at), body: $body};
-def comment($n; $who; $at; $body): $who + said($at; $body) + {url: "#\($n)"};
+def said($time; $body): {createdAt: ($time | at), body: $body};
+def comment($n; $who; $time; $body): $who + said($time; $body) + {url: "#\($n)"};
 
 # A pull request that asks for nothing, pushed at 07:10.
 def quiet: {comments: [], statuses: [], checks: [], pushed: ("07:10" | at | epoch), pull: {number: 50, mergeable: "MERGEABLE", headRefOid: head, body: "Text",
