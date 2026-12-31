@@ -256,3 +256,4 @@ Accepted risk: a Feature that does not work stays on the default branch from its
 - `orchestrate-epic.md` for the Coordinator, the Owner, the Verifier, the next-action table, the working marker, and the accepted risks
 - `skill-evaluation.md` for how a change to a skill is judged
 - `../adr/pipeline-control-plane.md` for why orchestrate-epic and oe are the only control plane for the implementation stage
+- `../adr/scripts-in-shell-and-jq.md` for why the scripts, `oe` among them, stay in shell and jq
