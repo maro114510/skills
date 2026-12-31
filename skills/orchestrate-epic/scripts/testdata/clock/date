@@ -1,0 +1,7 @@
+#!/bin/bash
+# The date of the tests that put this directory on PATH: the current epoch second is what the file OE_CLOCK holds.
+# Every other format goes to the real date.
+case "$*" in
++%s | "-u +%s") cat "${OE_CLOCK}" ;;
+*) exec /bin/date "$@" ;;
+esac

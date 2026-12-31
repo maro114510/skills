@@ -9,7 +9,7 @@ The code review's first pass covers the full range. A second pass after a fix co
 Run every review in the background through the harness when it can, and wait for it, because one can take ten minutes.
 
 1. Commit any uncommitted work with the `commit` skill as Phase 5 says, so the range holds the whole change. Then refresh the base with `git -C <worktree-path> fetch origin <base-branch>`, because a stale base puts commits already merged into it in the range; `<base-branch>` is Phase 4's base, or the one the caller names.
-2. Identify your harness as `claude`, `codex`, `opencode`, or `dsh` from your system context, never from environment variables. For any other harness, or when its CLI is not on PATH, the outcome is `not-run (<reason>)`: report it.
+2. Identify your harness as `claude`, `opencode`, or `dsh` from your system context, never from environment variables. For any other harness, or when its CLI is not on PATH, the outcome is `not-run (<reason>)`: report it.
 3. Run the scope review once. Write the request to a new temporary file outside the worktree, in the requester's own words only: the Issue body and its comments, plus what the caller asks to build or change, without its operating instructions, or the user's request and every answer they gave since. Never add your plan, decision log, or summary, because the reviewer must judge from a blank slate. Then run the script below, act on its exit code as step 5 below says, and delete the file.
 
    ```bash

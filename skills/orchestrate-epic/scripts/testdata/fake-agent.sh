@@ -3,7 +3,7 @@
 #
 # - FAKE_AGENT_DIR names a directory where it records what it was given:
 #   name (the command it ran as), args (every argument but the last, one per line), prompt (the last argument),
-#   cwd, env (the environment), pid, and pgid.
+#   cwd, env (the environment), and pid, which is also its process group's ID once it runs under the watcher.
 # - FAKE_AGENT_MODE picks what it does after recording:
 #
 # | Mode | Does |
@@ -11,30 +11,32 @@
 # | exit:N | Exits N at once |
 # | release | Waits until the file release appears in FAKE_AGENT_DIR, then exits 0 |
 # | hang | Never exits on its own, and exits on a termination signal |
-# | stubborn | Never exits on its own, and ignores a termination signal |
+# | stubborn | Never exits on its own, and ignores a termination signal once it has made the file stubborn |
 # | child | Starts a child that never exits on its own, writes its PID to child, then hangs |
 # | detached | Starts a child in a process session of its own with its cwd in the worktree, writes its PID to child, then exits 0 |
 #
 # Every mode that waits ends once FAKE_AGENT_DIR is gone, so a test run that was cut short leaves no fake agent behind.
 set -uo pipefail
 
-# The version log asks every harness for its version, which starts no agent.
+# The version log asks every harness for its version, which starts no agent. FAKE_VERSION_STATUS makes the answer fail.
 if [[ "$*" == --version ]]; then
+  [[ -z "${FAKE_VERSION_STATUS:-}" ]] || exit "${FAKE_VERSION_STATUS}"
   echo "9.8.7 (fake)"
   exit 0
 fi
 
 d="${FAKE_AGENT_DIR:?}"
-mkdir -p "${d}"
-basename "$0" >"${d}/name"
+[[ -d "${d}" ]] || mkdir -p "${d}"
+echo "${0##*/}" >"${d}/name"
 if (($# > 0)); then
   printf '%s' "${@: -1}" >"${d}/prompt"
   printf '%s\n' "${@:1:$#-1}" >"${d}/args"
 fi
 pwd -P >"${d}/cwd"
 env >"${d}/env"
+
+# Written last, so a test that finds it finds everything above.
 echo $$ >"${d}/pid"
-ps -o pgid= -p $$ | tr -d ' ' >"${d}/pgid"
 
 case "${FAKE_AGENT_MODE:-exit:0}" in
 exit:*) exit "${FAKE_AGENT_MODE#exit:}" ;;
@@ -48,6 +50,7 @@ release)
 hang) while [[ -d "${d}" ]]; do sleep 1; done ;;
 stubborn)
   trap '' TERM
+  touch "${d}/stubborn"
   while [[ -d "${d}" ]]; do sleep 1; done
   ;;
 child)

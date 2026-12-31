@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Stands in for the oe worktree that oe-end.sh runs: it appends the call to FAKE_OE_CALLS and exits FAKE_REMOVE_STATUS, by default 0.
+echo "$*" >>"${FAKE_OE_CALLS:?}"
+exit "${FAKE_REMOVE_STATUS:-0}"

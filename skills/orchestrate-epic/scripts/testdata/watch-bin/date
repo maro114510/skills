@@ -1,0 +1,7 @@
+#!/bin/bash
+# Prints the epoch second in the file FAKE_CLOCK names, and adds a line to FAKE_CLOCK.reads for each read.
+# Every other format shows the real time.
+[[ "$*" == "-u +%s" ]] || exec /bin/date "$@"
+echo read >>"${FAKE_CLOCK}.reads"
+read -r seconds <"${FAKE_CLOCK}"
+echo "${seconds}"

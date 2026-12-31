@@ -28,14 +28,14 @@ Ideas, experiments, and open questions go to [Discussions](https://github.com/ma
 | Key | Rule |
 |---|---|
 | `description` | Matched against user requests; include phrasings users naturally say |
-| `disable-model-invocation` | Optional; `true` only stops Claude from loading the skill automatically. It does not disable the agentic loop: the skill still runs through `/name` and calls its tools normally, as in `orchestrate-epic`. Codex ignores it, so a skill that sets it also ships `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; `make validate-apm APM_TARGET=codex` fails when the two disagree |
+| `disable-model-invocation` | Optional; `true` only stops Claude from loading the skill automatically. It does not disable the agentic loop: the skill still runs through `/name` and calls its tools normally, as in `orchestrate-epic`. |
 | `argument-hint` | Shown on `/help` |
 
 - The body is the full prompt; user arguments arrive as `$ARGUMENTS`
 - Body language is English or the target repository's language
 - Japanese stays only in `description` trigger phrases and user-facing output templates
 - Convert an older Japanese body only when already editing it for another reason
-- Do not declare `allowed-tools`: it only pre-approves tools in Claude Code and has no effect in OpenCode or Pi, so it cannot restrict a skill's tools on every supported harness
+- Do not declare `allowed-tools`: it only pre-approves tools in Claude Code and has no effect in OpenCode, so it cannot restrict a skill's tools on every supported harness
 
 ## Target Repository Config
 
@@ -59,6 +59,7 @@ Skills read them with `git config --get <key>`, so git decides between local and
     - It merges only once Pullfrog has a review on the head commit. It reads the commit of the review, not the `pullfrog` check, because a head that Pullfrog pushed itself gets no check.
     - When no such review has come 15 minutes after the last push, or any Pullfrog review of the pull request, even one that approves, holds a finding that is neither fixed nor already shown to the owner, it shows the owner what is missing or found and asks before merging.
     - When a ruleset blocks the merge, it names the rule and asks. It never uses the admin bypass, such as `gh pr merge --admin`, unless the owner agreed to it for that one merge.
+- When the pull request below a stacked one merges, rebase the stacked branch onto `main` without the commits that merged, and push it with `--force-with-lease`. A squash message joins every commit of the pull request, so a stack brought up to date by merges repeats the messages below it.
 - Delegate implementation and verification within the agreed boundary. If new behavior, scope, or guarantees are needed, stop the affected work and ask the owner; do not add them to acceptance conditions. Report what was observed and what was not verified on the pull request. A change to the target or conditions that invalidates evidence requires a new check.
 - Keep at most 5 active decided units. An Epic or standalone Issue counts as one, including work that starts with a Design Doc. Bug fixes and edits that do not change behavior do not count. At the cap, keep approved work waiting in its existing record without starting it.
 
@@ -83,6 +84,8 @@ Skills read them with `git config --get <key>`, so git decides between local and
 - The `discussion` skill holds the template and the steps to post, comment, rewrite the body, record a decision, and close, with the `gh` commands
 
 ## Workflow
+
+Before writing or changing a shell test, read [tests/README.md](tests/README.md).
 
 1. Create or edit `skills/<skill-name>/SKILL.md`
 2. Commit with Conventional Commits

@@ -3,13 +3,13 @@
 # Helpers for tests that run oe start, whose watcher outlives the call: a fake harness, waiting, and cleanup.
 # A suite loads this file, calls fake_harness in setup with $tmp set, and calls stop_watchers in teardown.
 
-# Puts testdata/fake-agent.sh on PATH as claude, opencode, and dsh, and clears every harness variable,
+# Links testdata/fake-agent.sh into ${tmp}/bin as claude, opencode, and dsh, and clears every harness variable,
 # so a test sets only the harness it needs and the caller's harness never decides which agent runs.
+# A test that puts a file of its own at one of these paths removes the link first, because a write goes through it into the repository.
 fake_harness() {
   local name
   for name in claude opencode dsh; do
-    cp "${BATS_TEST_DIRNAME}/testdata/fake-agent.sh" "${tmp}/bin/${name}"
-    chmod +x "${tmp}/bin/${name}"
+    ln -s "${BATS_TEST_DIRNAME}/testdata/fake-agent.sh" "${tmp}/bin/${name}"
   done
   unset CLAUDECODE CLAUDE_CODE_SESSION_ID OPENCODE OPENCODE_SESSION_ID DSH_SESSION_ID
   unset OE_AGENT_LIMIT OE_WATCH_INTERVAL OE_KILL_GRACE OE_END_RETRY_WINDOW OE_END_RETRY_INTERVAL OE_START_WAIT
@@ -17,14 +17,13 @@ fake_harness() {
   export FAKE_AGENT_MODE=exit:0
 }
 
-# Succeeds once the command given succeeds, trying every tenth of a second for up to $1 seconds.
+# Succeeds once the command given succeeds, trying again after a short pause for up to $1 seconds of real time.
 eventually() {
-  local seconds="$1" tries=0
+  local end=$((SECONDS + $1))
   shift
   until "$@"; do
-    tries=$((tries + 1))
-    [ "${tries}" -le $((seconds * 10)) ] || return 1
-    sleep 0.1
+    ((SECONDS <= end)) || return 1
+    /bin/sleep 0.01
   done
 }
 
@@ -49,7 +48,8 @@ no_watcher_runs() {
 stop_watchers() {
   local f pid
   # The agent may not have made its directory yet, and it waits for a release made before it started too.
-  mkdir -p "${FAKE_AGENT_DIR}" && touch "${FAKE_AGENT_DIR}/release"
+  [ -d "${FAKE_AGENT_DIR}" ] || mkdir -p "${FAKE_AGENT_DIR}"
+  : >"${FAKE_AGENT_DIR}/release"
   eventually 5 no_watcher_runs || true
   # A watcher leads a process group of its own, which holds its timer too. A watcher killed before it made the
   # group, such as one held at launch by a test, answers only to its own process ID.
@@ -61,7 +61,7 @@ stop_watchers() {
       }
   done
   [ -f "${FAKE_AGENT_DIR}/child" ] && kill -KILL "$(cat "${FAKE_AGENT_DIR}/child")" 2>/dev/null
-  for f in "${tmp}"/shared-oe/.oe-runs/*/agent "${FAKE_AGENT_DIR}/pgid"; do
+  for f in "${tmp}"/shared-oe/.oe-runs/*/agent "${FAKE_AGENT_DIR}/pid"; do
     [ -f "${f}" ] && pid="$(cat "${f}")" && [ -n "${pid}" ] && kill -KILL -- "-${pid}" 2>/dev/null
   done
   return 0

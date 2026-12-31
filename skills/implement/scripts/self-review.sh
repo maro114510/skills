@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Asks a fresh, read-only session of the given harness to review a worktree's changes.
-# Usage: self-review.sh <claude|codex|opencode|dsh> <worktree-path> [<base> [<request-file>]]
+# Usage: self-review.sh <claude|opencode|dsh> <worktree-path> [<base> [<request-file>]]
 # With <base>, the review covers the commits from the merge base of <base> and HEAD to HEAD, and ignores
 # uncommitted changes. Without it, the review covers the uncommitted changes.
 # With <request-file>, which needs <base>, the review checks only whether the range stays within the
@@ -18,7 +18,7 @@ base_ref="${3:-}"
 request_file="${4:-}"
 
 case "${harness}" in
-claude | codex | opencode | dsh) ;;
+claude | opencode | dsh) ;;
 *)
   echo "Unsupported harness: ${harness:-<none>}" >&2
   exit 2
@@ -126,15 +126,13 @@ trap 'rm -rf "${out}" "${log}" "${pin}" "${sessions}"' EXIT
 
 if [[ -n "${range}" ]]; then
   claude_prompt="/code-review ${range}"
-  codex_target=(--base "${mb}")
   review_prompt="Review the committed changes in ${range}."
 else
   claude_prompt="/code-review"
-  codex_target=(--uncommitted)
   review_prompt="Review the uncommitted changes."
 fi
-# The built-in reviews judge correctness and take no instructions with a range, so the scope review
-# replaces them with its own prompt, and Codex runs it through `exec` instead of `exec review`.
+# Claude's built-in review judges correctness and takes no instructions with a range, so the scope review
+# replaces it with its own prompt.
 if [[ -n "${request}" ]]; then
   scope_prompt="Review the committed changes in ${range} against the request below, in a fresh context. A separate review checks correctness, so ignore bugs and style.
 Concisely state what problem the request poses, what options exist, from which viewpoints you judged which option best, and whether you reviewed that judgment adversarially.
@@ -151,7 +149,7 @@ ${request}
 fi
 
 # `opencode run` and `dsh headless` both end when a step stops without a tool call, so narration alone
-# can look like a finished review. Claude and Codex run built-in reviews with their own prompts, so
+# can look like a finished review. Claude runs a built-in review with its own prompt, so
 # only the two without one are asked for a verdict line.
 verdict_rule="End your final message with exactly one line, \`REVIEW_VERDICT: findings\` or \`REVIEW_VERDICT: none\`, and never end a turn with a progress message."
 
@@ -163,13 +161,6 @@ before="$(fingerprint)"
 case "${harness}" in
 claude)
   claude -p "${claude_prompt}" --permission-mode plan --no-session-persistence </dev/null >"${out}" 2>"${log}"
-  ;;
-codex)
-  if [[ -n "${request}" ]]; then
-    codex exec --ephemeral -c 'sandbox_mode="read-only"' -o "${out}" "${scope_prompt}" </dev/null >"${log}" 2>&1
-  else
-    codex exec review "${codex_target[@]}" --ephemeral -c 'sandbox_mode="read-only"' -o "${out}" </dev/null >"${log}" 2>&1
-  fi
   ;;
 opencode)
   # OpenCode has no OS sandbox, so write-capable git options and redirects are denied explicitly.
@@ -240,7 +231,7 @@ if [[ "${bytes}" -eq 0 ]]; then
   exit 4
 fi
 # `opencode run` and `dsh headless` end when a step stops without a tool call, so narration alone can
-# look like a finished review. Claude and Codex run built-in reviews with their own prompts, so only
+# look like a finished review. Claude runs a built-in review with its own prompt, so only
 # those two are asked for a verdict.
 verdict=""
 if [[ "${harness}" == opencode || "${harness}" == dsh ]]; then
