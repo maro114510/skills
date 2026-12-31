@@ -35,6 +35,7 @@ setup_file() {
 setup() {
   cp -R "${files}/sandbox/." "${BATS_TEST_TMPDIR}/"
   cd "${BATS_TEST_TMPDIR}/repo" || return 1
+  issue=https://github.com/o/r/issues/9
   export FAKE_GH="${BATS_TEST_TMPDIR}" PATH="${files}/bin:${PATH}"
 }
 
@@ -47,34 +48,36 @@ in_github() { jq -r "$2" "${FAKE_GH}/$1"; }
 blockers() { in_github issue.json '.data.repository.issue.blockedBy.nodes[2:] | map(.url) | join(" ")'; }
 
 @test "a create that errors after GitHub made the Issue leads to one linked Issue" {
-  FAKE_FAIL=create act repair https://github.com/o/r/issues/9 ../body
+  FAKE_FAIL=create act repair "${issue}" ../body
 
   [ "${status}:${output}" = "0:https://github.com/o/r/issues/22" ]
   [ "$(in_github mine.json length)" = 3 ]
   [ "$(blockers)" = https://github.com/o/r/issues/22 ]
 }
 
-@test "a new Issue that could not be linked is reported, and the same command later links it without a second one" {
-  FAKE_FAIL="create link" act repair 9 ../body
+@test "a new Issue that could not be linked is reported, and a later run links it with what it saw, without a second one" {
+  FAKE_FAIL="create link" act repair "${issue}" ../body
   [ "${status}:${output}" = 1: ]
-  [[ "${stderr}" == *"https://github.com/o/r/issues/22 does not block 9"* ]] || false
+  [[ "${stderr}" == *"https://github.com/o/r/issues/22 does not block ${issue}"* ]] || false
 
-  act repair 9 ../body
+  echo "What the later run saw" >../body
+  act repair "${issue}" ../body
 
   [ "${status}:${output}" = "0:https://github.com/o/r/issues/22" ]
   [ "$(in_github mine.json length)" = 3 ]
+  [ "$(in_github mine.json ".[0].body")" = $'What the later run saw\n\n<!-- feature-verify:repair -->' ]
   [ "$(blockers)" = https://github.com/o/r/issues/22 ]
 }
 
 @test "nothing is created while the account's open Issues cannot be read" {
-  FAKE_FAIL=list act repair 9 ../body
+  FAKE_FAIL=list act repair "${issue}" ../body
 
   [ "${status}:${output}" = 1: ]
   [ "$(in_github mine.json length)" = 2 ]
 }
 
 @test "next-step.sh counts a filed repair once it is merged" {
-  act repair 9 ../body
+  act repair "${issue}" ../body
   [ "${status}" -eq 0 ]
   jq -c '.data.repository.issue.blockedBy.nodes[2] += {state: "CLOSED", stateReason: "COMPLETED"}' ../issue.json >../merged.json
   mv ../merged.json ../issue.json
@@ -86,11 +89,11 @@ blockers() { in_github issue.json '.data.repository.issue.blockedBy.nodes[2:] | 
 }
 
 @test "a missing guide is filed with its marker, and one already being written is only linked" {
-  act guide 9 ../body
+  act guide "${issue}" ../body
   [ "${status}:${output}" = "0:https://github.com/o/r/issues/22" ]
   [ "$(in_github mine.json '.[0] | "\(.title)|\(.body)"')" = $'Write VERIFICATION.md|What the runs saw\n\n<!-- feature-verify:guide -->' ]
 
-  act link 9 https://github.com/o/r/issues/7
+  act link "${issue}" https://github.com/o/r/issues/7
 
   [ "${status}:${output}" = "0:https://github.com/o/r/issues/7" ]
   [ "$(in_github mine.json length)" = 3 ]
@@ -100,13 +103,13 @@ blockers() { in_github issue.json '.data.repository.issue.blockedBy.nodes[2:] | 
 @test "the Issue is closed only after the evidence comment was written, and a question leaves it open" {
   local state='.data.repository.issue.state'
 
-  FAKE_FAIL=comment act close 9 ../body
+  FAKE_FAIL=comment act close "${issue}" ../body
   [ "${status}:$(in_github issue.json "${state}")" = 1:OPEN ]
 
-  act ask 9 ../body
+  act ask "${issue}" ../body
   [ "${status}:$(in_github issue.json "${state}"):$(<../comments)" = "0:OPEN:What the runs saw" ]
 
-  act close 9 ../body
+  act close "${issue}" ../body
   [ "${status}:$(in_github issue.json "${state}"):$(grep -c saw ../comments)" = 0:CLOSED:2 ]
   [ "${output}" = https://github.com/o/r/issues/9#issuecomment-1 ]
 }
