@@ -100,8 +100,8 @@ decision_program() {
     cat "${BATS_TEST_DIRNAME}"/{oe-records,oe-marker,oe-facts,oe-ready}.jq
     printf '%s;\n' "${entry#* }"
   done
-  # The Issue read selects every page of its checks and commits, which fake-gh.sh finds out from the query.
-  printf 'def fake_github($state; $call; $arg): true as $commit_pages |\n%s;\n' "$(<"${BATS_TEST_DIRNAME}/testdata/fake-github.jq")"
+  # The Issue read selects every page of its checks and commits, and the state of its head's checks, which fake-gh.sh finds out from the query.
+  printf 'def fake_github($state; $call; $arg): true as $commit_pages | true as $head_state |\n%s;\n' "$(<"${BATS_TEST_DIRNAME}/testdata/fake-github.jq")"
   printf 'def verdict_lines: %s;\n' "$(verify_statuses filter_of o/r sha)"
   printf 'def pushed_epoch($sha): %s;\n' "$(pushed_at filter_of o/r branch '\($sha)')"
   cat "${BATS_TEST_DIRNAME}/testdata/ready-decisions.jq"
@@ -366,6 +366,82 @@ JSON
   run bash "${oe}" ready o/r 1
   [ "${status}" -eq 0 ]
   [ "$(action_of 9)" = wait-merge ]
+}
+
+# Prints, as JSON, the Issue numbered $1, whose head holds a cancelled run of gate that a later run replaced, the check runs $2,
+# and the oe/verify states $3, none by default. The cancelled run keeps the state of the head's checks a failure, whatever the others do.
+replaced_cancel() {
+  printf '{"number": %s, "branch": true, "pull_requests": [{"number": %s0, "opened": "07:10", "verdicts": %s, "check_runs": [' "$1" "$1" "${3:-[]}"
+  printf '%s, %s, %s]}]}' "$(run_of gate cancelled 1 07:15)" "$(run_of gate success 2 07:16)" "$2"
+}
+
+# Prints, as JSON, the check run of $1 with the result $2 in the check suite $3, started at $4, HH:MM.
+run_of() {
+  printf '{"name": "%s", "result": "%s", "suite": %s, "workflow": 7, "started": "%s"}' "$1" "$2" "$3" "$4"
+}
+
+# Prints, as JSON, the Issue numbered $1, whose head holds the checks $2.
+head_with_checks() {
+  printf '{"number": %s, "branch": true, "pull_requests": [{"number": %s0, "opened": "07:10", "checks": %s}]}' "$1" "$1" "$2"
+}
+
+# Prints, as JSON, the Issue numbered $1, whose head failed verification and then got a hold and a re-run request, with the check result $2.
+rerun_requested() {
+  cat <<JSON
+{"number": $1, "branch": true, "comments": [
+    {"by": "OWNER", "at": "07:30", "body": "<!-- oe:hold -->\nfailure verdict on bbbbbbb"},
+    {"by": "OWNER", "at": "07:40", "body": "<!-- oe:rerun -->\nJudge it again"}],
+  "pull_requests": [{"number": ${1}0, "opened": "07:10", "checks": {"test": "$2"}, "verdicts": [{"state": "failure", "at": "07:20"}]}]}
+JSON
+}
+
+@test "with a cache, a check that changes while the state of the head's checks stays a failure shows at the next run" {
+  github <<JSON
+{"issues": [
+  $(replaced_cancel 5 "$(run_of test in_progress 3 07:17)"),
+  $(replaced_cancel 6 "$(run_of test success 3 07:17)" '["success"]'),
+  $(replaced_cancel 7 "$(run_of test failure 3 07:17)"),
+  $(rerun_requested 8 in_progress),
+  $(replaced_cancel 9 "$(run_of lint success 3 07:17)")
+]}
+JSON
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(printf '%s\n' "${lines[@]}" | cut -f2 | tr '\n' ' ')" = "wait-ci wait-merge start-owner wait-ci start-verifier " ]
+
+  # Issue 9's gate runs again and passes while its lint is cancelled, so one failure takes the place of another.
+  github <<JSON
+{"issues": [
+  $(replaced_cancel 5 "$(run_of test success 3 07:17)"),
+  $(replaced_cancel 6 "$(run_of test failure 4 07:50)" '["success"]'),
+  $(replaced_cancel 7 "$(run_of test success 4 07:50)"),
+  $(rerun_requested 8 success),
+  $(replaced_cancel 9 "$(run_of gate success 4 07:50), $(run_of lint cancelled 5 07:50)")
+]}
+JSON
+  run bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(printf '%s\n' "${lines[@]}" | cut -f2 | tr '\n' ' ')" = "start-verifier start-owner start-verifier start-verifier start-owner " ]
+}
+
+@test "with a cache, an action decided on checks that changed between the reads of one run does not stay" {
+  export OE_GITHUB_AT_ISSUE_READ="${BATS_TEST_TMPDIR}/at-issue-read.json"
+  # The checks at the first run's light read, at its Issue read, and at the second run, and the action of each run.
+  while IFS='|' read -r light issue later first second; do
+    rm -rf "${XDG_CACHE_HOME}"
+    github <<<"{\"issues\": [$(head_with_checks 5 "${light}")]}"
+    echo "{\"issues\": [$(head_with_checks 5 "${issue}")]}" >"${OE_GITHUB_AT_ISSUE_READ}"
+    run bash "${oe}" ready o/r 1
+    [ "$(action_of 5)" = "${first}" ]
+
+    github <<<"{\"issues\": [$(head_with_checks 5 "${later}")]}"
+    run bash "${oe}" ready o/r 1
+    echo "${light} then ${issue} then ${later}: ${output}"
+    [ "$(action_of 5)" = "${second}" ]
+  done <<'READS'
+{"test": "success"}|{"test": "success", "lint": "in_progress"}|{"test": "success", "lint": "success"}|wait-ci|start-verifier
+{"test": "in_progress"}|{"test": "success"}|{"test": "success", "lint": "in_progress"}|start-verifier|wait-ci
+READS
 }
 
 @test "a shared cache override keeps each repository and Epic's actions separate" {
