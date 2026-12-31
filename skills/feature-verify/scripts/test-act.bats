@@ -129,9 +129,8 @@ blockers() { in_github issue.json '.data.repository.issue.blockedBy.nodes[2:] | 
   [ "$(git worktree list | wc -l | tr -d ' ')" = 1 ]
 }
 
-@test "an unknown command, an Issue that is no number or URL, and a body that is missing or empty are refused" {
-  : >../empty
-  for arguments in "" "reopen 9 ../body" "close 9" "close nine ../body" "repair 9 ../none" "close 9 ../empty"; do
+@test "an unknown command, an Issue that is no number or URL, and a missing body are refused" {
+  for arguments in "" "reopen 9 ../body" "close 9" "close nine ../body" "repair 9 ../none"; do
     # shellcheck disable=SC2086 # each word is an argument.
     act ${arguments}
     [ "${status}:${output}" = 2: ] || {

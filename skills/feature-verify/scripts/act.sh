@@ -65,7 +65,7 @@ close | ask | repair | guide | link)
   issue="${1##*/}"
   body="$2"
   [[ "${issue}" =~ ^[1-9][0-9]*$ ]] || usage "Not an Issue number or URL: $1"
-  [[ "${command}" == link || -s "${body}" ]] || usage "Missing or empty file: ${body}"
+  [[ "${command}" == link || -f "${body}" ]] || usage "Missing file: ${body}"
   ;;
 *) usage "Unknown command: ${command}" ;;
 esac
@@ -73,7 +73,7 @@ esac
 case "${command}" in
 worktree)
   worktree="$(mktemp -d)" || fail "cannot make a directory"
-  git worktree add -q --detach "${worktree}" "$1" >&2 || fail "cannot make a worktree of $1"
+  git worktree add --detach "${worktree}" "$1" >&2 || fail "cannot make a worktree of $1"
   echo "${worktree}"
   ;;
 remove-worktree) git worktree remove --force "$1" >&2 || fail "cannot remove $1" ;;
