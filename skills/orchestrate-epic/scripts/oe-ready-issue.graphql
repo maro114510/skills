@@ -59,7 +59,8 @@ query($owner: String!, $repo: String!, $num: Int!, $branch: String!, $ref: Strin
           pageInfo { hasPreviousPage startCursor }
           nodes { commit { ...HeadChecks } }
         }
-        headRef { target { ... on Commit { ...HeadChecks } } }
+        # oe-ready.sh caches the line only when this state equals the light read's.
+        headRef { target { ... on Commit { ...HeadChecks statusCheckRollup { state } } } }
       }
     }
   }
