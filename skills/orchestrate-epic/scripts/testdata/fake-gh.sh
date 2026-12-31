@@ -58,7 +58,7 @@
 # | api graphql with the markPullRequestReadyForReview mutation, id=PR_N | the write mark_ready PR_N |
 # | api graphql with the node(id query, id=PR_N | conversion_event PR_N |
 # | pr checks N | pr_checks N |
-# | run view --job N | A log that names the job |
+# | run view --job N | A log that names the job, which gh refuses while any check still runs |
 set -uo pipefail
 
 args="$*"
@@ -136,6 +136,10 @@ fi
 
 here="${BASH_SOURCE[0]%/*}"
 if [[ "${args}" == "run view --job "* ]]; then
+  if jq -e 'any(.issues[].pull_requests[]?.checks[]?; . == "in_progress")' "${OE_GITHUB}" >/dev/null; then
+    echo "run 1 is still in progress; logs will be available when it is complete" >&2
+    exit 1
+  fi
   args="${args#run view --job }"
   echo "the log of job ${args%% *}"
   exit

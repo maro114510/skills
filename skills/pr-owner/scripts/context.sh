@@ -29,6 +29,7 @@
 #   so an Owner acts on what oe ready started it for. No text by an author who does not count is printed, because it could carry instructions to the Owner.
 # - A thread is chosen by its actual last comment, and only then loses the comments of authors who do not count.
 #   It holds its last 20 comments, which always hold the last one, so older ones left out cut nothing short.
+# - gh gives no log of a job until its whole run ends, and oe ready starts an Owner at the first failed check, so its message to that effect stands in for the log.
 # - Anyone who can edit the pull request's body can change its blocks, so a findings block for another head, or one that is cut, gives no findings.
 #
 # Exit codes
@@ -103,7 +104,8 @@ jobs="$(jq -r '.repairs.failed_checks[]?.link | capture("/actions/runs/[0-9]+/jo
   fail "the failed checks are unreadable"
 logs=""
 for job in ${jobs}; do
-  log="$(gh run view --job "${job}" --repo "${repo}" --log-failed 2>"${err}")" || read_failed "the log of job ${job}"
+  log="$(gh run view --job "${job}" --repo "${repo}" --log-failed 2>"${err}")" ||
+    log="$(grep " is still in progress" "${err}")" || read_failed "the log of job ${job}"
   logs+="== Log of the failed steps of job ${job}"$'\n'"${log}"$'\n'
 done
 printf '%s\n%s' "${context}" "${logs}"

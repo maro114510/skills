@@ -83,13 +83,19 @@ repair() {
     checks: {lint: "success", test: "failure"}, verdicts: ["failure"], threads: []}]}]}' "$@" >"${OE_GITHUB}"
 }
 
-@test "the log of each failed job follows the context, and a head with no checks has none" {
+@test "the log of each failed job, or that its run still goes on, follows the context, and a head with no checks has none" {
   repair
   context_of 5
   [ "${status}" -eq 0 ]
   [ "$(jq -cn 'input | [.repairs.failed_checks[].name, .repairs.failure_verdict.state]' <<<"${output}")" = '["test","failure"]' ]
   [ "$(tail -n 2 <<<"${output}")" = "== Log of the failed steps of job 2
 the log of job 2" ]
+
+  # oe ready starts an Owner at the first failed check, while other jobs of its run still go on.
+  jq '.issues[0].pull_requests[0].checks.lint = "in_progress"' "${OE_GITHUB}" >next && mv next "${OE_GITHUB}"
+  context_of 5
+  [ "${status}" -eq 0 ]
+  [ "$(tail -n 1 <<<"${output}")" = "run 1 is still in progress; logs will be available when it is complete" ]
 
   jq 'del(.issues[0].pull_requests[0] | .checks, .verdicts)' "${OE_GITHUB}" >next && mv next "${OE_GITHUB}"
   context_of 5
