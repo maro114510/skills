@@ -74,45 +74,80 @@ decides() {
   }
 }
 
-@test "the behaviors are the items of the list under the heading, each with its nested lines" {
+@test "the behaviors are the items of the one list under the heading, each with its nested lines" {
   decides <<'JQ'
-# Two behaviors and a Notes section, where the first behavior holds the lines of $block.
-def holds($name; $block): {name: $name, in: response({body: "## Expected behavior\n\n- first\n\($block)\n- second\n\n## Notes\n\n- not a behavior"}),
+# Two behaviors, where the first holds the lines of $block and GitHub shows them inside its item.
+def holds($name; $block): {name: $name,
+  in: response({body: "## Expected behavior\n\n- first\n\($block)\n- second", bodyHTML: "<h2>Expected behavior</h2>\n<ul>\n<li>first</li>\n<li>second</li>\n</ul>"}),
   want: {step: "verify", texts: ["first\n\($block)", "second"]}};
 [
   {name: "two items", in: response({blockers: [blocker(3; "COMPLETED"), blocker(4; "COMPLETED")]}),
     want: {step: "verify", texts: ["`greet Ann` prints `Hello, Ann`", "`greet` alone exits 2"]}},
-  {name: "the Japanese heading", in: response({body: "## 背景\n\n- 別の話\n\n## 期待する動作\n\n- 挨拶が出る\n"}),
+  {name: "the Japanese heading", in: response({body: "## 期待する動作\n\n- 挨拶が出る\n", bodyHTML: "<h2>期待する動作</h2>\n<ul>\n<li>挨拶が出る</li>\n</ul>"}),
     want: {step: "verify", texts: ["挨拶が出る"]}},
-  {name: "nested lines, a code block, a comment, and carriage returns, up to the next heading",
-    in: response({body: "## Expected behavior\r\n\r\n- `greet -f names` prints:\r\n  ```\r\n  # list\r\n  - Ann\r\n  ```\r\n- second\r\n  - detail\r\n\r\n<!-- created-by: create-github-issues -->\r\n\r\n## Notes\r\n\r\n- not a behavior"}),
+  {name: "a body as the create-github-issues template writes it, with nested lines, a code block, and carriage returns",
+    in: response({body: "## Expected behavior\r\n\r\n- `greet -f names` prints:\r\n  ```\r\n  # list\r\n  - Ann\r\n  ```\r\n- second\r\n  - detail\r\n\r\n<!-- created-by: create-github-issues -->",
+      bodyHTML: "<h2>Expected behavior</h2>\n<ul>\n<li><code class=\"notranslate\">greet -f names</code> prints:\n<pre class=\"notranslate\"><code class=\"notranslate\"># list\n- Ann\n</code></pre>\n</li>\n<li>second\n<ul>\n<li>detail</li>\n</ul>\n</li>\n</ul>"}),
     want: {step: "verify", texts: ["`greet -f names` prints:\n  ```\n  # list\n  - Ann\n  ```", "second\n  - detail"]}},
+  {name: "an HTML comment that an item shows as indented code",
+    in: response({body: "## Expected behavior\n\n- first\n\n      <!-- only when offline -->\n- second",
+      bodyHTML: "<h2>Expected behavior</h2>\n<ul>\n<li>\n<p>first</p>\n<pre class=\"notranslate\"><code class=\"notranslate\">&lt;!-- only when offline --&gt;\n</code></pre>\n</li>\n<li>\n<p>second</p>\n</li>\n</ul>"}),
+    want: {step: "verify", texts: ["first\n\n      <!-- only when offline -->", "second"]}},
   holds("a fence of the other character inside a code block"; "  ```\n  ~~~\n  ```"),
   holds("a shorter fence inside a longer code block"; "  ````\n  ```\n  ````"),
   holds("a line of code that starts and ends with three backticks, in a block"; "  ```\n  ```greet Ann```\n  ```"),
   holds("a line of code that starts and ends with three backticks, alone"; "  ```greet Ann```"),
-  holds("a code block that is never closed ends at the next behavior"; "  ```\n  greet Ann"),
-  holds("an unindented code block that holds a fence of the other character"; "```\n~~~\n- code\n```"),
-  holds("an unindented code block that holds a shorter fence"; "````\n```\n- code\n````"),
-  holds("an unindented code block that holds a line of code in three backticks"; "```\n```greet Ann```\n- code\n```"),
-  holds("an unindented code block that holds a fence with a language"; "```\n```sh\n- code\n```"),
-  {name: "a code block indented less than the behavior's text stands outside it, so its unindented lines stay code",
-    in: response({body: "## Expected behavior\n\n1. first\n  ```\n# comment\n- code\n  ```\n2. second\n\n## Notes\n\n- not a behavior"}),
-    want: {step: "verify", texts: ["first\n  ```\n# comment\n- code\n  ```", "second"]}}
+  holds("a code block that is never closed ends at the next behavior"; "  ```\n  greet Ann")
 ]
 JQ
 }
 
-@test "a subheading or text outside the list, which could hold a condition no verifier would get, stops the run" {
+@test "a body GitHub shows as anything but the heading and one list, or with other behaviors than its lines, stops the run" {
   decides <<'JQ'
-def stops($name; $section): {name: $name, in: response({body: "## Expected behavior\n\n\($section)"}), want: {step: "stop", has: ["outside its list"]}};
+def heading: "<h2>Expected behavior</h2>\n";
+def list($items): "<ul>\n\($items | map("<li>\(.)</li>\n") | add)</ul>";
+def code($text): "<pre class=\"notranslate\"><code class=\"notranslate\">\($text)</code></pre>";
+# $body and $html follow the heading.
+def stops_whole($name; $body; $html): {name: $name, in: response({body: $body, bodyHTML: $html}),
+  want: {step: "stop", has: ["must hold only the Expected behavior heading and one list"]}};
+def stops($name; $body; $html): stops_whole($name; "## Expected behavior\n\n\($body)"; heading + $html);
+# An unindented code block between two behaviors, which GitHub shows outside the list.
+def block_between($name; $block; $shown):
+  stops($name; "- first\n\($block)\n- second"; list(["first"]) + "\n" + code($shown + "\n") + "\n" + list(["second"]));
 [
-  stops("a subheading between the items"; "- first\n\n### When offline\n\n- second"),
-  stops("text before the list"; "Run `logout` first.\n\n- first"),
-  stops("a paragraph between the items"; "- first\n\n**When offline**\n\n- second"),
-  stops("an unindented line right after an item"; "- first\nWhen offline:\n- second"),
-  stops("text after the list"; "- first\n- second\n\nAll of the above apply only when logged out."),
-  stops("text after a code block that holds another fence"; "- first\n  ```\n  ~~~\n  ```\n- second\n\nAll of the above apply only when logged out.")
+  stops("a subheading between the items"; "- first\n\n### When offline\n\n- second"; list(["first"]) + "\n<h3>When offline</h3>\n" + list(["second"])),
+  stops("text before the list"; "Run `logout` first.\n\n- first"; "<p>Run <code class=\"notranslate\">logout</code> first.</p>\n" + list(["first"])),
+  stops("a paragraph between the items"; "- first\n\n**When offline**\n\n- second"; list(["first"]) + "\n<p><strong>When offline</strong></p>\n" + list(["second"])),
+  stops("an unindented line right after an item"; "- first\nWhen offline:\n- second"; list(["first<br>\nWhen offline:", "second"])),
+  stops("text after the list"; "- first\n- second\n\nAll of the above apply only when logged out.";
+    list(["first", "second"]) + "\n<p>All of the above apply only when logged out.</p>"),
+  stops("text after a code block that holds another fence"; "- first\n  ```\n  ~~~\n  ```\n- second\n\nAll of the above apply only when logged out.";
+    list(["first\n" + code("~~~\n") + "\n", "second"]) + "\n<p>All of the above apply only when logged out.</p>"),
+  stops("text after the list indented by one space"; "- first\n- second\n\n Only when logged out."; list(["first", "second"]) + "\n<p>Only when logged out.</p>"),
+  block_between("an unindented code block with a fence of the other character"; "```\n~~~\n- code\n```"; "~~~\n- code"),
+  block_between("an unindented code block with a shorter fence"; "````\n```\n- code\n````"; "```\n- code"),
+  block_between("an unindented code block with a line of code in three backticks"; "```\n```greet Ann```\n- code\n```"; "```greet Ann```\n- code"),
+  block_between("an unindented code block with a fence that has a language"; "```\n```sh\n- code\n```"; "```sh\n- code"),
+  stops("a code block indented less than the behavior's text"; "1. first\n  ```\n# comment\n- code\n  ```\n2. second";
+    "<ol>\n<li>first</li>\n</ol>\n" + code("# comment\n- code\n") + "\n<ol start=\"2\">\n<li>second</li>\n</ol>"),
+  stops("an unindented line with a hash inside an item's code block"; "- first\n  ```\n# x\n  ```\n- second";
+    list(["first\n" + code("") + "\n"]) + "\n<h1>x</h1>\n" + code("- second\n")),
+  stops("a second heading of the same level"; "- first\n\n## Expected behavior when offline\n\n- second";
+    list(["first"]) + "\n<h2>Expected behavior when offline</h2>\n" + list(["second"])),
+  stops_whole("a second Japanese heading of the same level"; "## 期待する動作\n\n- first\n\n## 期待する動作（オフライン時）\n\n- second";
+    "<h2>期待する動作</h2>\n" + list(["first"]) + "\n<h2>期待する動作（オフライン時）</h2>\n" + list(["second"])),
+  stops("another section after the list"; "- first\n- second\n\n## Notes\n\n- not a behavior";
+    list(["first", "second"]) + "\n<h2>Notes</h2>\n" + list(["not a behavior"])),
+  stops("a hash and a full-width space after the last item, which is text of that item"; "- first\n- second\n#　When offline";
+    list(["first", "second<br>\n#　When offline"])),
+  stops("later items indented by one space"; "- first\n - second\n - third"; list(["first", "second", "third"])),
+  stops("every item indented by one space, so no behavior is read"; " - first\n - second"; list(["first", "second"])),
+  stops_whole("a list inside an HTML comment under the old heading"; "## Expected behavior when logged out\n\n- first\n\n<!--\n## Expected behavior\n\n- old -->";
+    "<h2>Expected behavior when logged out</h2>\n" + list(["first"]) + "\n"),
+  stops("an unindented line of two HTML comments"; "<!-- a --> <!-- b -->\n\n- first"; " \n" + list(["first"])),
+  stops("a number of ten digits, which starts no item"; "- first\n1234567890. second"; list(["first<br>\n1234567890. second"])),
+  stops("a marker before a no-break space, which starts no item"; "- first\n-\u00a0second"; list(["first<br>\n-\u00a0second"])),
+  stops_whole("a no-break space after the hashes, which starts no heading"; "##\u00a0Expected behavior\n\n- first"; "<p>##\u00a0Expected behavior</p>\n" + list(["first"]))
 ]
 JQ
 }
@@ -130,7 +165,7 @@ JQ
   {name: "a closed Verification Issue", in: response({state: "CLOSED"}), want: {step: "stop", has: ["is closed"]}},
   {name: "a Verification Issue closed during the run", in: response({state: "CLOSED"}), runs: ["holds,missing", "holds,missing"], want: {step: "stop"}},
   {name: "a child Issue of an Epic", in: response({parent: {url: url(1)}}), want: {step: "stop", has: ["child of https://github.com/o/r/issues/1"]}},
-  {name: "a body with no list of Expected behavior", in: response({body: "## Background\n\n- something"}),
+  {name: "a body with no list of Expected behavior", in: response({body: "## Background\n\n- something", bodyHTML: "<h2>Background</h2>\n<ul>\n<li>something</li>\n</ul>"}),
     want: {step: "stop", has: ["Expected behavior"]}}
 ]
 JQ

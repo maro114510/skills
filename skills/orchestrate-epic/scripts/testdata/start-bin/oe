@@ -4,6 +4,7 @@
 # - worktree add makes a plain directory, whose HEAD is FAKE_WORKTREE_HEAD when that is set, or exits FAKE_WORKTREE_STATUS.
 # - brief prints "the brief", or exits FAKE_BRIEF_STATUS.
 echo "$*" >>"${FAKE_START_DIR:?}/oe"
+# shellcheck source=skills/orchestrate-epic/scripts/oe-config.sh
 source "${BASH_SOURCE[0]%/*}/oe-config.sh"
 case "$1 $2" in
 "worktree add")
