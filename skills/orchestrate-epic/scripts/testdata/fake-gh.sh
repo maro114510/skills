@@ -9,8 +9,12 @@
 # - While the file GH_FAIL_WHILE names holds a line, a call whose arguments contain the file's first line fails as for GH_FAIL,
 #   so a test ends an outage at a point it controls, even for a process that read its environment earlier.
 # - A call whose arguments contain GH_HANG returns nothing for 30 seconds, far past any read limit a test sets, as if GitHub never answered.
+# - A call whose arguments contain GH_ANSWER_TO succeeds with the text GH_ANSWER, as if GitHub had sent that,
+#   and adds a line to $OE_GITHUB.answered, so a test sees how often it was asked.
 # - OE_GITHUB_NEXT, when set, names a state file that replaces the state at the second Epic read.
 #   It models GitHub changing between two oe ready runs, at a point the test controls.
+# - OE_GITHUB_AT_ISSUE_READ, when set, names a state file that replaces the state at the next read of one Issue, and is removed by that.
+#   It models GitHub changing between the reads of one oe ready run.
 # - GH_FAIL_EPIC_READ=N fails only the Nth Epic read, as if GitHub were down for one oe ready run.
 #   It also appends each Epic read's epoch second to $OE_GITHUB.epic-read-times, one line per read.
 # - GH_RATE_LIMIT_UNTIL=EPOCH makes every GraphQL call fail as GitHub does with an exhausted bucket until that real epoch second.
@@ -63,11 +67,16 @@ if [[ -n "${GH_FAIL_WHILE:-}" && -s "${GH_FAIL_WHILE}" && "${args}" == *"$(head 
   echo "gh: HTTP 502" >&2
   exit 1
 fi
+if [[ -n "${GH_ANSWER_TO:-}" && "${args}" == *"${GH_ANSWER_TO}"* ]]; then
+  echo >>"${OE_GITHUB}.answered"
+  printf '%s\n' "${GH_ANSWER}"
+  exit 0
+fi
 if [[ -n "${GH_HANG:-}" && "${args}" == *"${GH_HANG}"* ]]; then
-  exec sleep 30
+  exec /bin/sleep 30
 fi
 
-filter="." path="" query="" num="" method=GET fields="{}"
+filter="." path="" query="" num="" method=GET fields=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
   api) ;;
@@ -79,13 +88,21 @@ while [[ $# -gt 0 ]]; do
     num=*) num="${2#num=}" ;;
     *) ;;
     esac
-    fields="$(jq -c --arg k "${2%%=*}" --arg v "${2#*=}" '. + {($k): $v}' <<<"${fields}")"
+    fields+=("$2")
     shift
     ;;
   *) [[ -n "${path}" ]] || path="$1" ;;
   esac
   shift
 done
+
+# Prints the value of the field $1.
+field() {
+  local pair
+  for pair in ${fields[@]+"${fields[@]}"}; do
+    [[ "${pair%%=*}" != "$1" ]] || printf '%s' "${pair#*=}"
+  done
+}
 
 rate_limited=""
 if [[ -n "${GH_RATE_LIMIT_UNTIL:-}" && $(date +%s) -lt "${GH_RATE_LIMIT_UNTIL}" ]]; then
@@ -114,7 +131,7 @@ if [[ "${path}" != graphql && -n "${rest_rate_limited}" ]]; then
   exit 1
 fi
 
-here="$(dirname "${BASH_SOURCE[0]}")"
+here="${BASH_SOURCE[0]%/*}"
 unexpected() {
   echo "fake gh: unexpected call: ${args}" >&2
   exit 99
@@ -148,19 +165,28 @@ if [[ "${method}" == POST || "${method}" == PATCH || "${method}" == PUT ]]; then
     ;;
   */statuses/*) call=status arg="${path##*/statuses/}" ;;
   *\ graphql)
-    call=convert_to_draft arg="$(jq -r '.id' <<<"${fields}")"
+    call=convert_to_draft arg="$(field id)"
     [[ "${query}" != *markPullRequestReadyForReview* ]] || call=mark_ready
     ;;
   *) unexpected ;;
   esac
-  result="$(jq -n --argjson state "$(cat "${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" \
-    --argjson fields "${fields}" -f "${here}/fake-github-write.jq")" || exit 99
-  if [[ "$(jq -r '.error // empty' <<<"${result}")" != "" ]]; then
-    echo "gh: $(jq -r .error <<<"${result}")" >&2
-    exit 1
-  fi
-  jq '.state' <<<"${result}" >"${OE_GITHUB}"
-  jq '.response' <<<"${result}" | jq -r "${filter}"
+  # The first line is the error of a refused write as JSON, or null, the second the new state, and the rest the filtered response.
+  result="$(jq -nr --argjson state "$(<"${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" \
+    '([$ARGS.positional[] | index("=") as $i | {(.[:$i]): .[$i + 1:]}] | add // {}) as $fields |'$'\n'"$(<"${here}/fake-github-write.jq")"'
+    | (.error | tojson), (.state | tojson), if .error then empty else .response | ('"${filter}"$'\n) end' \
+    --args ${fields[@]+"${fields[@]}"})" || exit 99
+  # The body of a pull request can be long, and cutting a long string with a pattern is slow in bash.
+  {
+    IFS= read -r error
+    IFS= read -r state
+    if [[ "${error}" != null ]]; then
+      error="${error#\"}"
+      echo "gh: ${error%\"}" >&2
+      exit 1
+    fi
+    printf '%s\n' "${state}" >"${OE_GITHUB}"
+    while IFS= read -r line; do printf '%s\n' "${line}"; done
+  } <<<"${result}"
   exit
 fi
 [[ "${method}" == GET ]] || unexpected
@@ -168,7 +194,7 @@ fi
 case "${path}" in
 graphql)
   if [[ "${query}" == *"node(id"* ]]; then
-    call=conversion_event arg="$(jq -r '.id' <<<"${fields}")"
+    call=conversion_event arg="$(field id)"
   elif [[ "${query}" == *subIssues* ]]; then
     call=epic arg=""
     echo epic >>"${OE_GITHUB}.polls"
@@ -190,13 +216,14 @@ graphql)
   elif [[ "${query}" == *'query IssueBranches('* ]]; then
     call=issue_branches arg="${query}"
   elif [[ "${query}" == *"object(oid"* ]]; then
-    call=checks arg="$(jq -r '"\(.oid):\(.after)"' <<<"${fields}")"
+    call=checks arg="$(field oid):$(field after)"
   elif [[ "${query}" == *\$before* ]]; then
-    call=commits arg="$(jq -r '"\(.number):\(.before)"' <<<"${fields}")"
+    call=commits arg="$(field number):$(field before)"
   elif [[ "${query}" == *"pullRequest(number"* ]]; then
-    call=head arg="$(jq -r '.number' <<<"${fields}")"
+    call=head arg="$(field number)"
   else
     call=issue arg="${num}"
+    [[ ! -f "${OE_GITHUB_AT_ISSUE_READ:-}" ]] || mv "${OE_GITHUB_AT_ISSUE_READ}" "${OE_GITHUB}"
     echo "${num}" >>"${OE_GITHUB}.issue-reads"
   fi
   ;;
@@ -234,6 +261,8 @@ if [[ "${call}" == issue ]]; then
   selection="${query#*commits(}"
   [[ "${selection%%headRef*}" == *"...HeadChecks"* ]] || commit_pages=false
 fi
+head_state=false
+[[ "${call}" != issue || "${query}" != *"statusCheckRollup { state }"* ]] || head_state=true
 
 if [[ "${call}" == issue_branches ]]; then
   echo "${call}" >>"${OE_GITHUB}.calls"
@@ -241,5 +270,6 @@ else
   echo "${call} ${arg}" >>"${OE_GITHUB}.calls"
 fi
 
-jq -n --argjson state "$(cat "${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" --argjson commit_pages "${commit_pages}" \
-  -f "${here}/fake-github.jq" | jq -r "${filter}"
+jq -nr --argjson state "$(<"${OE_GITHUB}")" --arg call "${call}" --arg arg "${arg}" --argjson commit_pages "${commit_pages}" \
+  --argjson head_state "${head_state}" \
+  "$(<"${here}/fake-github.jq")"$'\n'"| (${filter})"

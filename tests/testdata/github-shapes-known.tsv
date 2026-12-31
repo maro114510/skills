@@ -1,0 +1,3 @@
+# The read, the path, and why no finished item can fill it, separated by tabs.
+issue	.data.repository.ref	The branch of a finished Issue is deleted after the merge
+issue	.data.repository.pullRequests.nodes[].headRef	The same. Its target selects the fragment that the commits show

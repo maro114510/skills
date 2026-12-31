@@ -35,7 +35,7 @@ Each rule ends with its source, listed at the bottom. Japanese sources are parap
 
 ## Deleting and Changing Tests
 
-- Delete a test only when its behavior is removed or another test covers it. Record what it covered and where that coverage now lives as `Removed-Test: <name> -- <reason>` on the deleting commit. Source: Savanna 8, Canon TDD
+- Delete a test only when its behavior is removed or another test covers it. Record what it covered and where that coverage now lives as `Removed-Test: <behavior> -- <reason>` on the deleting commit. Write one line for each behavior, not for each test: tests whose coverage went to the same place share a line with their count, as in `Removed-Test: refused arguments, 6 tests -- "an argument it cannot use is refused" in test-wait.bats`. Source: Savanna 8, Canon TDD
 
 ## Evidence
 

@@ -65,7 +65,7 @@ The agents running are the `wait-agent` lines, whose working marker in the Issue
 |---|---|
 | 0 | Go to 2.2 with the lines |
 | 1 | A GitHub read failed and decides nothing. Start nothing and go to 2.3 |
-| 3 | The read holds a state that every retry reads the same way, such as more than 100 child Issues or review threads, so waiting never ends it. Start nothing and no wait: show the error to the person, saying that no Issue of the Epic starts until they change what it names on GitHub and reply here, and go to 2.1 when they reply |
+| 3 | The read holds a state that every retry reads the same way, such as more than 100 child Issues or review threads, or a record by a Bot that git config `skills.bot` does not name, so waiting never ends it. Start nothing and no wait: show the error to the person, saying that no Issue of the Epic starts until they change what it names, on GitHub or in this clone's git config, and reply here, and go to 2.1 when they reply |
 | 2 or other | End the session as in Step 3 and show the error |
 
 When every line's action is `done`, end the session as in Step 3.

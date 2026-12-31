@@ -1,0 +1,9 @@
+#!/bin/bash
+# The gh of test-oe-bot.bats: gives the Bot's user ID, GH_BOT_ID or 123, refuses every other call, and records each in $BOT_CALLS/gh-calls.
+printf '%s\n' "$*" >>"${BOT_CALLS}/gh-calls"
+if [[ "${1:-}" == api && "${2:-}" == "/users/maronium%5Bbot%5D" ]]; then
+  printf '%s\n' "${GH_BOT_ID:-123}"
+  exit 0
+fi
+echo "unexpected gh: $*" >&2
+exit 1

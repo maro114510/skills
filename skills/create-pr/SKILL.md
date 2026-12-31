@@ -1,7 +1,7 @@
 ---
 name: create-pr
 description: >
-  Create a GitHub pull request with a high-signal title and description, in the language `lang <ja|en>` or git config `skills.lang` selects. Analyzes the branch diff and commit history, pushes the branch, and opens the PR, as a draft unless `ready` is given. Use when the user asks to open, create, submit, or send a PR for review.
+  Create a GitHub pull request with a high-signal title and description, in the language `lang <ja|en>` or git config `skills.lang` selects. Analyzes the branch diff and commit history, pushes the branch, and opens the PR, as a draft unless `ready` is given. Use when the user asks to open, create, submit, or send a PR for review, and when the agent opens one on its own.
 argument-hint: "[ready] [base <branch>] [lang <ja|en>]"
 ---
 
@@ -86,7 +86,7 @@ Write each reference from `== issues` in the description. Use each title for the
 Do not write the title or description yourself, even when you know how: a fresh session writes them, with Steps 2, 3.1, 3.2, and 4 and `references/description.md` as its rules. Do not read `references/description.md` unless the script fails.
 
 1. Write a note with your file-writing tool to a temporary file outside the worktree, holding only facts you established: what changed, what was deferred, why, the alternatives rejected, and what was verified and what was not. Write no draft of the description.
-2. Run this in the worktree, with your harness, `claude`, `codex`, `opencode`, or `dsh`, and Step 1's argument tokens:
+2. Run this in the worktree, with your harness, `claude`, `opencode`, or `dsh`, and Step 1's argument tokens:
 
    ```bash
    bash <skill-dir>/scripts/describe.sh <harness> <note-file> <argument tokens>

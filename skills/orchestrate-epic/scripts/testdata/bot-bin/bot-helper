@@ -1,0 +1,11 @@
+#!/bin/bash
+# The Bot helper of test-oe-bot.bats: answers git and prints a token, and records each call in $BOT_CALLS/helper-calls.
+printf '%s\n' "$*" >>"${BOT_CALLS}/helper-calls"
+case "${1:-}" in
+get)
+  cat >/dev/null
+  printf 'username=x-access-token\npassword=ghs_test_token\n'
+  ;;
+token) echo ghs_test_token ;;
+*) exit 1 ;;
+esac

@@ -1,0 +1,8 @@
+#!/bin/bash
+# The git of test-oe-verdict.bats: with LOSE_BOT_IDENTITY set, the read of the worktree's Bot identity gives it once and removes it.
+real="$(PATH="${PATH#*verdict-bin:}" command -v git)"
+if [[ -n "${LOSE_BOT_IDENTITY:-}" && "$*" == "config --get skills.bot.identity" ]]; then
+  "${real}" config --worktree --get skills.bot.identity || exit 1
+  exec "${real}" config --worktree --unset-all skills.bot.identity
+fi
+exec "${real}" "$@"

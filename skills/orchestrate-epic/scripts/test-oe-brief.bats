@@ -14,10 +14,7 @@ setup() {
   export OE_STATE_DIR="${BATS_TEST_TMPDIR}/state"
   oe="${BATS_TEST_DIRNAME}/oe"
   tmp="$(cd "${BATS_TEST_TMPDIR}" && pwd -P)"
-  mkdir -p "${tmp}/bin"
-  printf '#!/usr/bin/env bash\nexec bash "%s/testdata/fake-gh.sh" "$@"\n' "${BATS_TEST_DIRNAME}" >"${tmp}/bin/gh"
-  chmod +x "${tmp}/bin/gh"
-  export PATH="${tmp}/bin:${PATH}"
+  export PATH="${BATS_TEST_DIRNAME}/testdata/path:${PATH}"
   export OE_GITHUB="${tmp}/github.json"
   # 2027-01-15 08:00 UTC
   export OE_NOW=1800000000

@@ -1,0 +1,3 @@
+#!/bin/bash
+# An askpass that would answer as the person.
+echo personname

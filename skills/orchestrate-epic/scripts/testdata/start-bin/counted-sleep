@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The sleep of a test that counts oe start's polls: it adds the time asked for to FAKE_START_DIR/sleeps and returns at once.
+echo "$1" >>"${FAKE_START_DIR:?}/sleeps"

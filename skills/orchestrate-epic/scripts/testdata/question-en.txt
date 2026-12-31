@@ -1,0 +1,19 @@
+Decision: The nightly export fails on a full folder: how should it respond?
+
+Context:
+- Goal: the sales team reads yesterday's orders each morning.
+- Stage: the export runs nightly but has no error handling.
+- Why now: last night the folder filled up, and nobody was told.
+
+Criteria:
+- Failures are noticed quickly.
+
+Options:
+- A. Email the team on failure
+  - Noticed within minutes; deletes nothing.
+- B. Leave it as is
+  - No work; failures found the next morning.
+
+Recommendation: A, email the team; it meets the criterion.
+
+Agreement: Shall I email the team on failure? If not, which option?

@@ -110,11 +110,11 @@ session_harness() {
 }
 
 # Prints the session ID the harness set, or nothing when it set none.
-# The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, CODEX_THREAD_ID, DSH_SESSION_ID, and OPENCODE_SESSION_ID wins.
+# The first set among OE_SESSION_ID, CLAUDE_CODE_SESSION_ID, DSH_SESSION_ID, and OPENCODE_SESSION_ID wins.
 # A value valid_session_id refuses reads as empty.
 harness_session_id() {
   local name
-  for name in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
+  for name in OE_SESSION_ID CLAUDE_CODE_SESSION_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
     if [[ -n "${!name:-}" ]]; then
       valid_session_id "${!name}" && printf '%s\n' "${!name}"
       return 0

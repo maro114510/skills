@@ -6,9 +6,9 @@ Today, agents take an Issue to a verified PR with TDD, a separate-context self-r
 
 ## Supported Harnesses
 
-- Claude Code
+- DeepSeek Harness
 - OpenCode
-- Codex
+- Claude Code
 
 ## Install
 
@@ -16,13 +16,15 @@ Each install below resolves a release the owner has already run. The owner runs 
 
 ### APM
 
-APM is the recommended route. [APM](https://github.com/microsoft/apm) installs every skill into Claude Code, Codex, and OpenCode with one command.
+APM is the recommended route. [APM](https://github.com/microsoft/apm) installs every skill into DeepSeek Harness, OpenCode, and Claude Code with one command.
 
 It resolves the newest release within the major version its range names.
 
 ```sh
-apm install -g 'maro114510/skills#^1.0.0' -t claude,codex,opencode
+apm install -g 'maro114510/skills#^1.0.0' -t claude,opencode,agent-skills
 ```
+
+DeepSeek Harness reads skills from `~/.agents/skills`, and the `agent-skills` target writes them there.
 
 ### Claude Code plugin
 
