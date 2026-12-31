@@ -173,9 +173,16 @@ def cases:
     }},
   {case: "with no bot configured, a question from a bot is never passed over",
     want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name; set it in this clone to the login of the agents' bot"]},
-    github: {"issues": [{"number": 5, "branch": true,
-      "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"}],
-      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
+    github: {
+      "issues": [{
+        "number": 5,
+        "branch": true,
+        "comments": [
+          {"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"}
+        ],
+        "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]
+      }]
+    }},
   {case: "with another bot configured, a hold from a bot is never passed over", bot: "other-app",
     want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name; set it in this clone to the login of the agents' bot"]},
     github: {"issues": [{"number": 5, "branch": true,

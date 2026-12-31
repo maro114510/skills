@@ -365,6 +365,18 @@ JSON
   esac
 }
 
+@test "a question by a bot this clone does not name ends the wait at once with exit 3 and names the bot" {
+  github <<'JSON'
+{"issues": [{"number": 5, "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"}]}]}
+JSON
+
+  run --separate-stderr bash "${oe}" wait o/r 1 --timeout 60
+
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  [ "${stderr}" != "${stderr#*Bot agent-app*skills.bot}" ]
+}
+
 # Prints the UTC time of epoch second $1 as oe wait shows a reset time, YYYY-MM-DDTHH:MM:SSZ.
 utc_time() {
   date -u -d "@$1" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || date -u -r "$1" '+%Y-%m-%dT%H:%M:%SZ'
