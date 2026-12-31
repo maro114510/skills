@@ -54,3 +54,15 @@ def findings($real; $fake; $known):
   | .path as $path
   | select((.finding | startswith("not compared")) and any($known[]; .read == $read and .path == $path) | not)
   | {read: $read} + .;
+
+# sample picks, from the merged pull requests read newest first, the first on the branch of an Issue whose head, and a commit before it,
+# still hold both kinds of check, the head at least two check runs, because one read starts after the first.
+# It gives the Issue, the pull request, and the position of the head among its commits.
+def sample($prefix):
+  def kinds: [.commit.statusCheckRollup.contexts.nodes[]?.__typename];
+  def both: index("CheckRun") != null and index("StatusContext") != null;
+  first(.data.repository.pullRequests.nodes[]
+    | (.headRefName | select(startswith($prefix)) | ltrimstr($prefix) | select(test("^[0-9]+$"))) as $issue
+    | [.commits.nodes[] | kinds] as $commits
+    | select($commits | length > 1 and (.[-1] | both and (map(select(. == "CheckRun")) | length > 1)) and any(.[:-1][]; both))
+    | "\($issue) \(.number) \(.commits.totalCount)");
