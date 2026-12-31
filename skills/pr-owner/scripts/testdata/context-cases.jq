@@ -23,7 +23,7 @@ def threads($nodes; $total): {pull: {reviewThreads: {totalCount: $total, nodes: 
 def verdict($more): {repairs: {failure_verdict: ({state: "failure"} + $more)}};
 
 def cases:
-  {case: "a quiet pull request has no repair item", reads: {}, want: {pr: {number: 50, head: head}, records: [], repairs: {}, owner_notes: null}},
+  {case: "a quiet pull request has no repair item", reads: {}, want: {pr: 50, records: [], repairs: {}, owner_notes: null}},
   {case: "a new task has no pull request", reads: {pull: null}, want: {pr: null, records: []}},
   {case: "records that count are kept in order without their line of IDs, and no other comment is",
     reads: {comments: [

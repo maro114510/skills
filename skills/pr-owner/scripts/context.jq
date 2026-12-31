@@ -35,7 +35,7 @@ def repairs($rerun_at; $statuses; $pushed; $checks):
 def context:
   .comments as $comments
   | {
-      pr: (.pull | if . == null then null else {number, head: .headRefOid} end),
+      pr: .pull.number,
       # The hidden line of IDs after a record's marker only traces the record.
       records: [$comments[] | select(record("question") or record("hold") or record("answer") or record("request"))
         | {url, body: (.body | sub("^(?<marker><!-- oe:[a-z-]+ -->)\r?\n<!-- [^\n]* -->"; .marker))}]

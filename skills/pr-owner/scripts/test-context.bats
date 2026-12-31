@@ -65,14 +65,14 @@ context_of() {
 
   context_of 5
   [ "${status}" -eq 0 ]
-  [ "$(jq -c '[.pr.number, .records[].body, (.repairs | keys[], .changes_requested[].body, (.review_threads[].comments | map(.body)))]' <<<"${output}")" = \
+  [ "$(jq -c '[.pr, .records[].body, (.repairs | keys[], .changes_requested[].body, (.review_threads[].comments | map(.body)))]' <<<"${output}")" = \
     '[50,"<!-- oe:answer -->\nanswer 5","changes_requested","review_threads","review 5",["thread 5"]]' ]
   context_of 6
   [ "${status}" -eq 0 ]
-  [ "$(jq -c '[.pr.number, .records, .repairs]' <<<"${output}")" = '[60,[],{}]' ]
+  [ "$(jq -c '[.pr, .records, .repairs]' <<<"${output}")" = '[60,[],{}]' ]
   # An answer from before the push stays in the context, since it is still the decision of the person.
   context_of 7
-  [ "$(jq -c '[.pr.number, .records[].body, .repairs]' <<<"${output}")" = '[70,"<!-- oe:answer -->\nanswer 7",{}]' ]
+  [ "$(jq -c '[.pr, .records[].body, .repairs]' <<<"${output}")" = '[70,"<!-- oe:answer -->\nanswer 7",{}]' ]
   context_of 8
   [ "$(jq -c . <<<"${output}")" = '{"pr":null,"records":[]}' ]
 }
@@ -118,18 +118,11 @@ the log of job 2" ]
   [[ "${stderr}" == *"more review threads than one read holds"* ]]
 }
 
-@test "a worktree on another branch exits 1, and arguments it cannot use exit 2" {
+@test "a worktree on another branch exits 1" {
   echo '{"issues": [{"number": 5, "branch": true}]}' >"${OE_GITHUB}"
   git symbolic-ref HEAD refs/heads/feat/issue-6
   run --separate-stderr bash "${context}" o/r 5
   [ "${status}" -eq 1 ]
   [ -z "${output}" ]
-  [[ "${stderr}" == *feat/issue-6* ]] || false
-
-  for arguments in "o/r" "o/r x" "r 5"; do
-    # shellcheck disable=SC2086 # Each entry is a list of arguments.
-    run --separate-stderr bash "${context}" ${arguments}
-    echo "${arguments}: ${status}"
-    [ "${status}" -eq 2 ]
-  done
+  [[ "${stderr}" == *feat/issue-6* ]]
 }

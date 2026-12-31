@@ -40,7 +40,7 @@ If any of the first four is missing, end without changing anything and say which
 
    It also confirms that `<worktree>` is on `feat/issue-<issue>`, called `<branch>` below. On a non-zero exit, end without pushing and say why.
    Its header says what each field holds. Read the whole JSON object at the top of the file, search the logs after it as needed, and remove the file after its last use.
-2. A null `pr` means the task is new. Otherwise it is a repair of that PR, whose number is `<pr>` below.
+2. A null `pr` means the task is new. Otherwise it is a repair of PR `<pr>`, the number it holds.
 3. Take from the context:
    - `records`: an answer holds an option's letter and label, or the person's own words. A request holds a change the person asked for in the session's conversation, as they gave it. Read it as an answer, and treat it as a requirement of this Issue.
    - `repairs`: the items present, each to repair.

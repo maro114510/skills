@@ -15,7 +15,7 @@
 #
 # | Field | Holds |
 # |---|---|
-# | pr | The number and head SHA of the open pull request from the Issue's branch in this repository, or null, which makes the task a new one |
+# | pr | The number of the open pull request from the Issue's branch in this repository, or null, which makes the task a new one |
 # | records | The questions, holds, answers, and requests on the Issue, oldest first, each starting with its marker |
 # | repairs | For a pull request, each item below that is present |
 # | repairs.failed_checks | The checks that failed or were cancelled, without the verdict status, which is no check |
@@ -36,8 +36,7 @@
 # | Code | Meaning | Output |
 # |---|---|---|
 # | 0 | Every read succeeded | The context |
-# | 1 | The worktree is on another branch, git config skills.bot is invalid, or a read failed or was cut short | Nothing |
-# | 2 | The arguments are invalid | Nothing |
+# | 1 | An argument is missing, the worktree is on another branch, git config skills.bot is invalid, or a read failed or was cut short | Nothing |
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 1
@@ -47,20 +46,12 @@ source "${oe_dir}/oe-config.sh" || exit 1
 # shellcheck source-path=SCRIPTDIR/../../orchestrate-epic/scripts
 source "${oe_dir}/oe-bot.sh" || exit 1
 
-usage() {
-  echo "$1" >&2
-  echo "Usage: context.sh <owner/repo> <issue-number>" >&2
-  exit 2
-}
-
 fail() {
   echo "context: $1" >&2
   exit 1
 }
 
-[[ $# -eq 2 ]] || usage "Expected <owner/repo> <issue-number>"
-[[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || usage "Invalid repository: $1"
-[[ "$2" =~ ^[1-9][0-9]*$ ]] || usage "Invalid Issue number: $2"
+[[ $# -eq 2 ]] || fail "expected <owner/repo> <issue-number>"
 repo="$1"
 issue="$2"
 branch="${branch_prefix}${issue}"
