@@ -39,7 +39,7 @@ setup() {
   echo "${tmp}/wt/.git" >"${tmp}/clone/.git/worktrees/wt/gitdir"
   export GIT_CONFIG_GLOBAL="${tmp}/gitconfig" GIT_CONFIG_NOSYSTEM=1
   # oe start refuses to run without a harness, so its Bot checks run under a fake Claude Code, whatever harness runs the suite.
-  unset OE_WORKTREE_ROOT CLAUDE_CODE_SESSION_ID OPENCODE OPENCODE_SESSION_ID DSH_SESSION_ID CODEX_THREAD_ID OE_SESSION_ID
+  unset OE_WORKTREE_ROOT CLAUDE_CODE_SESSION_ID OPENCODE OPENCODE_SESSION_ID DSH_SESSION_ID OE_SESSION_ID
   unset OE_AGENT_LIMIT OE_WATCH_INTERVAL OE_KILL_GRACE OE_END_RETRY_WINDOW OE_END_RETRY_INTERVAL OE_START_WAIT
   export CLAUDECODE=1 FAKE_AGENT_DIR="${tmp}/agent" FAKE_AGENT_MODE=exit:0
   export BOT_CALLS="${tmp}" PATH="${BATS_TEST_DIRNAME}/testdata/bot-bin:${PATH}"

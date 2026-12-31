@@ -42,7 +42,7 @@ setup() {
   export XDG_CACHE_HOME="${tmp}/cache"
   export OE_GITHUB="${tmp}/github.json"
   export OE_NOW=1800000000 # 2027-01-15 08:00 UTC
-  unset OE_WORKTREE_ROOT OE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID
+  unset OE_WORKTREE_ROOT OE_SESSION_ID DSH_SESSION_ID OPENCODE_SESSION_ID
   export CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=session-1 CLAUDE_CONFIG_DIR="${tmp}/claude" FAKE_START_DIR="${tmp}"
   # Room for a loaded machine: a healthy command is never named as one that gave no answer.
   export OE_VERSION_LIMIT=60

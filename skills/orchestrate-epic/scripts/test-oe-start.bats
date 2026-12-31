@@ -46,7 +46,7 @@ setup() {
   # 2027-01-15 08:00 UTC
   export OE_NOW=1800000000
   # A test sets only the session variables it needs, so the caller's environment never reaches a record.
-  unset OE_WORKTREE_ROOT OE_START_WAIT OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID GH_TOKEN
+  unset OE_WORKTREE_ROOT OE_START_WAIT OE_SESSION_ID CLAUDE_CODE_SESSION_ID DSH_SESSION_ID OPENCODE_SESSION_ID GH_TOKEN
   export CLAUDECODE=1
   export FAKE_START_DIR="${tmp}/calls"
   wt="${tmp}/shared-oe/issue-5"
@@ -186,7 +186,7 @@ session_id() {
 }
 
 @test "the session ID comes from each harness variable, the first set winning" {
-  for var in OE_SESSION_ID CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
+  for var in OE_SESSION_ID CLAUDE_CODE_SESSION_ID DSH_SESSION_ID OPENCODE_SESSION_ID; do
     [ "$(session_id "${var}=from-${var}")" = "from-${var}" ] || {
       echo "wrong session ID from ${var}"
       return 1

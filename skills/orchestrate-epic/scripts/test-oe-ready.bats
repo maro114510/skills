@@ -309,6 +309,30 @@ JSON
   [ "${stderr}" != "${stderr#*Issue #5 has more dependencies than one read holds}" ]
 }
 
+@test "a question by a bot this clone does not name stops the run with exit 3, whether skills.bot is unset or unreadable, and shows once it is set" {
+  github <<'JSON'
+{"issues": [{"number": 4}, {"number": 5, "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"}]}]}
+JSON
+  git init -q clone
+  cd clone
+
+  run --separate-stderr bash "${oe}" ready o/r 1
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  [ "${stderr}" != "${stderr#*Bot agent-app*skills.bot}" ]
+
+  # The line a clone that names the bot cached is not reused once the config cannot be read.
+  git config skills.bot agent-app
+  run --separate-stderr bash "${oe}" ready o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = wait-answer ]
+
+  echo '[broken' >>.git/config
+  run --separate-stderr bash "${oe}" ready o/r 1
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+}
+
 # Writes GitHub for the cache test, with $1 as the title of Issue 5, $2 as the draft state of Issue 6's PR, the verdicts $3 on the commit
 # that Issue 7's Verifier marker names, which the head moved past, and the verdicts $4 on the head of Issue 8.
 cached_github() {
@@ -433,6 +457,18 @@ JSON
 {"test": "success"}|{"test": "success", "lint": "in_progress"}|{"test": "success", "lint": "success"}|wait-ci|start-verifier
 {"test": "in_progress"}|{"test": "success"}|{"test": "success", "lint": "in_progress"}|start-verifier|wait-ci
 READS
+}
+
+@test "with a cache, an answer on an Issue with no pull request shows at the next run" {
+  asked='{"by": "OWNER", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"}'
+  github <<<"{\"issues\": [{\"number\": 5, \"comments\": [${asked}]}]}"
+  run bash "${ready}" o/r 1
+  [ "$(action_of 5)" = wait-answer ]
+
+  github <<<"{\"issues\": [{\"number\": 5, \"comments\": [${asked}, {\"by\": \"OWNER\", \"at\": \"07:50\", \"body\": \"<!-- oe:answer -->\\nThe first.\"}]}]}"
+  run bash "${ready}" o/r 1
+  [ "${status}" -eq 0 ]
+  [ "$(action_of 5)" = start-owner ]
 }
 
 @test "a shared cache override keeps each repository and Epic's actions separate" {

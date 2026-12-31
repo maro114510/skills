@@ -164,7 +164,7 @@ def cases:
         ]
       }]
     }},
-  {case: "an answer-shaped comment from another bot or an untrusted user does not answer the question", bot: "agent-app",
+  {case: "an answer-shaped comment from an untrusted user does not answer the question", bot: "agent-app",
     want: {"5": ["wait-answer"]},
     github: {
       "issues": [{
@@ -172,27 +172,25 @@ def cases:
         "branch": true,
         "comments": [
           {"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"},
-          {"by": "NONE", "login": "renovate", "type": "Bot", "at": "07:20", "body": "<!-- oe:answer -->\nA. Use option A"},
           {"by": "NONE", "login": "agent-app", "type": "User", "at": "07:21", "body": "<!-- oe:answer -->\nA. Use option A"},
           {"by": "CONTRIBUTOR", "at": "07:22", "body": "<!-- oe:answer -->\nA. Use option A"}
         ]
       }]
     }},
-  {case: "a hold or question from another bot, or from a user with the configured bot's login, is ignored", bot: "agent-app",
+  {case: "a hold from a user with the configured bot's login is ignored", bot: "agent-app",
     want: {"5": ["wait-merge"]},
     github: {
       "issues": [{
         "number": 5,
         "branch": true,
         "comments": [
-          {"by": "NONE", "login": "renovate", "type": "Bot", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"},
           {"by": "NONE", "login": "agent-app", "type": "User", "at": "07:11", "body": "<!-- oe:hold -->\nHold it"}
         ],
         "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]
       }]
     }},
-  {case: "with no bot configured, a question-shaped comment from a bot is ignored",
-    want: {"5": ["wait-merge"]},
+  {case: "with no bot configured, a question from a bot is never passed over",
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
     github: {
       "issues": [{
         "number": 5,
@@ -203,6 +201,51 @@ def cases:
         "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]
       }]
     }},
+  {case: "with another bot configured, a hold from a bot is never passed over", bot: "other-app",
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
+    github: {"issues": [{"number": 5, "branch": true,
+      "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:hold -->\nHold it"}],
+      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
+  {case: "with another bot configured, a hold from a bot that is a MEMBER is not passed over either", bot: "other-app",
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
+    github: {"issues": [{"number": 5, "branch": true,
+      "comments": [{"by": "MEMBER", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:hold -->\nHold it"}],
+      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
+  {case: "with no bot configured, the answer record of a bot is never passed over",
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
+    github: {"issues": [{"number": 5, "branch": true,
+      "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:answer -->\nText"}],
+      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
+  {case: "with no bot configured, the rerun record of a bot is never passed over",
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
+    github: {"issues": [{"number": 5, "branch": true,
+      "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:rerun -->\nText"}],
+      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
+  {case: "with no bot configured, the request record of a bot is never passed over",
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
+    github: {"issues": [{"number": 5, "branch": true,
+      "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:request -->\nText"}],
+      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
+  {case: "with no bot configured, the end record of a bot is never passed over",
+    want: {"5": ["error: [permanent] Issue #5 holds a record by the Bot agent-app, which git config skills.bot does not name, in https://github.com/o/r/issues/5#issuecomment-1; set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub"]},
+    github: {"issues": [{"number": 5, "branch": true,
+      "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:end -->\nText"}],
+      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
+  {case: "a bot's comment that quotes a record marker later in its text is no record",
+    want: {"5": ["wait-merge"]},
+    github: {"issues": [{"number": 5, "branch": true,
+      "comments": [{"by": "NONE", "login": "renovate", "type": "Bot", "at": "07:10", "body": "See <!-- oe:question -->"}],
+      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
+  {case: "a marked comment of an older oe is no record, whoever wrote it",
+    want: {"5": ["wait-merge"]},
+    github: {"issues": [{"number": 5, "branch": true,
+      "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:claim -->\nText"}],
+      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
+  {case: "a closed Issue is done whatever a bot recorded on it",
+    want: {"5": ["done"]},
+    github: {"issues": [{"number": 5, "closed": true, "branch": true,
+      "comments": [{"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?"}],
+      "pull_requests": [{"number": 50, "opened": "07:00", "checks": {"test": "success"}, "verdicts": ["success"]}]}]}},
   {case: "a push during the read does not hide a pending question",
     want: {"5": ["wait-answer"]},
     github: {
@@ -992,7 +1035,7 @@ def cases:
   ((["OWNER", "wait-answer"], ["MEMBER", "wait-answer"], ["COLLABORATOR", "wait-answer"], ["CONTRIBUTOR", "start-owner"], ["NONE", "start-owner"]) as [$by, $action]
     | {case: "a hold by an author with the association \($by) gives \($action)",
       want: {"5": [$action]}, github: {issues: [{number: 5, branch: true, comments: [{by: $by, at: "07:30", body: "<!-- oe:hold -->\nPR #50 was closed without merging"}]}]}}),
-  ((["example", "Bot", "wait-answer"], ["example", "User", "start-owner"], ["other", "Bot", "start-owner"]) as [$login, $type, $action]
+  ((["example", "Bot", "wait-answer"], ["example", "User", "start-owner"]) as [$login, $type, $action]
     | {case: "with the bot example, a hold by \($login), a \($type), gives \($action)", bot: "example",
       want: {"5": [$action]},
       github: {issues: [{number: 5, branch: true,
