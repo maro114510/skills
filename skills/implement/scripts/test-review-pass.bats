@@ -3,7 +3,7 @@
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 # shellcheck disable=SC2016 # The reviewer bodies are expanded by the fake reviewer, not here.
 
-# Builds the worktree each test copies: feature has three commits, the first of which is already merged into main on origin,
+# Builds the worktree and the origin each test copies: feature has three commits, the first of which is already merged into main on origin,
 # while the worktree's own origin/main still points before it.
 setup_file() {
   local cli
@@ -20,7 +20,7 @@ setup_file() {
   git init -q --bare --template= -b main "${files}/origin"
   git init -q --template= -b feature "${files}/worktree"
   cd "${files}/worktree" || return 1
-  git remote add origin "${files}/origin"
+  git remote add origin ../origin
   git commit -q --allow-empty -m init
   stale="$(git rev-parse HEAD)"
   git commit -q --allow-empty -m "merged already"
@@ -36,8 +36,8 @@ setup_file() {
 
 setup() {
   target="${BATS_TEST_DIRNAME}/review-pass.sh"
-  repo="${BATS_TEST_TMPDIR}/repo"
-  cp -R "${files}/worktree" "${repo}"
+  repo="${BATS_TEST_TMPDIR}/worktree"
+  cp -R "${files}/origin" "${files}/worktree" "${BATS_TEST_TMPDIR}"
   # Where a reviewer leaves what the test reads, outside the worktree.
   export SEEN="${BATS_TEST_TMPDIR}/seen"
   mkdir "${SEEN}"
@@ -101,6 +101,8 @@ not-run (exit 137)' ]
   shows 1 2 "REVIEW not-run (empty)"
   pass opencode 'echo "now checking the tests"' main
   shows 1 2 "REVIEW not-run (incomplete)"
+  REVIEW_ONCE=1 pass claude ':' main
+  shows 1 1 "REVIEW not-run (empty)"
 }
 
 @test "a scope review that succeeds at its second attempt is completed" {
@@ -121,26 +123,32 @@ not-run (exit 137)' ]
   grep -qx "$(git -C "${repo}" rev-parse --short HEAD) fix" <<<"${output}"
 }
 
-@test "the range starts at the fetched base, or at the reviewed commit while that is an ancestor of HEAD" {
+@test "the scope review fetches the base for both reviews, and a pass after a fix starts at the reviewed commit while that is an ancestor" {
+  echo 'Add a --dry-run flag' >"${BATS_TEST_TMPDIR}/request"
+  pass claude 'echo ok' main "${BATS_TEST_TMPDIR}/request"
+  shows 0 1 "REVIEW completed head=${head}"
+  grep -qF " ${merged}..HEAD " "${SEEN}/args"
+
+  # The base moves on origin between the two reviews, which must cover the same range.
+  git -C "${repo}" push -q origin "${first}:main"
+  git -C "${repo}" update-ref refs/remotes/origin/main "${merged}"
+  pass claude 'echo ok' main
+  shows 0 1 "REVIEW completed head=${head}"
+  grep -qF "/code-review ${merged}..HEAD " "${SEEN}/args"
+
   pass claude 'echo ok' main "" "${first}"
   shows 0 1 "REVIEW completed head=${head}"
   grep -qF "/code-review ${first}..HEAD " "${SEEN}/args"
-  # A fix delta does not need the base, so a failing fetch must not stop it.
-  [ "$(git -C "${repo}" rev-parse origin/main)" = "${stale}" ]
 
   # The reviewed commit is on no branch any more, as after a rebase.
   pass claude 'echo ok' main "" "$(git -C "${repo}" commit-tree -m rebased -p "${first}" 'HEAD^{tree}')"
   shows 0 1 "REVIEW completed head=${head}"
   grep -qF "/code-review ${merged}..HEAD " "${SEEN}/args"
-
-  git -C "${repo}" update-ref refs/remotes/origin/main "${stale}"
-  pass claude 'echo ok' main
-  shows 0 1 "REVIEW completed head=${head}"
-  grep -qF "/code-review ${merged}..HEAD " "${SEEN}/args"
 }
 
 @test "a failed fetch stops, and a missing CLI and a range without commits are not-run, all before a reviewer starts" {
-  pass claude 'echo ok' no-such-branch
+  echo 'Add a --dry-run flag' >"${BATS_TEST_TMPDIR}/request"
+  pass claude 'echo ok' no-such-branch "${BATS_TEST_TMPDIR}/request"
   shows 1 0 "REVIEW stop (fetching no-such-branch from origin failed)"
   pass no-such-cli 'echo ok' main
   shows 1 0 "REVIEW not-run (no-such-cli is not on PATH)"
