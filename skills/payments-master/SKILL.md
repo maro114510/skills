@@ -24,7 +24,7 @@ Pick the way of answering first. Only the first row uses the steps and the repor
 | What changed, or where to look | Asked what changed or where to look |
 | A payment already live with a suspected breach or leak | First response for a live payment, then back to the way of answering the question came in |
 
-An explicit request to review a target, named or on the table, or for every open point, always uses the first row. Otherwise, when the first two rows both fit, use the second and offer the full review. A question about a term or a change that also states a plan or a decision uses the second row. When the last row fits, it comes before the row the question came in by.
+An explicit request to review a target, named or on the table, or for every open point, always uses the first row. Otherwise, when the first two rows both fit, use the second and offer the full review. A question about a term or a change that also states a plan or a decision uses the second row. When the last row fits, give First response for a live payment as soon as the suspected breach or leak is known, before any other answer, then go back to the row the question came in by.
 
 When the target belongs to a project, read what the project already holds on the point before any public source: its requirements, its list of open points, its provider's answers on file, and any payment guide of its own. Quote a decision found there with its place. A project document settles only the project's own choices and facts, and a provider's answer on file settles what that provider said on that date. What a project document says about law, a scheme rule, or a security standard is a `Lead` until the applicable text is read. When a `Source`, a `Lead`, an unanswered contract question, or a changed fact puts it in doubt, say so with that status, or in plain words where the short form leaves out the labels; otherwise do not reopen it.
 
@@ -95,7 +95,7 @@ These are this domain's own:
 - Never state from memory a number, date, threshold, or conclusion about law, scheme rules, a security standard, or accounting. The target's own figures are the target's. Law and accounting end as a question to counsel, the regulator's desk, or the accountant. A scheme rule, a security scope, and a contract term end as a question to the acquirer, the provider, or the assessor. Each names the document to bring.
 - A scheme rule quoted from the current public rule book is a `Source` for what the scheme publishes, and how the acquirer applies it to this merchant stays `open`. A rule read only in another region's section is a `Lead`.
 - A rule book of several hundred pages is downloaded once and searched, never read end to end.
-- For a statute or an order, read the law's revision list on e-Gov, the e-Gov row of `references/watch.md`, and judge by the text in force on the launch date. A revision that is promulgated and in force by that date counts, so a design that meets today's text may miss the launch. Say which revision was read. When the launch date is `unknown`, read the text in force today and the promulgated revisions not yet in force, and state what follows on each side of the date.
+- For a statute or an order, read the law's revision list on e-Gov, the e-Gov row of `references/watch.md`, and judge by the text in force on the launch date. A revision that is promulgated and in force by that date counts, so a design that meets today's text may miss the launch. Say which revision was read. For a payment already live, that date is today. When the launch date is `unknown`, read the text in force today and the promulgated revisions not yet in force, and state what follows on each side of the date.
 
 ## Report
 
@@ -139,10 +139,10 @@ A payment that is already live, with a suspected breach of the law or of the mer
 
 1. A way to stop that can be undone. Pause the affected payment method, page, or route, and keep the records of what was paused and when. The acquirer decides when payments resume.
 2. The evidence not to alter. Keep the logs, the tampered page or script, and the affected systems as they are, not rebooted or wiped. Keep the records for the dispute window.
-3. Where to look up the reporting deadline. Find the statutory leak report and the scheme's compromise procedure through the rows of `references/card-data-security.md`, and the acquirer's deadline in its terms through `references/merchant-duties.md`. A number or a period is never stated from memory.
+3. Where to look up the reporting deadline. Find the statutory leak report and the scheme's compromise procedure through the rows of `references/card-data-security.md`, and the acquirer's deadline in its terms through `references/merchant-duties.md`. Look them up before naming a deadline; until they are read, name the document and the party that holds the period. A number or a period is never stated from memory.
 4. Whom to contact, in which order. The acquirer or the provider at once, the regulator's report as the law requires, then the scheme through the acquirer. Consulting a lawyer never delays the report.
 
-In a short answer, the first response replaces the default of not committing or going live and comes before the answer; the word limit does not cut any of the four points.
+In a short answer, the first response replaces the default of not committing or going live and comes before the answer. The word limit then applies to the rest of the reply, so the whole may exceed it.
 
 ## Asked in a conversation
 
