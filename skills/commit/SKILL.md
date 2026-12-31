@@ -11,91 +11,33 @@ argument-hint: "[optional hint, e.g. an issue number or message override]"
 
 # commit
 
-`<skill-dir>` is this file's directory, and `<skills-root>` is its parent.
+Commit this session's changes so that whoever later asks why a line changed finds the answer in the log. `<skills-root>` is the parent of this file's directory.
 
-## Step 1. Inspect the working tree
+This skill never asks and never waits for an answer: it settles each finding itself and reports it.
 
-```bash
-git status --short
-git diff --staged
-git diff
-git log -5 --no-merges --format="%s"
-git log --format="--- %h%n%B" origin/HEAD..HEAD 2>/dev/null
-```
+## Limits
 
-If both `git status --short` and `git diff --staged` are empty, report "nothing to commit" and stop.
+- If `git status --short` holds any change this session did not make itself, touch nothing, including your own changes, and end with `STOPPED: foreign changes` and the paths.
+- Commit only what is staged when anything is. Otherwise stage each file with `git add -- <path>`, never `git add -A` or `git add .`.
+- One concern per commit. Commit unrelated concerns separately, and leave a file that looks like a stray edit uncommitted.
+- Never pass `--no-verify`. If a hook rejects a test-only commit because the test fails, commit it with the implementation files the caller names as one `feat:` or `fix:`; if none are named, leave the test staged and report back.
 
-If `git status --short` holds any change this session did not make itself, touch nothing, including your own changes, and end with `STOPPED: foreign changes` and the paths.
+## Message
 
-This skill never asks the user and never waits for an answer, in a chat session or without a human. Every step below resolves its own findings and lists them in Step 7.
+- A Conventional Commits subject, imperative, specific, under 70 characters, in the language most recent subjects use, or without commits the one `bash <skills-root>/create-pr/scripts/lang.sh` prints. Omit a scope that is not obvious, and use the type the caller gives; a failing test alone is `test:`.
+- A body of at most 4 one-line bullets, each one reason the diff does not show. Never what changed, how, or how it was verified. Omit it when the change is trivial.
+- `BREAKING CHANGE:` when an interface, config format, or behavior breaks, any `Removed-Test:` trailer verbatim as the last paragraph, and no AI attribution.
+- When an issue number is known from the branch, `$ARGUMENTS`, or the conversation, its reference alone on a line, judged by whether merging the whole branch resolves the issue:
+  - `Closes #NNN` by default. Work that happens after the merge, such as QA or a release, and work another issue will do never make it `Related`.
+  - `Related #NNN` when `gh issue view NNN --json subIssuesSummary` shows open sub-issues, when the caller or user says required implementation is left undone, or when the issue is only cited in passing.
+  - Keep a `Closes` an earlier commit of the branch carries, unless one of those holds.
 
-## Step 2. Stage the change
-
-- If `git diff --staged` is non-empty, commit only what is staged and leave unstaged changes untouched.
-- Otherwise stage each file with `git add -- <path>`. Never `git add -A` or `git add .`.
-- Re-run `git diff --staged`; Steps 3 and 5 work from this refreshed diff.
-
-## Step 3. Compose the message
-
-**Language**: the language most of Step 1's subjects use, ignoring quoted text. With no commits yet, the language `bash <skills-root>/create-pr/scripts/lang.sh` prints. The type, scope, trailers, and `Closes`/`Related` lines stay in English.
-
-**Type and scope**: infer the type from the diff and changed paths: `feat`, `fix`, `refactor`, `docs`, `chore`, `perf`, `test`, `build`, or `ci`. Add a scope when a directory or module name naturally identifies the area, as in `fix(auth):`; omit it rather than invent one.
-
-**Subject**: imperative mood, under 70 characters, specific: `fix(auth): handle expired JWT on refresh`, not `fix: bug`.
-
-**Body**: up to 4 bullets, one why fact each: problem, root cause, evidence, or a tradeoff that matters. Never what/how, verification narration, or file enumeration; no lead sentence. The Commit log row of the artifact-role table in `../implement/SKILL.md` § Phase 5 assigns the body only why. Read `references/message-examples.md` when unsure whether a bullet is a why.
-
-| Item | Rule |
-|---|---|
-| Per bullet | One fact. A "because/since/so/which" chain hides a second — split or trim |
-| Lines | One sentence per line; never wrap by character count |
-| Overflow | Split into multiple commits, or keep the most load-bearing fact and defer the rest to the PR description |
-| Trivial | Omit the body |
-
-A commit may hold only a failing test. The body states the type's why: `test:` the behavior or defect the test pins; `feat:` and `fix:` why the behavior is needed; `refactor:` why the structure changes.
-
-**Footer**: when an issue number is inferable from the branch name, `$ARGUMENTS`, or the conversation, read `references/issue-footer.md` and add the `Closes #NNN` or `Related #NNN` line it decides.
-Add a `BREAKING CHANGE:` line when the change breaks an existing interface, config format, or behavior.
-Keep caller-supplied `Removed-Test:` trailers verbatim, as the last paragraph.
-Add no `Co-Authored-By` or other AI attribution trailer, matching this repository's history.
-Incorporate any hint in `$ARGUMENTS`: an issue number, a message override, or context the diff lacks.
-
-## Step 4. Compact Pass
-
-Re-read the bullets. Cut what/how, verification results, and file enumeration. Split or trim a "because/since/so/which" chain. Over 4 bullets, or one wrapped by character count: shorten, defer to the PR description, or split the change. Otherwise keep as written. Never remove a trailer such as `Removed-Test:`.
-
-## Step 5. Check the staged change
-
-Resolve each finding yourself and list it in Step 7:
-
-- The diff mixes clearly unrelated concerns, such as an unrelated `fix` bundled with a `feat`: keep one concern staged, unstage the rest with `git restore --staged -- <path>`, commit it, then run Steps 2 to 7 again for the rest.
-- Some changed files look unrelated to the rest, possibly stray edits: unstage them and leave them uncommitted.
-- A confident Conventional Commits type/scope cannot be determined: use the closest type and omit the scope.
-
-A failing-test-only change is committed as `test:`.
-
-## Step 6. Commit
-
-Write the whole message with your file-writing tool into a unique temporary file outside the worktree, from `mktemp`:
-
-```text
-<type>(<scope>): <subject>
-
-<body>
-
-<footer>
-```
-
-Never put the message in shell command text, including a heredoc, `echo`, or `printf`, because a line in it can end the command and run the rest. Pass the file, then remove it, whether the commit succeeded or failed:
+Write the whole message with your file-writing tool into a temporary file outside the worktree, from `mktemp`, and remove it afterward. Never put it in shell command text, including a heredoc, because a line in it can end the command and run the rest:
 
 ```bash
 git commit --cleanup=verbatim -F "<message file>"
 ```
 
-Never pass `--no-verify`.
-If a hook rejects a test-only commit because the test fails, stage the implementation files the caller names, redo Steps 2 to 5, and commit both as one `feat:` or `fix:`; if none are named, leave the test staged and report back.
+## Report
 
-## Step 7. Report
-
-After every commit, show the commit hash and subject in one short line. Never commit silently.
-Under it, list each file Step 5 left uncommitted and why, and each type chosen without confidence.
+Show each commit's hash and subject in one line, then each file left uncommitted and why, and each type chosen without confidence. With nothing to commit, say so.
