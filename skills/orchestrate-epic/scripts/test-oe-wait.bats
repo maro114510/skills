@@ -163,6 +163,20 @@ CASES
   [ -z "${output}" ]
 }
 
+@test "a read of the real oe ready that never returns ends the wait with an error, within the read limit" {
+  read_limit=1
+  # The run shares the machine, and a hanging read takes 30 seconds.
+  seconds_for_the_rest=14
+  started="$(/bin/date +%s)"
+
+  GH_HANG=graphql OE_READ_TIMEOUT="${read_limit}" run --separate-stderr bash "${oe}" wait o/r 1 --timeout 0
+
+  [ "$(($(/bin/date +%s) - started))" -le "$((read_limit + seconds_for_the_rest))" ]
+  [ "${status}" -eq 1 ]
+  [ -z "${output}" ]
+  [ "${stderr}" != "${stderr#*Epic read failed}" ]
+}
+
 @test "an argument it does not know or cannot use is refused before any run" {
   # The last two are arguments that oe wait took once.
   for arguments in "--max-agents 08 --timeout 0" "--timeout soon" "--running 6" "--idle-since 1700000000"; do
