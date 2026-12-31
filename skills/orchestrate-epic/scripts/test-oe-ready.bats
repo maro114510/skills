@@ -161,7 +161,8 @@ decision_program() {
       {"by": "NONE", "login": "agent-app", "type": "Bot", "at": "07:10", "body": "<!-- oe:question -->\nWhich option?\n- A"}]},
     {"number": 11, "branch": true, "pull_requests": [{"number": 110, "opened": "07:10", "checks": {"it's": "failure"}}]},
     {"number": 12, "branch": true, "pull_requests": [{"number": 120, "opened": "07:10", "checks": {"x\n9; touch pwned\tstart-owner\ty": "failure"}}]},
-    {"number": 14, "branch": true, "pull_requests": [{"number": 140, "opened": "07:10", "checks": {"test": "success"}, "pushed_during_read": true}]}
+    {"number": 14, "branch": true, "pull_requests": [{"number": 140, "opened": "07:10", "checks": {"test": "success"}, "pushed_during_read": true}]},
+    {"number": 15, "branch": true, "pull_requests": [{"number": 150, "opened": "00:30", "pushed": "07:55"}]}
   ]
 }
 JSON
@@ -170,7 +171,7 @@ JSON
   chmod 755 "${OE_STATE_DIR}"
 
   [ "${status}" -eq 0 ]
-  [ "$(printf '%s\n' "${lines[@]}" | cut -f1 | tr '\n' ' ')" = "5 6 7 8 9 10 11 12 13 14 " ]
+  [ "$(printf '%s\n' "${lines[@]}" | cut -f1 | tr '\n' ' ')" = "5 6 7 8 9 10 11 12 13 14 15 " ]
   [ "$(printf '%s\n' "${lines[@]}" | awk -F '\t' '{ print NF }' | sort -u)" = 5 ]
   [ "${lines[0]}" = $'5\tstart-owner\tno PR yet\tbash \''"${oe}"$'\' start owner o/r 5 \'no PR yet\'\tAdd the login form' ]
   [ "${lines[1]}" = $'6\tdone\tclosed\t\tRemove the old route' ]
@@ -183,6 +184,8 @@ JSON
   # A push during the read leaves only its Issue to be read again.
   [ "$(action_of 14)" = read-again ]
   [ -z "$(field_of 14 4)" ]
+  # A commit made hours ago and pushed five minutes ago waits for its first check, so the push time reaches the rules.
+  [ "$(action_of 15)" = wait-ci ]
 
   # The quoted reason reads back unchanged from the command.
   reason="$(field_of 11 3)"
@@ -193,7 +196,7 @@ JSON
   [ "${*: -1}" = "${reason}" ]
 
   # A closed Issue gets no read of its own, a fork's head is no Issue's, and no read lists every open pull request.
-  [ "$(sort -n "${OE_GITHUB}.issue-reads" | tr '\n' ' ')" = "5 7 8 9 10 11 12 13 14 " ]
+  [ "$(sort -n "${OE_GITHUB}.issue-reads" | tr '\n' ' ')" = "5 7 8 9 10 11 12 13 14 15 " ]
   [ "$(action_of 13)" = start-owner ]
   run -1 grep -E '^(pulls |head 130$|statuses b*130$)' "${OE_GITHUB}.calls"
 }
