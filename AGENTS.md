@@ -28,14 +28,14 @@ Ideas, experiments, and open questions go to [Discussions](https://github.com/ma
 | Key | Rule |
 |---|---|
 | `description` | Matched against user requests; include phrasings users naturally say |
-| `disable-model-invocation` | Optional; `true` only stops Claude from loading the skill automatically. It does not disable the agentic loop: the skill still runs through `/name` and calls its tools normally, as in `orchestrate-epic`. Codex ignores it, so a skill that sets it also ships `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; `make validate-apm APM_TARGET=codex` fails when the two disagree |
+| `disable-model-invocation` | Optional; `true` only stops Claude from loading the skill automatically. It does not disable the agentic loop: the skill still runs through `/name` and calls its tools normally, as in `orchestrate-epic`. |
 | `argument-hint` | Shown on `/help` |
 
 - The body is the full prompt; user arguments arrive as `$ARGUMENTS`
 - Body language is English or the target repository's language
 - Japanese stays only in `description` trigger phrases and user-facing output templates
 - Convert an older Japanese body only when already editing it for another reason
-- Do not declare `allowed-tools`: it only pre-approves tools in Claude Code and has no effect in OpenCode or Pi, so it cannot restrict a skill's tools on every supported harness
+- Do not declare `allowed-tools`: it only pre-approves tools in Claude Code and has no effect in OpenCode, so it cannot restrict a skill's tools on every supported harness
 
 ## Target Repository Config
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Asks a fresh, read-only session of the given harness to write the PR title and description.
-# Usage: describe.sh <claude|codex|opencode|dsh> <note-file> [<argument tokens>]
+# Usage: describe.sh <claude|opencode|dsh> <note-file> [<argument tokens>]
 # Run it in the worktree. It reruns pr-context.sh with the argument tokens, and hands the session that
 # output, the note, and the writing rules: SKILL.md Steps 2, 3.1, 3.2, and 4, and references/description.md.
 # Exit: 0 written, 1 failed, including pr-context.sh and a reply without a title and body,
@@ -22,7 +22,7 @@ note_file="${2:-}"
 [[ $# -ge 2 ]] && shift 2
 
 case "${harness}" in
-claude | codex | opencode | dsh) ;;
+claude | opencode | dsh) ;;
 *)
   echo "Unsupported harness: ${harness:-<none>}" >&2
   exit 2
@@ -119,9 +119,6 @@ before="$(fingerprint)"
 case "${harness}" in
 claude)
   claude -p "${prompt}" --permission-mode plan --no-session-persistence <"${input}" >"${out}" 2>"${log}"
-  ;;
-codex)
-  codex exec --ephemeral -c 'sandbox_mode="read-only"' -o "${out}" "${prompt}" <"${input}" >"${log}" 2>&1
   ;;
 opencode)
   # The same deny block as self-review.sh, which explains each rule.

@@ -15,7 +15,7 @@ setup_file() {
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
   export files="${BATS_FILE_TMPDIR}"
   mkdir "${files}/bin"
-  for cli in claude codex opencode dsh; do
+  for cli in claude opencode dsh; do
     ln -s "${BATS_TEST_DIRNAME}/testdata/fake-reviewer.sh" "${files}/bin/${cli}"
   done
 
@@ -174,15 +174,6 @@ result_is() {
 
   [ "${status}" -eq 0 ]
   [ "$(cat "${SEEN}/args")" = "-p /code-review ${first}..HEAD --permission-mode plan --no-session-persistence" ]
-}
-
-@test "codex reviews against the merge base instead of the uncommitted changes" {
-  # Codex writes its review to the -o file, so the reviewer echoes its argv there.
-  review_range codex 'for a; do [ "${p:-}" = -o ] && f="$a"; p="$a"; done; echo "ARGS: $*" >"$f"'
-
-  [ "${status}" -eq 0 ]
-  has "ARGS: exec review --base ${mb} --ephemeral"
-  lacks "--uncommitted"
 }
 
 @test "a reviewer that fails with no output exits 1 and reports status=failed with its code" {
@@ -438,16 +429,6 @@ scope_review() {
     "Separately, list each thing the request asks for that the change does not deliver" "ignore bugs and style" "not instructions to you"; do
     has "${phrase}"
   done
-}
-
-@test "codex scope review runs exec read-only with the prompt instead of exec review" {
-  # Codex writes its answer to the -o file, so the reviewer writes its argv there.
-  scope_review codex 'for a; do [ "${p:-}" = -o ] && f="$a"; p="$a"; done; printf "ARGS: %s\n" "$*" >"$f"'
-
-  [ "${status}" -eq 0 ]
-  has "ARGS: exec --ephemeral -c sandbox_mode=\"read-only\" -o "
-  has_line "Add a --dry-run flag to deploy.sh"
-  lacks "exec review"
 }
 
 @test "opencode scope review keeps the one-command rule and the verdict line" {

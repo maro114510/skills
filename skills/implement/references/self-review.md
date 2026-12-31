@@ -8,7 +8,7 @@ Two reviews run and stay separate: first a scope review, which judges only wheth
 Run every review in the background through the harness when it can, and wait for it, because one can take ten minutes.
 
 1. Commit any uncommitted work with the `commit` skill as Phase 5 says, so the range holds the whole change. `<base-branch>` is Phase 4's base, or the one the caller names.
-2. Identify your harness as `claude`, `codex`, `opencode`, `dsh`, or its own name from your system context, never from environment variables.
+2. Identify your harness as `claude`, `opencode`, `dsh`, or its own name from your system context, never from environment variables.
 3. Run the scope review once. Write the request to a new temporary file outside the worktree, in the requester's own words only: the Issue body and its comments, plus what the caller asks to build or change, without its operating instructions, or the user's request and every answer they gave since. Never add your plan, decision log, or summary, because the reviewer must judge from a blank slate. Then run the script below, act on its last line as step 5 below says, and delete the file.
 
    ```bash
