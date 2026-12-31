@@ -35,7 +35,7 @@ Ideas, experiments, and open questions go to [Discussions](https://github.com/ma
 - Body language is English or the target repository's language
 - Japanese stays only in `description` trigger phrases and user-facing output templates
 - Convert an older Japanese body only when already editing it for another reason
-- Do not declare `allowed-tools`: it only pre-approves tools in Claude Code and has no effect in OpenCode or Pi, so it cannot restrict a skill's tools on every supported harness
+- Do not declare `allowed-tools`: it only pre-approves tools in Claude Code and has no effect in OpenCode, so it cannot restrict a skill's tools on every supported harness
 
 ## Target Repository Config
 
