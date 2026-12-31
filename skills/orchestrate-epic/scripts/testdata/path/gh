@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The gh of the tests that put this directory on PATH. It is a file of the repository because macOS checks a newly written executable
+# at its first start, which takes longer than most test cases.
+# shellcheck source=skills/orchestrate-epic/scripts/testdata/fake-gh.sh
+source "${BASH_SOURCE[0]%/*}/../fake-gh.sh"

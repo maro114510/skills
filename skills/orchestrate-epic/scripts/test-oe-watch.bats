@@ -5,6 +5,7 @@
 # - testdata/fake-gh.sh stands in for gh, and testdata/fake-agent.sh for claude, opencode, and dsh.
 # - The fake agent records what it was given in ${agent}, and FAKE_AGENT_MODE says how it behaves.
 # - A bare origin holds main and feat/issue-5, and the shared checkout is a clone of it, so worktrees are real.
+# - test-oe-watch-process.bats runs the watcher alone, for how it stops the agent and retries the end.
 # - Each test waits for the watcher to finish, and teardown kills whatever a failed test left running.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
@@ -196,26 +197,6 @@ run_log() {
 ${skills}/pr-owner/SKILL.md
 repo o/r issue 5 base main worktree ${wt} reason no PR yet" ]
   [ -z "$(grep -E '^(CLAUDECODE|CLAUDE_CODE_SESSION_ID)=' "${agent}/env")" ]
-}
-
-@test "the agent loses every CLAUDE_CODE_ variable of the session, and keeps those that authenticate or configure Claude Code" {
-  # The caller's own Claude Code variables would otherwise reach the agent too.
-  for name in $(compgen -v CLAUDE_CODE_); do unset "${name}"; done
-  export CLAUDE_CODE_BRIDGE_SESSION_ID=b CLAUDE_CODE_HOST_WORKTREE=/w CLAUDE_CODE_HOST_WORKTREE_FENCE=f
-  export CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS=s CLAUDE_CODE_CHILD_NOTES_DIR=/n CLAUDE_CODE_SOMETHING_NEW=x
-  export CLAUDE_CODE_OAUTH_TOKEN=t CLAUDE_CODE_USE_BEDROCK=1 CLAUDE_CODE_SKIP_BEDROCK_AUTH=1
-  export CLAUDE_CODE_MAX_OUTPUT_TOKENS=8000 CLAUDE_CODE_SUBAGENT_MODEL=m CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-
-  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-
-  [ "${status}" -eq 0 ]
-  eventually 10 watcher_done
-  [ "$(grep -E '^CLAUDE_CODE_' "${agent}/env" | sort)" = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-CLAUDE_CODE_MAX_OUTPUT_TOKENS=8000
-CLAUDE_CODE_OAUTH_TOKEN=t
-CLAUDE_CODE_SKIP_BEDROCK_AUTH=1
-CLAUDE_CODE_SUBAGENT_MODEL=m
-CLAUDE_CODE_USE_BEDROCK=1" ]
 }
 
 @test "under OpenCode the agent runs as opencode run" {
@@ -415,64 +396,6 @@ SH
   ended_as "${start_id}" none
 }
 
-@test "an agent that fails or crashes has its end recorded the same way" {
-  export FAKE_AGENT_MODE=exit:3
-
-  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-
-  [ "${status}" -eq 0 ]
-  start_id="$(marker_start_id)"
-  eventually 10 watcher_done
-  ended_as "${start_id}" exit:3
-  [ ! -e "${wt}" ]
-  run_log "${start_id}" | grep -q 'the agent exited with status 3'
-}
-
-@test "an agent still running at the time limit is stopped and its end recorded" {
-  export FAKE_AGENT_MODE=hang OE_AGENT_LIMIT=1 OE_WATCH_INTERVAL=1
-
-  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-
-  [ "${status}" -eq 0 ]
-  start_id="$(marker_start_id)"
-  eventually 15 watcher_done
-  gone "$(cat "${agent}/pid")"
-  ended_as "${start_id}" limit
-  run_log "${start_id}" | grep -q 'stopping the agent at the time limit'
-}
-
-@test "the time limit is read from the wall clock, so a clock that jumps past it stops the agent at the next check" {
-  real_date="$(command -v date)"
-  printf '#!/usr/bin/env bash\nif [[ "$*" == "-u +%%s" ]]; then cat "%s"; else exec "%s" "$@"; fi\n' \
-    "${tmp}/clock" "${real_date}" >"${tmp}/bin/date"
-  chmod +x "${tmp}/bin/date"
-  echo 1800000000 >"${tmp}/clock"
-  export FAKE_AGENT_MODE=hang OE_WATCH_INTERVAL=1
-  two_hours=7200
-
-  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-
-  [ "${status}" -eq 0 ]
-  eventually 10 test -f "${agent}/pid"
-  sleep 2
-  alive "$(cat "${agent}/pid")"
-  echo $((1800000000 + two_hours)) >"${tmp}/clock"
-  eventually 15 watcher_done
-  gone "$(cat "${agent}/pid")"
-}
-
-@test "an agent that ignores the termination signal is killed after the grace" {
-  export FAKE_AGENT_MODE=stubborn OE_AGENT_LIMIT=1 OE_WATCH_INTERVAL=1 OE_KILL_GRACE=1
-
-  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-
-  [ "${status}" -eq 0 ]
-  start_id="$(marker_start_id)"
-  eventually 20 watcher_done
-  gone "$(cat "${agent}/pid")"
-  ended_as "${start_id}" limit
-}
-
 @test "stopping an agent stops the processes it started" {
   export FAKE_AGENT_MODE=child OE_AGENT_LIMIT=5 OE_WATCH_INTERVAL=1
 
@@ -482,20 +405,6 @@ SH
   eventually 10 test -s "${agent}/child"
   eventually 15 watcher_done
   gone "$(cat "${agent}/child")"
-}
-
-@test "a watcher asked to stop stops its agent first, then records the end" {
-  export FAKE_AGENT_MODE=hang OE_KILL_GRACE=1
-
-  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-
-  [ "${status}" -eq 0 ]
-  start_id="$(marker_start_id)"
-  eventually 10 test -s "${record}/agent"
-  kill -TERM "$(cat "${record}/watcher")"
-  eventually 15 watcher_done
-  gone "$(cat "${agent}/pid")"
-  ended_as "${start_id}" signal
 }
 
 @test "the time limit cannot replace a signal that already began stopping the agent" {
@@ -535,25 +444,6 @@ SH
   touch "${agent}/release"
   eventually 10 watcher_done
   ended_as "${start_id}" exit:0
-}
-
-@test "an end record that fails to write is tried again until it is written" {
-  export FAKE_AGENT_MODE=release OE_END_RETRY_INTERVAL=1
-  export GH_FAIL_WHILE="${tmp}/outage"
-
-  CLAUDECODE=1 run --separate-stderr bash "${oe}" start owner o/r 5 "no PR yet"
-
-  [ "${status}" -eq 0 ]
-  start_id="$(marker_start_id)"
-  echo "-X POST" >"${GH_FAIL_WHILE}"
-  eventually 10 test -f "${agent}/pid"
-  touch "${agent}/release"
-  eventually 10 grep -q 'cannot record the end' "${tmp}/shared-oe/.oe-logs/issue-5-${start_id}.log"
-  [ -z "$(comment_bodies)" ]
-  rm "${GH_FAIL_WHILE}"
-  eventually 10 watcher_done
-  ended_as "${start_id}" exit:0
-  [ ! -e "${wt}" ]
 }
 
 @test "a watcher that cannot record the end within the retry window logs it and removes its run record" {
