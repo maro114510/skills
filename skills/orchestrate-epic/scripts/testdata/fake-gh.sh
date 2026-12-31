@@ -136,7 +136,8 @@ fi
 
 here="${BASH_SOURCE[0]%/*}"
 if [[ "${args}" == "run view --job "* ]]; then
-  if jq -e 'any(.issues[].pull_requests[]?.checks[]?; . == "in_progress")' "${OE_GITHUB}" >/dev/null; then
+  running="$(jq 'any(.issues[].pull_requests[]?.checks[]?; . == "in_progress")' "${OE_GITHUB}")" || exit 99
+  if [[ "${running}" == true ]]; then
     echo "run 1 is still in progress; logs will be available when it is complete" >&2
     exit 1
   fi
@@ -205,7 +206,8 @@ fi
 
 case "${path}" in
 pr)
-  [[ "${args}" == "pr checks "* ]] || unexpected
+  # Without --json, the real gh prints a table.
+  [[ "${args}" == "pr checks "*" --json name,bucket,description,link"* ]] || unexpected
   arg="${args#pr checks }"
   call=pr_checks arg="${arg%% *}"
   ;;
