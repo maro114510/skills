@@ -112,23 +112,23 @@ skills/create-pr/scripts/create-linked-pr.sh	skills/create-pr/scripts/test-creat
 skills/create-pr/scripts/create-linked-pr.sh	skills/create-pr/scripts/test-create-linked-pr.bats,skills/create-pr/scripts/test-body-files.bats,skills/create-pr/scripts/test-title-quoting.bats,skills/create-pr/scripts/test-create-linked-pr-review.bats	258	 != 	 == 
 skills/create-pr/scripts/create-linked-pr.sh	skills/create-pr/scripts/test-create-linked-pr.bats,skills/create-pr/scripts/test-body-files.bats,skills/create-pr/scripts/test-title-quoting.bats,skills/create-pr/scripts/test-create-linked-pr-review.bats	330	 -gt 	 -ge 
 skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	48	 == 	 != 
-skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	237	 == 	 != 
-skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	311	 > 	 >= 
-skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	332	 == 	 != 
-skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	335	 != 	 == 
-skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	335	 and 	 or 
+skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	227	 == 	 != 
+skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	301	 > 	 >= 
+skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	322	 == 	 != 
+skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	325	 != 	 == 
+skills/orchestrate-epic/scripts/oe-ready.jq	skills/orchestrate-epic/scripts/test-oe-next-action.bats,skills/orchestrate-epic/scripts/test-oe-ready.bats	325	 and 	 or 
 skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	102	 || 	 && 
 skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	117	 || 	 && 
 skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	171	 == 	 != 
 skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	177	 = 	 != 
 skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	234	 != 	 == 
 skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	269	 == 	 != 
-skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	31	 > 	 >= 
-skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	41	 > 	 >= 
-skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	53	 != 	 == 
-skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	54	 or 	 and 
-skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	54	any(	all(
+skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	33	 > 	 >= 
+skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	43	 > 	 >= 
 skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	55	 != 	 == 
+skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	56	 or 	 and 
+skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	56	any(	all(
+skills/orchestrate-epic/scripts/oe-facts.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-question.bats	57	 != 	 == 
 skills/orchestrate-epic/scripts/oe-marker.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-end.bats	16	 and 	 or 
 skills/orchestrate-epic/scripts/oe-marker.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-end.bats	24	 and 	 or 
 skills/orchestrate-epic/scripts/oe-marker.jq	skills/orchestrate-epic/scripts/test-oe-ready.bats,skills/orchestrate-epic/scripts/test-oe-end.bats	24	 or 	 and 
@@ -207,12 +207,6 @@ skills/orchestrate-epic/scripts/oe-brief.sh	skills/orchestrate-epic/scripts/test
 skills/orchestrate-epic/scripts/oe-brief.sh	skills/orchestrate-epic/scripts/test-oe-brief.bats	94	 || 	 && 
 skills/orchestrate-epic/scripts/oe-brief.sh	skills/orchestrate-epic/scripts/test-oe-brief.bats	98	 || 	 && 
 skills/orchestrate-epic/scripts/oe-brief.sh	skills/orchestrate-epic/scripts/test-oe-brief.bats	99	 == 	 != 
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	50	 || 	 && 
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	88	return 1	return 0
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	165	 != 	 == 
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	226	 || 	 && 
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	227	[[ -n 	[[ -z 
-skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	267	 || 	 && 
 skills/create-github-issues/scripts/create-issues.sh	skills/create-github-issues/scripts/test-create-issues.bats	71	= true	= false
 skills/create-github-issues/scripts/create-issues.sh	skills/create-github-issues/scripts/test-create-issues.bats	76	HTTP 5	HTTP 9
 skills/create-github-issues/scripts/create-issues.sh	skills/create-github-issues/scripts/test-create-issues.bats	93	[[ -z 	[[ -n 
@@ -225,6 +219,12 @@ skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues
 skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	127	 != 	 == 
 skills/create-github-issues/scripts/create-issues.jq	skills/create-github-issues/scripts/test-create-issues.bats	138	 | not	
 skills/create-github-issues/scripts/create-issues.sh	skills/create-github-issues/scripts/test-create-issues.bats	121	unsaved	created
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	46	 || 	 && 
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	84	return 1	return 0
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	161	 != 	 == 
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	222	 || 	 && 
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	223	[[ -n 	[[ -z 
+skills/orchestrate-epic/scripts/oe-bot.sh	skills/orchestrate-epic/scripts/test-oe-bot.bats	263	 || 	 && 
 skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	351	--arg n "${n}"	--arg n ""
 skills/orchestrate-epic/scripts/oe-ready.sh	skills/orchestrate-epic/scripts/test-oe-ready.bats	336	${pushed:-null}	null
 skills/orchestrate-epic/scripts/oe-question.sh	skills/orchestrate-epic/scripts/test-oe-question.bats	256	--argjson open "${open}"	--argjson open null

@@ -19,14 +19,12 @@ answer() {
   run --separate-stderr bash "${BATS_TEST_DIRNAME}/oe-question.sh" o/r "$1" --answer "$2"
 }
 
-# Prints the jq filter of pr-owner's Answers read, with <trusted> replaced by the condition its SKILL.md pastes there.
-owner_answers_filter() {
-  local skill="${BATS_TEST_DIRNAME}/../../pr-owner/SKILL.md" trusted filter
-  trusted="$(awk '/pasted verbatim:/ {found = 1; next} found && /```text/ {inside = 1; next} inside && /```/ {exit} inside' "${skill}" | sed 's/^ *//')"
-  filter="$(sed -n "s/^ *- Answers: .*--jq '\([^']*\)'.*/\1/p" "${skill}")"
-  [ -n "${trusted}" ] && [ -n "${filter}" ] || return 1
-  # Split around the one placeholder, because a pattern replacement takes the backslashes out of the condition.
-  printf '%s%s%s' "${filter%%<trusted>*}" "${trusted}" "${filter#*<trusted>}"
+# Prints what an Owner of Issue 5 is given in a worktree whose git config skills.bot is $1.
+owner_context() {
+  git init -q --template= worktree
+  git -C worktree symbolic-ref HEAD refs/heads/feat/issue-5
+  git -C worktree config skills.bot "$1"
+  (cd worktree && bash "${BATS_TEST_DIRNAME}/../../pr-owner/scripts/context.sh" o/r 5)
 }
 
 @test "questions, holds, and the person's answers to them pass from one command to the next" {
@@ -76,28 +74,26 @@ JSON
   # An Owner reads the question and the answer without their hidden lines.
   [ "$(jq -r '.issues[0].comments[] | .body | split("\n")[1]' "${OE_GITHUB}")" = "<!-- start=0123456789abcdef0123456789abcdef -->
 <!-- session=ses-1 harness=dsh -->" ]
-  filter="$(owner_answers_filter)"
-  run env OE_BOT= gh api repos/o/r/issues/5/comments --paginate --jq "${filter}"
+  run --separate-stderr owner_context ""
   [ "${status}" -eq 0 ]
-  [ "$(jq -rs 'map(.body | split("\n")[0:2] | join("\n")) | join("\n")' <<<"${output}")" = "<!-- oe:question -->
+  [ "$(jq -r '.records | map(.body | split("\n")[0:2] | join("\n")) | join("\n")' <<<"${output}")" = "<!-- oe:question -->
 ### Question from the orchestrate-epic agent working on this Issue
 <!-- oe:answer -->
 ### Answer to the question, recorded by the orchestrate-epic session" ]
 }
 
-@test "pr-owner's Answers read trusts the holds that oe ready trusts" {
+@test "pr-owner's context trusts the holds that oe ready trusts" {
   # testdata/ready-decisions.jq gives a hold by each of these authors its action, with the bot example.
   jq -n '{issues: [{number: 5, branch: true, comments: [
     (["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR", "NONE"][] | {by: ., login: "", type: "User", name: .}),
     (["example", "Bot"], ["example", "User"], ["other", "Bot"] | {by: "NONE", login: .[0], type: .[1], name: join(" ")})
     | . + {at: "07:30", body: "<!-- oe:hold -->\n\(.name)"}]}]}' | github
-  filter="$(owner_answers_filter)"
 
-  run env OE_BOT=example gh api repos/o/r/issues/5/comments --paginate --jq "${filter}"
-  [ "$(jq -r '.body | split("\n")[1]' <<<"${output}" | tr '\n' ,)" = "OWNER,MEMBER,COLLABORATOR,example Bot," ]
+  run --separate-stderr owner_context example
+  [ "$(jq -r '.records[].body | split("\n")[1]' <<<"${output}" | tr '\n' ,)" = "OWNER,MEMBER,COLLABORATOR,example Bot," ]
 
-  run env OE_BOT= gh api repos/o/r/issues/5/comments --paginate --jq "${filter}"
-  [ "$(jq -r '.body | split("\n")[1]' <<<"${output}" | tr '\n' ,)" = "OWNER,MEMBER,COLLABORATOR," ]
+  run --separate-stderr owner_context ""
+  [ "$(jq -r '.records[].body | split("\n")[1]' <<<"${output}" | tr '\n' ,)" = "OWNER,MEMBER,COLLABORATOR," ]
 }
 
 @test "the person's answer in a clone that opts in writes the decision and comment with the person's token" {
