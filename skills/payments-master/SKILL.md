@@ -22,8 +22,9 @@ Pick the way of answering first. Only the first row uses the steps and the repor
 | A question in a conversation: which option, what others do, whether something is possible, what is still undecided | Asked in a conversation |
 | What a term means, or which rule decides it | Asked what a term means or which rule decides |
 | What changed, or where to look | Asked what changed or where to look |
+| A payment already live with a suspected breach or leak | First response for a live payment, then back to the way of answering the question came in |
 
-An explicit request to review a target, named or on the table, or for every open point, always uses the first row. Otherwise, when the first two rows both fit, use the second and offer the full review. A question about a term or a change that also states a plan or a decision uses the second row.
+An explicit request to review a target, named or on the table, or for every open point, always uses the first row. Otherwise, when the first two rows both fit, use the second and offer the full review. A question about a term or a change that also states a plan or a decision uses the second row. When the last row fits, it comes before the row the question came in by.
 
 When the target belongs to a project, read what the project already holds on the point before any public source: its requirements, its list of open points, its provider's answers on file, and any payment guide of its own. Quote a decision found there with its place. A project document settles only the project's own choices and facts, and a provider's answer on file settles what that provider said on that date. What a project document says about law, a scheme rule, or a security standard is a `Lead` until the applicable text is read. When a `Source`, a `Lead`, an unanswered contract question, or a changed fact puts it in doubt, say so with that status, or in plain words where the short form leaves out the labels; otherwise do not reopen it.
 
@@ -130,7 +131,18 @@ Reporting rules set by the user or the workspace come first: write the opening t
 
 `open` means the answer needs a named contract, counterparty, or person identified by name or role. `not checked` means a public document could answer and its applicable text was not read.
 
-When a point may be fatal, ask the user about it before the report. Where no question can be asked, as in a delegated run, go on without one. Put an unresolved point first under the blocking questions and give its evidence status. Put it under Findings only when an applicable `Source` or the target's own words support the contradiction. A point may be fatal when it concerns a possible breach of a legal duty or of the merchant contract, an activity that needs a registration, loss of money or of a payment method at scale, or something that cannot change after go-live.
+When a point may be fatal, ask the user about it before the report. Where no question can be asked, as in a delegated run, go on without one. Put an unresolved point first under the blocking questions and give its evidence status. Put it under Findings only when an applicable `Source` or the target's own words support the contradiction. When the payment is already live, First response for a live payment comes before this paragraph and before the report. A point may be fatal when it concerns a possible breach of a legal duty or of the merchant contract, an activity that needs a registration, loss of money or of a payment method at scale, or something that cannot change after go-live.
+
+## First response for a live payment
+
+A payment that is already live, with a suspected breach of the law or of the merchant contract or a suspected leak of card or personal data, cannot be held back from go-live. Give the first response below first and in this order, then go back to the way of answering the question came in. It is the first response only: finding the cause and preventing a recurrence stay out of scope. A person makes every contact and stops the payment; this skill does neither.
+
+1. A way to stop that can be undone. Pause the affected payment method, page, or route, and keep the records of what was paused and when. The acquirer decides when payments resume.
+2. The evidence not to alter. Keep the logs, the tampered page or script, and the affected systems as they are, not rebooted or wiped. Keep the records for the dispute window.
+3. Where to look up the reporting deadline. Find the statutory leak report and the scheme's compromise procedure through the rows of `references/card-data-security.md`, and the acquirer's deadline in its terms through `references/merchant-duties.md`. A number or a period is never stated from memory.
+4. Whom to contact, in which order. The acquirer or the provider at once, the regulator's report as the law requires, then the scheme through the acquirer. Consulting a lawyer never delays the report.
+
+In a short answer, the first response replaces the default of not committing or going live and comes before the answer; the word limit does not cut any of the four points.
 
 ## Asked in a conversation
 
@@ -140,7 +152,7 @@ Keep the whole reply within about 200 words, or 600 characters in Japanese, link
 1. Look up every claim the answer rests on, and only those, with the lookup in step 6 and the rules under Sources. For a statute or an order, judge by the revision in force on the launch date, as the rules under Sources say; when the answer turns on the launch date and it is unknown, ask for it and state what follows on each side. `not checked` keeps its meaning from step 7 and never excuses a claim from memory. Asked what others do, read the current pages of at least two named comparable companies, report each as its own practice, and say how many were read.
 2. Go through every row of `references/questions.md` against the project's facts, not only the rows the question names, for the duties, scheme rules, and industry practices that nobody has raised and that would change this decision and block it in the sense of step 5. Check too whether the law exempts a smaller or shorter version of the plan.
 3. Reply in this order:
-   - The answer, in one or two sentences, as something to build. Asked what others do, first give each company's practice in one short sentence. When the answer waits on someone, give the default that can be undone meanwhile; when a point may be fatal, that default is not to commit or go live.
+   - The answer, in one or two sentences, as something to build. Asked what others do, first give each company's practice in one short sentence. When the answer waits on someone, give the default that can be undone meanwhile; when a point may be fatal, that default is not to commit or go live, unless the payment is already live, in which case First response for a live payment comes first.
    - The simplest way that still meets every duty that applies: what to leave out or do by hand, what is given up, and the sign that says to add it later. A duty is never left out, only the case that brings it in. When nothing can be left out, say so in one sentence.
    - At most three points of 2, costliest first, one or two sentences each: the rule in plain words, the project's own fact that brings it in, and what happens when it is missed.
    - When other points of 2 remain, or the first two rows of the opening table both fit, one line that names each remaining point in a few words and offers the full review. Both limits hold even for points that may be fatal, as Report defines them: naming one here is enough, and leaving one out unnamed never is.
