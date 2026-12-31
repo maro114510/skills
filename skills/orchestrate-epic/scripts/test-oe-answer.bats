@@ -212,11 +212,14 @@ owner_kept() {
   [ "$(owner_kept)" -eq 0 ]
 }
 
-@test "a hold by a bot other than the agents' bot is trusted by neither oe ready nor pr-owner's Answers read" {
+@test "a hold by a bot other than the agents' bot stops oe ready, and pr-owner's Answers read does not count it" {
   git config --global skills.bot example
   hold_by NONE other Bot
 
-  [ "$(action_of_5)" = start-owner ]
+  run --separate-stderr bash "${oe}" ready o/r 1
+  [ "${status}" -eq 3 ]
+  [ -z "${output}" ]
+  [ "${stderr}" != "${stderr#*Bot other}" ]
   [ "$(owner_kept)" -eq 0 ]
 }
 

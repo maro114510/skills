@@ -36,7 +36,7 @@
 # | 0 | Every Issue was classified | One line per Issue |
 # | 1 | A GitHub read failed or did not return within OE_READ_TIMEOUT | Nothing |
 # | 2 | The arguments, or git config skills.bot, are invalid | Nothing |
-# | 3 | The read holds a state that every retry reads the same way, such as more than 100 child Issues or review threads, until a person changes it on GitHub | Nothing |
+# | 3 | The read holds a state that every retry reads the same way, such as more than 100 child Issues or review threads, until a person changes it on GitHub, or a record by a Bot that git config skills.bot does not name, until a person sets it | Nothing |
 #
 # Files
 #
