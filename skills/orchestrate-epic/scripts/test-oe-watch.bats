@@ -24,7 +24,7 @@ setup() {
   export PATH="${tmp}/bin:${BATS_TEST_DIRNAME}/testdata/path:${PATH}"
   export OE_GITHUB="${tmp}/github.json"
   # The watcher counts its limit from the marker's start, so the marker takes the real clock.
-  unset OE_NOW OE_WORKTREE_ROOT OE_SESSION_ID CODEX_THREAD_ID
+  unset OE_NOW OE_WORKTREE_ROOT OE_SESSION_ID
   export GIT_CONFIG_GLOBAL="${tmp}/gitconfig" GIT_CONFIG_NOSYSTEM=1
   printf '[user]\nname = test\nemail = test@example.com\n[init]\ndefaultBranch = main\n' >"${GIT_CONFIG_GLOBAL}"
   export FAKE_AGENT_MODE=release

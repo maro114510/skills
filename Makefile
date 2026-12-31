@@ -36,7 +36,7 @@ validate-portability: ## Validate harness-neutral skill paths and that no bin/ i
 validate-skill-descriptions: ## Validate that each model-invocable skill description is at most 400 bytes.
 	@tests/validate-skill-descriptions.sh
 
-validate-apm: ## Verify APM deploys the skills portably (APM_TARGET=claude|codex|opencode, default all).
+validate-apm: ## Verify APM deploys the skills portably (APM_TARGET=claude|opencode|agent-skills, default all).
 	@tests/validate-apm.sh $(APM_TARGET)
 
 # The release script is taken from this checkout, not from the Run commit, whose tree may be older.
