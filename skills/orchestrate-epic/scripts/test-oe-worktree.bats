@@ -38,7 +38,7 @@ setup() {
   bats_require_minimum_version 1.5.0
   oe="${BATS_TEST_DIRNAME}/oe"
   tmp="$(cd "${BATS_TEST_TMPDIR}" && pwd -P)"
-  cp -R "${BATS_FILE_TMPDIR}/base/" "${tmp}/"
+  cp -R "${BATS_FILE_TMPDIR}/base/." "${tmp}/"
   export GIT_CONFIG_GLOBAL="${tmp}/gitconfig" GIT_CONFIG_NOSYSTEM=1
   unset OE_WORKTREE_ROOT
   shared="${tmp}/shared"

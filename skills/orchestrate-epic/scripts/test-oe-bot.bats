@@ -33,7 +33,7 @@ setup() {
   script="${BATS_TEST_DIRNAME}/oe-bot.sh"
   start="${BATS_TEST_DIRNAME}/oe-start.sh"
   tmp="$(cd "${BATS_TEST_TMPDIR}" && pwd -P)"
-  cp -R "${BATS_FILE_TMPDIR}/base/" "${tmp}/"
+  cp -R "${BATS_FILE_TMPDIR}/base/." "${tmp}/"
   # The worktree and its clone, and the seed and its origin, name each other by absolute path.
   echo "gitdir: ${tmp}/clone/.git/worktrees/wt" >"${tmp}/wt/.git"
   echo "${tmp}/wt/.git" >"${tmp}/clone/.git/worktrees/wt/gitdir"

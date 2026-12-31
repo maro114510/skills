@@ -38,7 +38,7 @@ setup() {
   skills="$(cd "${BATS_TEST_DIRNAME}/../.." && pwd -P)"
   copy="${BATS_FILE_TMPDIR}/skills"
   start="${copy}/orchestrate-epic/scripts/oe-start.sh"
-  cp -RP "${BATS_FILE_TMPDIR}/case/" "${tmp}"
+  cp -RP "${BATS_FILE_TMPDIR}/case/." "${tmp}"
   cd "${tmp}/shared" || return 1
   export GIT_CONFIG_GLOBAL="${tmp}/gitconfig"
   export PATH="${tmp}/bin:${BATS_TEST_DIRNAME}/testdata/path:${BATS_FILE_TMPDIR}/system-bash:${PATH}"
