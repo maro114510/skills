@@ -27,6 +27,7 @@
 # The Issue read holds the last 20 commits of each pull request, and a page of commits holds 50.
 # $commit_pages tells whether the query selects the total and the next page of the checks of each commit, as fake-gh.sh decides.
 # A query that does not select them gets neither, as on GitHub.
+# $head_state tells whether the query selects the state of the checks on the head branch, which the Issue read gives only then.
 #
 # The state
 #
@@ -166,6 +167,18 @@ def read_sha: if .pushed_during_read then "c" * 40 else pr_sha end;
 def commit_rollup:
   rollup | if . != null and ($commit_pages | not) then del(.contexts.totalCount, .contexts.pageInfo) else . end;
 
+# The state of a head's checks, as GitHub reduces them: a failure wins over a running check.
+def rollup_state:
+  rollup_nodes as $nodes
+  | if $nodes == null then null
+    else {state: (if any($nodes[]; (.conclusion // .state) | IN("FAILURE", "CANCELLED", "ERROR")) then "FAILURE"
+      elif any($nodes[]; .status == "IN_PROGRESS" or .state == "PENDING") then "PENDING"
+      else "SUCCESS" end)} end;
+
+def head_rollup:
+  rollup_state as $state
+  | rollup | if . != null and $head_state then . + $state else . end;
+
 # The commits of a pull request, oldest first, the head last.
 def pr_commit_nodes:
   read_sha as $sha
@@ -212,7 +225,7 @@ def pull_request:
     approvals: {nodes: [.approvals[]? | {authorAssociation: (.by // "NONE"), commit: {oid: (.sha // $sha)}}]},
     reviewThreads: {totalCount: ((review_threads | length) + (.older_threads // 0)), nodes: review_threads},
     commits: (pr_commit_nodes | commits_page(20; null)),
-    headRef: (if .no_head_ref then null else {target: {oid: $sha, committedDate: (.committed // .opened | time), statusCheckRollup: rollup}} end)};
+    headRef: (if .no_head_ref then null else {target: {oid: $sha, committedDate: (.committed // .opened | time), statusCheckRollup: head_rollup}} end)};
 
 def issue_ref:
   if .branch then
@@ -248,14 +261,6 @@ def issue_response($n):
             author: {login: (.login // ""), __typename: (.type // "User")}}]}},
       ref: ($i | issue_ref),
       pullRequests: {totalCount: (($i.pull_requests // [] | length) + ($i.older_pull_requests // 0)), nodes: [$i.pull_requests // [] | sort_by(.opened) | reverse | .[0:5][] | pull_request]}}}};
-
-# The state of a head's checks, as GitHub reduces them: a failure wins over a running check.
-def rollup_state:
-  rollup_nodes as $nodes
-  | if $nodes == null then null
-    else {state: (if any($nodes[]; (.conclusion // .state) | IN("FAILURE", "CANCELLED", "ERROR")) then "FAILURE"
-      elif any($nodes[]; .status == "IN_PROGRESS" or .state == "PENDING") then "PENDING"
-      else "SUCCESS" end)} end;
 
 # When a pull request last changed: a push or a comment moves it, as it does on GitHub.
 def pr_updated:
