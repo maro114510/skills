@@ -27,6 +27,7 @@ The last column names the index file in this directory that leads to the answer.
 | D17 | For our site, app, and admin console: which vulnerability measures does the security guideline require even when we hold no card data, card testing included, and which are not in place? | Which controls and recurring tests are launch requirements, and who owns them | `merchant-duties.md`, `card-data-security.md` |
 | D18 | At member registration, login, and a change of address or contact details: which measure against unauthorized login is in place at each, and which team owns it? | Whether the account system carries a payment compliance requirement | `merchant-duties.md` |
 | D19 | What must we declare to the acquirer or the provider about our security and fraud measures, when, and what evidence backs each line? | Whether an undecided measure blocks the merchant contract or its review | `card-data-security.md`, `merchant-duties.md` |
+| D20 | Which of our own goods, coins, and stored value does each payment method let us sell by that method, and which new goods or changes in the way of selling need the acquirer's or the operator's consent beforehand? | Whether a good or a coin sale may be offered on a method at all, and whether notice and consent come before a new good or a changed sales method | `merchant-duties.md`, `scheme-rules.md` |
 
 ## Contract and liability
 

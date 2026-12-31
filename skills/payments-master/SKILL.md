@@ -41,6 +41,7 @@ Each line is a belief to test against the target and the current source, never a
 - A refund is always possible through the original method, in part, repeatedly, and returns the fee.
 - A marketplace operator may take the buyers' money and pay the sellers later without a licence, and is an ordinary merchant to the scheme and the acquirer.
 - Points or coins granted free are outside regulation however they are granted, including in place of a refund.
+- Every payment method we accept may sell our own goods, coins, and balances, and a new good or a changed way of selling needs no consent.
 - A success response or a notification means the money moved, and the provider pays out every captured amount in full and on schedule.
 - Revenue is the captured amount on the capture date, the tax base is the same figure, and the provider's statement is the tax document.
 - When to charge, what the order screen says, and adding a payment method are only commercial or integration choices.
@@ -67,9 +68,9 @@ Each line is a belief to test against the target and the current source, never a
 
 | Index file in `references/` | Open when the target touches |
 |---|---|
-| `merchant-duties.md` | Accepting cards as a merchant, saving a card, authentication, reliance on a provider for compliance |
+| `merchant-duties.md` | Accepting cards as a merchant, selling our own goods, coins, and stored value by card, saving a card, authentication, reliance on a provider for compliance |
 | `funds-regulation.md` | Holding or paying out others' money, points, coins, stored value, a refund by another route, deferred payment of our own |
-| `scheme-rules.md` | Authorization, capture, shipment timing, re-authorization, saved cards, retries, refunds, the statement name, standing as a marketplace |
+| `scheme-rules.md` | Authorization, capture, shipment timing, re-authorization, saved cards, retries, refunds, the statement name, standing as a marketplace, our own goods and stored value sold by card |
 | `disputes-fraud.md` | Chargebacks, fraud loss, authentication and liability, evidence, monitoring, an acquirer's terms |
 | `card-data-security.md` | Card entry on our page or app, tokens, the questionnaire type, testing, a leak, keys |
 | `money-accounting.md` | Revenue, amounts held for others, fees, refunds, coupons, points, tax invoices, record retention, controls |
