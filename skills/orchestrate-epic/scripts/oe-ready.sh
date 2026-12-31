@@ -51,7 +51,7 @@
 # | oe-ready.jq | Every rule that turns a response into an action |
 # | oe-records.jq | Which comments count as holds, questions, answers, requests, and engineer input |
 # | oe-marker.jq | The working marker and whether it is live, which oe question reads too |
-# | oe-facts.jq | The wait state, a commit's verdict, the push time, and a marker's result, which oe question reads too |
+# | oe-facts.jq | The facts, such as the wait state, that oe question or pr-owner's context.sh decides on too |
 # | oe-config.sh | The limits and names shared with oe's writers |
 #
 # Reads, in order

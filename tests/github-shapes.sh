@@ -12,7 +12,7 @@
 # - github-shapes.jq holds the rules, and github-shapes-known.tsv the places that no finished item can fill.
 #
 # Not compared, because no finished item answers them or oe names them only inside a script: the batched read of Issue branches,
-# the open pull requests of a branch, the repository, the user, the installation, the rate limit, and every write.
+# the open pull requests of a branch, the repository, the user, the installation, the rate limit, what pr-owner's context.sh reads of its pull request and its checks, and every write.
 #
 # | Exit | Meaning |
 # |---|---|

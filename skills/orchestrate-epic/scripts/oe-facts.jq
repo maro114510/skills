@@ -1,4 +1,4 @@
-# The facts about an Issue that oe ready and oe question both decide on, so the two never read the same Issue differently.
+# The facts about an Issue that oe ready decides on with oe question or with pr-owner's context.sh, so no two of them read the same Issue differently.
 # A subcommand puts this file in front of its own jq program, after oe-records.jq and oe-marker.jq and what they need.
 # Each function reads only its input and arguments. verify_statuses and pushed_at in oe-config.sh read from GitHub what they take.
 #
@@ -8,6 +8,8 @@
 # | The verdict of a commit | latest_verdict |
 # | When the head was pushed | push_time |
 # | Whether the working marker's agent gave its result | marker_result |
+# | Whether a Changes requested review asks for a change | review_waits |
+# | Whether a review thread asks for a change | thread_waits |
 
 # The positions in an array whose element matches f.
 def indexes(f): . as $a | [range(0; length) | select($a[.] | f)];
@@ -53,3 +55,16 @@ def marker_result($marker; $comments; $pushed; $statuses; $rerun_at):
       ($pushed != null and $pushed > $started)
       or any($comments[]; record("question") and (.createdAt | epoch) > $started)
     else ($statuses | latest_verdict($rerun_at)) != null end;
+
+# Whether one Changes requested review asks the Owner for a change to the head $head, pushed at $pushed, epoch seconds.
+def review_waits($head; $pushed): .commit.oid == $head and engineer_input and ((.submittedAt | epoch) > $pushed);
+
+# Whether one review thread asks the Owner for a change since the head was pushed at $pushed, epoch seconds.
+#
+# - A resolved thread asks nothing, and so does one whose lines a later push changed, which GitHub marks outdated.
+# - A thread asks only while its last comment is engineer input, so a last comment from a bot or an untrusted author asks nothing.
+def thread_waits($pushed):
+  (.isResolved != true)
+  and (.isOutdated != true)
+  and ((.comments.nodes // []) | last as $last
+    | $last != null and ($last | engineer_input) and (($last.createdAt | epoch) > $pushed));
