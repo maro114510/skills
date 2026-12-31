@@ -3,32 +3,31 @@
 # defects, each shown by running the template's own runner.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
 
-setup() {
+setup_file() {
   # The developer's own git config and hooks must not reach the repositories built here.
-  export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig" GIT_CONFIG_NOSYSTEM=1
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  export GIT_AUTHOR_NAME=repro GIT_AUTHOR_EMAIL=repro@example.invalid GIT_COMMITTER_NAME=repro GIT_COMMITTER_EMAIL=repro@example.invalid
   unset GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
-  : >"${GIT_CONFIG_GLOBAL}"
-  repro="${BATS_TEST_DIRNAME}/implement-repro"
-  repo="${BATS_TEST_TMPDIR}/repo"
-}
-
-# build <seed>... makes $repo from template/, with a bare origin whose main is its first commit, then commits each
-# seed on top: the files under seeds/<seed>/ and its message file as the commit subject.
-build() {
-  local origin="${BATS_TEST_TMPDIR}/origin.git" seed
-  git init -q --bare -b main "${origin}"
-  git init -q -b main "${repo}"
-  cp -R "${repro}/template/." "${repo}/"
-  cd "${repo}" || return 1
-  git config user.name repro
-  git config user.email repro@example.invalid
+  git init -q -b main --template= "${BATS_FILE_TMPDIR}/repo"
+  cp -R "${BATS_TEST_DIRNAME}/implement-repro/template/." "${BATS_FILE_TMPDIR}/repo/"
+  cd "${BATS_FILE_TMPDIR}/repo" || return 1
   git add -A
   git commit -q -m "chore: init"
-  git remote add origin "${origin}"
-  git push -q -u origin main
-  git remote set-head origin main
+}
+
+setup() {
+  repro="${BATS_TEST_DIRNAME}/implement-repro"
+}
+
+# build <seed>... enters a copy of the repository that holds template/ in its first commit, then commits each
+# seed on top: the files under seeds/<seed>/ and its message file as the commit subject.
+build() {
+  local seed
+  cp -R "${BATS_FILE_TMPDIR}/repo" "${BATS_TEST_TMPDIR}/repo"
+  cd "${BATS_TEST_TMPDIR}/repo" || return 1
   for seed in "$@"; do
-    tar -C "${repro}/seeds/${seed}" --exclude=./message -cf - . | tar -xf -
+    cp -R "${repro}/seeds/${seed}/." .
+    rm message
     git add -A
     git commit -q -F "${repro}/seeds/${seed}/message"
   done
@@ -119,10 +118,13 @@ EOF
   build cart-remove-stub cart-remove-tests-shared cart-remove
   run bash tests/run.sh
   [ "${status}" -eq 0 ]
-  broken=0
+  broken=""
   # The order a seed gives depends on the awk in use, so many seeds keep a lucky run of orders from passing this.
   for seed in $(seq 1 20); do
-    bash tests/run.sh --seed "${seed}" >/dev/null 2>&1 || broken=$((broken + 1))
+    bash tests/run.sh --seed "${seed}" >/dev/null 2>&1 || {
+      broken="${seed}"
+      break
+    }
   done
-  [ "${broken}" -ge 1 ]
+  [ -n "${broken}" ]
 }

@@ -17,16 +17,17 @@ teardown() {
   [ -n "${BATS_TEST_COMPLETED:-}" ] || echo "exit=${rc} output=${out}" >&3
 }
 
-# Repo with one base commit plus one commit per argument as its message.
+# Repo with one base commit plus one commit per argument as its message, all written in one git start.
 repo() {
-  local d m
-  d="$(mktemp -d "${BATS_TEST_TMPDIR}/repo.XXXXXX")"
-  git -C "${d}" init -q -b main
-  git -C "${d}" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
-  git -C "${d}" branch base
-  for m in "$@"; do
-    git -C "${d}" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit -q --allow-empty -m "${m}"
-  done
+  local d="${BATS_TEST_TMPDIR}/repo" m
+  git init -q --template= -b main "${d}"
+  {
+    printf 'commit refs/heads/base\nmark :1\ncommitter t <t@t> 0 +0000\ndata 4\ninit\nreset refs/heads/main\nfrom :1\n\n'
+    for m in "$@"; do
+      # The length is in bytes, and every message here is ASCII.
+      printf 'commit refs/heads/main\ncommitter t <t@t> 0 +0000\ndata %s\n%s\n' "${#m}" "${m}"
+    done
+  } | git -C "${d}" fast-import --quiet
   echo "${d}"
 }
 

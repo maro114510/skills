@@ -1,0 +1,7 @@
+#!/bin/bash
+# The sleep that goes with date in this directory: it moves OE_CLOCK on by its seconds at once and adds them as a line to $OE_CLOCK.sleeps.
+# The sleep of gh_read, which bounds a GitHub read by OE_READ_TIMEOUT, takes its real time.
+[[ "$1" != "${OE_READ_TIMEOUT:-60}" ]] || exec /bin/sleep "$1"
+echo "$1" >>"${OE_CLOCK}.sleeps"
+read -r now <"${OE_CLOCK}"
+echo $((now + $1)) >"${OE_CLOCK}"

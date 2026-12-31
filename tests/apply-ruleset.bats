@@ -9,14 +9,8 @@ setup() {
   tags="${root}/.github/rulesets/tags.json"
   calls="${BATS_TEST_TMPDIR}/calls"
   mkdir -p "${BATS_TEST_TMPDIR}/bin"
-  # A gh that logs each call and answers the list request with $STUB_LIST; a call whose arguments contain $STUB_FAIL exits 1.
-  cat >"${BATS_TEST_TMPDIR}/bin/gh" <<'STUB'
-#!/usr/bin/env bash
-echo "$*" >>"${CALLS}"
-if [[ -n "${STUB_FAIL:-}" && "$*" == *"${STUB_FAIL}"* ]]; then echo "gh: boom" >&2; exit 1; fi
-if [[ "$*" == *"--method"* ]]; then echo '{"id": 1}'; else echo "${STUB_LIST:-[]}"; fi
-STUB
-  chmod +x "${BATS_TEST_TMPDIR}/bin/gh"
+  # The fake is a link to a tracked file, because macOS scans each new executable before its first run.
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-gh-rulesets.sh" "${BATS_TEST_TMPDIR}/bin/gh"
   export CALLS="${calls}" PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
 }
 

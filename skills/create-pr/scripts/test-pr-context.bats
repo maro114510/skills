@@ -1,17 +1,34 @@
 #!/usr/bin/env bats
-# Tests for pr-context.sh against throwaway Git repositories and a stub `gh` CLI on PATH.
+# Tests for pr-context.sh against throwaway Git repositories and testdata/fake-gh-context.sh as gh.
+# One run starts about 40 processes, so a test asserts every fact its run shows.
 # shellcheck disable=SC2292 # bats fails a test on a mid-test `[[ ]]` only under bash 4.1+; `[ ]` works on every bash.
-# So each mid-test `[[ ]]` ends in `|| false`, which fails it on every bash.
 
-setup() {
-  target="${BATS_TEST_DIRNAME}/pr-context.sh"
+# Builds what each test copies: a clone checked out on branch feature, and beside it its bare origin with the branches main, develop,
+# and release;next at the clone's one commit. The clone names its origin by a relative path, so a copy uses its own.
+setup_file() {
   # The user's own hooks and settings must not reach the throwaway repositories, from config files or from git's environment-variable config.
   export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
   unset GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
-  bin="${BATS_TEST_TMPDIR}/bin"
-  mkdir -p "${bin}"
-  make_stub
-  n=0
+  export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+  export files="${BATS_FILE_TMPDIR}"
+  mkdir -p "${files}/bin" "${files}/case/stub"
+  ln -s "${BATS_TEST_DIRNAME}/testdata/fake-gh-context.sh" "${files}/bin/gh"
+  git init -q --template= -b main "${files}/case/clone"
+  cd "${files}/case/clone" || return 1
+  git commit -q --allow-empty -m init
+  git branch develop
+  git branch 'release;next'
+  git clone -q --bare --template= . ../origin.git
+  git branch -q -D develop 'release;next'
+  git remote add origin ../origin.git
+  git switch -q -c feature
+}
+
+setup() {
+  target="${BATS_TEST_DIRNAME}/pr-context.sh"
+  cp -R "${files}/case/." "${BATS_TEST_TMPDIR}/"
+  export STUB_DIR="${BATS_TEST_TMPDIR}/stub"
+  cd "${BATS_TEST_TMPDIR}/clone" || return 1
   out=""
   rc=0
 }
@@ -21,72 +38,17 @@ teardown() {
   [ -n "${BATS_TEST_COMPLETED:-}" ] || echo "exit=${rc} output=${out}" >&3
 }
 
-# Stub state files in $STUB_DIR:
-# - default: repo default branch, main when absent
-# - missing: issue numbers that do not exist
-# - body.<n>: issue n's body, printed after its title when the call asks for the body
-# Every GraphQL-backed subcommand fails on the rate limit, so every case runs with no GraphQL points left and only REST answers.
-make_stub() {
-  cat >"${bin}/gh" <<'STUB'
-#!/usr/bin/env bash
-d="${STUB_DIR}"
-case " $* " in
-*" repo view "* | *" issue view "*)
-  echo "GraphQL: API rate limit already exceeded for user ID 1." >&2
-  exit 1
-  ;;
-*" api "*"repos/{owner}/{repo}/issues/"*)
-  for a in "$@"; do [[ "${a}" == repos/*/issues/* ]] && n="${a##*/}"; done
-  if grep -qx -- "${n}" "${d}/missing" 2>/dev/null; then
-    echo "gh: Not Found (HTTP 404)" >&2
-    exit 1
-  fi
-  echo "Title of ${n}"
-  if [[ " $* " == *"body"* ]]; then
-    cat "${d}/body.${n}" 2>/dev/null || echo
-  fi
-  ;;
-*" api repos/{owner}/{repo} "*) cat "${d}/default" 2>/dev/null || echo main ;;
-*) echo "unexpected gh $*" >&2 && exit 1 ;;
-esac
-STUB
-  chmod +x "${bin}/gh"
+# commit <message> [<file>]: commits every change in the clone, after writing the file when one is named.
+commit() {
+  [ $# -eq 1 ] || echo a >"$2"
+  git add -A
+  git commit -q --allow-empty -m "$1"
 }
 
-g() { git -C "${clone}" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t "$@"; }
-
-# A bare origin whose main has one commit, cloned and checked out on branch feature.
-new_repo() {
-  local d
-  d="$(mktemp -d "${BATS_TEST_TMPDIR}/case.XXXXXX")"
-  export STUB_DIR="${d}/stub"
-  mkdir -p "${STUB_DIR}"
-  git init -q --bare -b main "${d}/origin.git"
-  clone="${d}/clone"
-  git clone -q "${d}/origin.git" "${clone}" 2>/dev/null
-  g commit -q --allow-empty -m init
-  g push -q origin main
-  g switch -q -c feature
-}
-
-commit() { # message, [file content]
-  if [[ $# -gt 1 ]]; then
-    n=$((n + 1))
-    printf '%s\n' "$2" >"${clone}/file${n}.txt"
-    g add -A
-  fi
-  g commit -q --allow-empty -m "$1"
-}
-
+# invoke [<argument>...]: runs the script in the current directory, into rc and out.
 invoke() {
-  invoke_from . "$@"
-}
-
-invoke_from() { # directory inside the clone, args...
-  local dir="$1"
-  shift
   rc=0
-  out="$(cd "${clone}/${dir}" && PATH="${bin}:${PATH}" bash "${target}" "$@" 2>&1)" || rc=$?
+  out="$(PATH="${files}/bin:${PATH}" bash "${target}" "$@" 2>&1)" || rc=$?
 }
 
 # Lines between the exact header "== <name>" and the next "== " header.
@@ -94,327 +56,151 @@ section() {
   awk -v h="== $1" '/^== / { on = ($0 == h); next } on' <<<"${out}"
 }
 
-no_context() { ! grep -q '^== ' <<<"${out}"; }
+# holds <text> <part>, and lacks: whether the text holds the part.
+holds() { case "$1" in *"$2"*) ;; *) return 1 ;; esac }
+lacks() { ! holds "$1" "$2"; }
 
-# A local main and origin/main behind the real origin, then one commit of the branch's own.
-stale_main_repo() {
-  new_repo
-  g switch -q main
+# stops <exit> [<argument>...]: fails unless the script exits with the code and prints no section.
+stops() {
+  local want="$1"
+  shift
+  invoke "$@"
+  if [ "${rc}" -ne "${want}" ] || grep -q '^== ' <<<"${out}"; then
+    printf 'with arguments [%s]: exit %s, output: %s\n' "$*" "${rc}" "${out}"
+    return 1
+  fi
+}
+
+# --- the context ---
+
+@test "with a stale local and tracking main, issues and commits come only from the branch, and the issues end the context" {
+  local stale
+  stale="$(git rev-parse HEAD)"
   commit $'feat: upstream work\n\nCloses #9'
-  g push -q origin main
-  g switch -q feature
-  g reset -q --hard origin/main
-  stale="$(g rev-parse HEAD~1)"
-  g update-ref refs/heads/main "${stale}"
-  g update-ref refs/remotes/origin/main "${stale}"
-  commit $'feat: mine\n\nCloses #5'
-}
+  git push -q origin feature:main
+  git update-ref refs/remotes/origin/main "${stale}"
+  # A check a person runs, in the Verification of the closed issue, stays with the issue.
+  printf '## Acceptance Criteria\n\n### Verification\n\n- Follow the README on a new Mac.\n' >"${STUB_DIR}/body.5"
+  commit $'feat: mine\n\nCloses #5' a.txt
 
-# A branch whose gh-merge-base is develop, which origin also has.
-develop_repo() {
-  new_repo
-  g push -q origin main:develop
-  g config branch.feature.gh-merge-base develop
-  commit 'feat: a' a
-}
-
-# A branch of one commit with skills.lang set to $1.
-lang_repo() {
-  new_repo
-  g config skills.lang "$1"
-  commit 'feat: a' a
-}
-
-# A branch whose commit closes issue 5, with the stub's body for issue 5 holding checks a person runs.
-verification_repo() {
-  new_repo
-  cat >"${STUB_DIR}/body.5" <<'BODY'
-## Acceptance Criteria
-
-### Verification
-
-#### Checks a person runs
-- Follow the README on a new Mac.
-BODY
-  commit $'feat: a\n\nCloses #5' a
-}
-
-@test "stale local and tracking main: issues come only from origin/main..HEAD" {
-  stale_main_repo
   invoke
+
   [ "${rc}" -eq 0 ]
-  [[ "$(section issues)" == $'Closes #5\tTitle of 5' ]] || false
+  [ "$(section issues)" = $'Closes #5\tTitle of 5' ]
+  holds "$(section commits)" "feat: mine"
+  lacks "$(section commits)" "upstream work"
+  [ "$(grep '^== ' <<<"${out}")" = "== create flags
+== branch
+== base
+== commits
+== diff stat
+== diff
+== template none
+== issues" ]
+  lacks "${out}" "Follow the README"
 }
 
-@test "stale local and tracking main: commits come only from origin/main..HEAD" {
-  stale_main_repo
-  invoke
-  [[ "$(section commits)" == *"feat: mine"* ]] || false
-  [[ "$(section commits)" != *"upstream work"* ]] || false
-}
+@test "the base comes from gh-merge-base and the language from git config" {
+  git config branch.feature.gh-merge-base develop
+  git config skills.lang en
+  commit 'feat: a' a.txt
 
-@test "gh-merge-base=develop: base section says develop" {
-  develop_repo
   invoke
+
   [ "${rc}" -eq 0 ]
-  [[ "$(section base)" == "origin/develop" ]] || false
+  [ "$(head -n 1 <<<"${out}")" = "Arguments: lang=en (git config), draft=yes, base=develop" ]
+  [ "$(section base)" = origin/develop ]
+  [ "$(section 'create flags')" = "--base develop --draft --assignee @me" ]
 }
 
-@test "gh-merge-base=develop: create flags say develop" {
-  develop_repo
-  invoke
-  [[ "$(section 'create flags')" == "--base develop --draft --assignee @me" ]] || false
-}
+@test "the arguments win over gh-merge-base and git config, and ready drops --draft" {
+  git config branch.feature.gh-merge-base develop
+  git config skills.lang en
+  commit 'feat: a' a.txt
 
-@test "gh-merge-base=develop: arguments line says develop" {
-  develop_repo
-  invoke
-  [[ "${out}" == "Arguments: lang=ja (default), draft=yes, base=develop"* ]] || false
-}
+  invoke ready base main lang ja
 
-@test "base argument over gh-merge-base, ready: flags have main and no --draft" {
-  develop_repo
-  invoke ready base main lang en
   [ "${rc}" -eq 0 ]
-  [[ "$(section 'create flags')" == "--base main --assignee @me" ]] || false
+  [ "$(head -n 1 <<<"${out}")" = "Arguments: lang=ja (argument), draft=no, base=main" ]
+  [ "$(section 'create flags')" = "--base main --assignee @me" ]
 }
 
-@test "ready base main lang en: arguments line" {
-  develop_repo
-  invoke ready base main lang en
-  [[ "${out}" == "Arguments: lang=en (argument), draft=no, base=main"* ]] || false
-}
+@test "a base with shell metacharacters parses back to the same base from the create flags and the base line" {
+  # A valid branch name with shell metacharacters survives pasting either into a shell.
+  commit 'feat: a' a.txt
 
-@test "skills.lang=en and no lang argument: arguments line says en from git config" {
-  lang_repo en
-  invoke
+  invoke base 'release;next'
+
   [ "${rc}" -eq 0 ]
-  [[ "${out}" == "Arguments: lang=en (git config), draft=yes, base=main"* ]] || false
+  [ "$(head -n 1 <<<"${out}")" = "Arguments: lang=ja (default), draft=yes, base=release;next" ]
+  [ "$(eval "printf '%s\n' $(section 'create flags')")" = $'--base\nrelease;next\n--draft\n--assignee\n@me' ]
+  [ "$(eval "printf '%s\n' $(section base)")" = "origin/release;next" ]
 }
 
-@test "lang ja with skills.lang=en: the argument wins" {
-  lang_repo en
-  invoke lang ja
+@test "from a subdirectory, the diff leaves out a big root lockfile, and a lowercase template is printed once with its exact path" {
+  mkdir .github sub
+  echo "lower template" >.github/pull_request_template.md
+  seq 1 2000 >package-lock.json
+  echo "visible change" >sub/a.txt
+  commit 'feat: small change with a big root lockfile'
+  cd sub || return 1
+
+  invoke
+
   [ "${rc}" -eq 0 ]
-  [[ "${out}" == "Arguments: lang=ja (argument), draft=yes, base=main"* ]] || false
+  holds "$(section diff)" "+visible change"
+  lacks "$(section diff)" "package-lock.json"
+  [ "$(grep '^== template' <<<"${out}")" = "== template .github/pull_request_template.md" ]
+  [ "$(section 'template .github/pull_request_template.md')" = "lower template" ]
 }
 
-@test "skills.lang=fr: exit 2 naming the key and value, no context" {
-  lang_repo fr
+@test "the diff of 21 files is omitted" {
+  local i
+  for i in {1..21}; do echo "${i}" >"f${i}.txt"; done
+  commit 'feat: many files'
+
   invoke
-  [ "${rc}" -eq 2 ]
-  [[ "${out}" == 'Invalid language "fr" from git config skills.lang; use ja or en.' ]] || false
-  no_context
+
+  [ "${rc}" -eq 0 ]
+  case "$(section diff)" in "omitted: 21 files"*) ;; *) return 1 ;; esac
+  lacks "$(section diff)" "+++"
 }
 
-@test "skills.lang=fr with uncommitted changes: the language stops first, before the commit skill would run" {
-  lang_repo fr
-  echo dirty >"${clone}/dirty.txt"
-  invoke
-  [ "${rc}" -eq 2 ]
-  no_context
+# --- stops, each before any context ---
+
+@test "invalid arguments and an invalid language exit 2, the language before uncommitted changes" {
+  commit 'feat: a' a.txt
+  stops 2 ready draft
+  stops 2 base
+  stops 2 lang fr
+  stops 2 bogus
+  # The language stops first, before the commit skill would run on the uncommitted changes.
+  git config skills.lang fr
+  echo dirty >dirty.txt
+  stops 2
+  [ "${out}" = 'Invalid language "fr" from git config skills.lang; use ja or en.' ]
 }
 
-@test "uncommitted changes exit 6 without context" {
-  new_repo
-  commit 'feat: a' a
-  echo dirty >"${clone}/dirty.txt"
-  invoke
-  [ "${rc}" -eq 6 ]
-  no_context
+@test "no commits exit 5, uncommitted changes exit 6, and the base branch exits 4" {
+  stops 5
+  echo dirty >dirty.txt
+  stops 6
+  rm dirty.txt
+  git switch -q main
+  stops 4
 }
 
-@test "on the base branch exits 4 without context" {
-  new_repo
-  g switch -q main
-  invoke
-  [ "${rc}" -eq 4 ]
-  no_context
-}
-
-@test "no commits exits 5 without context" {
-  new_repo
-  invoke
-  [ "${rc}" -eq 5 ]
-  no_context
-}
-
-@test "older Closes with newer Related exits 3 with CONFLICT and no context" {
-  new_repo
-  commit $'feat: a\n\nCloses #5'
-  commit $'fix: b\n\nRelated #5'
-  invoke
-  [ "${rc}" -eq 3 ]
-  [[ "${out}" == *"CONFLICT #5"* ]] || false
-  no_context
-}
-
-@test "CONFLICT alongside a clean Closes prints only the CONFLICT line" {
-  new_repo
+@test "an older Closes with a newer Related exits 3 with only its CONFLICT line" {
   commit $'feat: a\n\nCloses #5'
   commit $'fix: b\n\nRelated #5'
   commit $'feat: c\n\nCloses #7'
-  invoke
-  [ "${rc}" -eq 3 ]
-  [[ "${out}" == "CONFLICT #5" ]] || false
+  stops 3
+  [ "${out}" = "CONFLICT #5" ]
 }
 
-@test "lowercase template only: exactly one template section" {
-  new_repo
-  mkdir -p "${clone}/.github"
-  echo "lower template" >"${clone}/.github/pull_request_template.md"
-  commit 'feat: template' a
-  invoke
-  [ "${rc}" -eq 0 ]
-  [ "$(grep -c '^== template' <<<"${out}")" -eq 1 ]
-}
-
-@test "lowercase template only: printed with its exact path and content" {
-  new_repo
-  mkdir -p "${clone}/.github"
-  echo "lower template" >"${clone}/.github/pull_request_template.md"
-  commit 'feat: template' a
-  invoke
-  [[ "$(grep '^== template' <<<"${out}")" == "== template .github/pull_request_template.md" ]] || false
-  [[ "$(section 'template .github/pull_request_template.md')" == "lower template" ]] || false
-}
-
-@test "no template: template none" {
-  new_repo
-  commit 'feat: a' a
-  invoke
-  [ "${rc}" -eq 0 ]
-  [[ "$(grep '^== template' <<<"${out}")" == "== template none" ]] || false
-}
-
-@test "big lockfile and small change: full diff without the lockfile" {
-  new_repo
-  seq 1 2000 >"${clone}/package-lock.json"
-  echo "visible change" >"${clone}/a.txt"
-  g add -A
-  commit 'feat: small change with a big lockfile'
-  invoke
-  diff_out="$(section diff)"
-  [ "${rc}" -eq 0 ]
-  [[ "${diff_out}" == *"+visible change"* ]] || false
-  [[ "${diff_out}" != *"package-lock.json"* ]] || false
-}
-
-@test "run from a subdirectory: root lockfile still excluded from the diff" {
-  new_repo
-  mkdir -p "${clone}/sub"
-  seq 1 2000 >"${clone}/package-lock.json"
-  echo "visible change" >"${clone}/sub/a.txt"
-  g add -A
-  commit 'feat: small change with a big root lockfile'
-  invoke_from sub
-  diff_out="$(section diff)"
-  [ "${rc}" -eq 0 ]
-  [[ "${diff_out}" == *"+visible change"* ]] || false
-  [[ "${diff_out}" != *"package-lock.json"* ]] || false
-}
-
-@test "21 files: diff omitted" {
-  new_repo
-  for i in $(seq 1 21); do echo "${i}" >"${clone}/f${i}.txt"; done
-  g add -A
-  commit 'feat: many files'
-  invoke
-  diff_out="$(section diff)"
-  [ "${rc}" -eq 0 ]
-  [[ "${diff_out}" == "omitted: 21 files"* ]] || false
-  [[ "${diff_out}" != *"+++"* ]] || false
-}
-
-# A footer pointing at an issue gh cannot read stops before any context, naming gh's reason.
-@test "unreadable footer issue exits 1 with ISSUE_LOOKUP_FAILED and no context" {
-  new_repo
+@test "a footer issue gh cannot read exits 1 with gh's reason" {
   echo 5 >"${STUB_DIR}/missing"
   commit $'feat: a\n\nCloses #5'
-  invoke
-  [ "${rc}" -eq 1 ]
-  [[ "${out}" == "ISSUE_LOOKUP_FAILED #5: gh: Not Found (HTTP 404)" ]] || false
-  no_context
-}
-
-# A valid branch name with shell metacharacters survives pasting the create flags into a shell.
-@test "base with shell metacharacters: create flags parse back to the same base" {
-  new_repo
-  metachar_base='release;next'
-  g push -q origin "main:${metachar_base}"
-  commit 'feat: a' a
-  invoke base "${metachar_base}"
-  flags="$(section 'create flags')"
-  words="$(eval "printf '%s\n' ${flags}" 2>/dev/null)"
-  [ "${rc}" -eq 0 ]
-  [[ "${words}" == $'--base\nrelease;next\n--draft\n--assignee\n@me' ]] || false
-}
-
-@test "base with shell metacharacters: the base line parses back to the same ref" {
-  new_repo
-  metachar_base='release;next'
-  g push -q origin "main:${metachar_base}"
-  commit 'feat: a' a
-  invoke base "${metachar_base}"
-  base_out="$(section base)"
-  words="$(eval "printf '%s\n' ${base_out}" 2>/dev/null)"
-  [ "${rc}" -eq 0 ]
-  [[ "${words}" == "origin/release;next" ]] || false
-}
-
-# Labels are not read: the stub rejects any labels call, and no labels section is printed.
-@test "labels: no labels call and no labels section" {
-  new_repo
-  commit 'feat: a' a
-  invoke
-  [ "${rc}" -eq 0 ]
-  ! grep -q '^== labels' <<<"${out}" || false
-}
-
-# Invalid arguments exit 2 without context.
-@test "invalid arguments 'ready draft' exit 2 without context" {
-  new_repo
-  commit 'feat: a' a
-  invoke ready draft
-  [ "${rc}" -eq 2 ]
-  no_context
-}
-
-@test "invalid arguments 'base' exit 2 without context" {
-  new_repo
-  commit 'feat: a' a
-  invoke base
-  [ "${rc}" -eq 2 ]
-  no_context
-}
-
-@test "invalid arguments 'lang fr' exit 2 without context" {
-  new_repo
-  commit 'feat: a' a
-  invoke lang fr
-  [ "${rc}" -eq 2 ]
-  no_context
-}
-
-@test "invalid arguments 'bogus' exit 2 without context" {
-  new_repo
-  commit 'feat: a' a
-  invoke bogus
-  [ "${rc}" -eq 2 ]
-  no_context
-}
-
-# Checks in an issue's Verification stay with the issue: no section after issues copies them out.
-@test "closed issue with checks in Verification: the issues section is the last section" {
-  verification_repo
-  invoke
-  [ "${rc}" -eq 0 ]
-  [[ "$(grep '^== ' <<<"${out}" | tail -n 1)" == "== issues" ]] || false
-  [[ "$(section issues)" == $'Closes #5\tTitle of 5' ]] || false
-}
-
-@test "closed issue with checks in Verification: no check text appears in the context" {
-  verification_repo
-  invoke
-  [[ "${out}" != *"Follow the README"* ]] || false
+  stops 1
+  [ "${out}" = "ISSUE_LOOKUP_FAILED #5: gh: Not Found (HTTP 404)" ]
 }
