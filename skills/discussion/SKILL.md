@@ -79,33 +79,9 @@ gh api graphql -f query='mutation($d:ID!,$r:DiscussionCloseReason!){closeDiscuss
   -f d=<discussion-id> -f r=<reason>
 ```
 
-## Steps
+## Limits
 
-### Post
-
-1. Search as AGENTS.md says.
-2. Write the body from the template into a file, and post it.
-
-### Comment
-
-1. Read the Discussion, so the comment adds what is new.
-2. Write the observation, with its evidence, into a file and add it as a comment.
-3. When it changes the options or the recommendation, rewrite the body too.
-
-### Rewrite the body
-
-1. Read the Discussion with its comments, and keep the template's section names.
-2. Write the new body into a file that holds the current brief only: no history, and no restated decision. Link a decision comment instead.
-3. Update the body.
-
-### Record a decision
-
-1. Do this only after the owner answers the question explicitly, as AGENTS.md says an agreement is recorded.
-2. Add a comment that holds the date, a note that the owner decided it in conversation, and a table of the question and the owner's answer, each quoted. Never edit it afterward; a later change of mind is a new decision comment.
-3. Rewrite the body so it no longer asks the answered question, and link the decision comment.
-
-### Close
-
-1. Read the Discussion, and pick the close reason as AGENTS.md defines them. Link the Issue, Design Doc pull request, or other Discussion on it first, when the reason has one; a Discussion the owner declined may have none. For Duplicate, summarize in a sentence what this one held instead of copying it; the original stays readable.
-2. Add the closing comment, which states the reason AGENTS.md requires.
-3. Close the Discussion with that reason, only after the comment exists.
+- Read the Discussion with all its comments before you write to it, and search before you post.
+- A rewritten body holds the current brief only, with decisions linked, not restated.
+- Record a decision only after the owner answers the question explicitly, as AGENTS.md says an agreement is recorded: the date, that the owner decided it in conversation, and the question and the owner's answer, each quoted. A later change of mind is a new decision comment. Then rewrite the body so it no longer asks that question.
+- Close only after the closing comment exists, with the reason AGENTS.md defines, linking the Issue, Design Doc pull request, or other Discussion the reason names.
