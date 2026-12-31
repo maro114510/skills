@@ -38,7 +38,7 @@ Search for a coarse test such as "any X exists" that turns a skip off, a cache w
 | Case | Result | Limit he reports |
 |---|---|---|
 | [Incremental Markdown parse](https://github.com/mizchi/markdown.mbt/blob/main/docs/perf-10x-investigation.md) | Tuning the full parse had a ceiling of 2.4 times. Not parsing again gave 32.6 times at 100 paragraphs | Users first saw 6.7 to 9.1, because producing the output had become the cost. Patching the output too gave 33.9 for an edit at the end and 7.5 in the middle |
-| [Compiler with nothing to do](https://github.com/mizchi/zust/blob/main/PERFORMANCE.md) | 84 to 2 ms by checking file stamps before reading anything | Stamps can lie, see [proof.md](proof.md#caches) |
+| [Compiler with nothing to do](https://github.com/mizchi/zust/blob/main/PERFORMANCE.md) | 84 to 2 ms by checking file stamps before reading anything | Stamps can lie: a file replaced by one of the same date and size looks unchanged |
 | [Mutation testing](https://github.com/mizchi/mutator/blob/main/docs/comparison.md) | Unchanged rerun 3 to 6 times faster than StrykerJS | First runs are slower on four of five projects |
 | [Test planner](https://github.com/mizchi/polyproctor/blob/main/docs/kpi.md) | Rerun after a failure 63.1 to 1.9 s | Little to resume when the first run stopped early |
 
