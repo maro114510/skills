@@ -31,7 +31,7 @@ setup_file() {
   first="$(git rev-parse HEAD)"
   git commit -q --allow-empty -m fix
   head="$(git rev-parse HEAD)"
-  export stale merged first head
+  export merged first head
 }
 
 setup() {

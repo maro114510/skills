@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Runs one pass of implement's separate-context review with self-review.sh, and prints whether it completed.
 # Usage: review-pass.sh <harness> <worktree-path> <base-branch> [<request-file> [<reviewed-head>]]
-# With a <request-file>, the pass is the scope review. Without one, or with an empty one, it is the code review.
-# The range is every commit from the merge base of origin/<base-branch> to HEAD. The base is fetched first, because a stale
-# one puts commits already merged into it in the range.
+# With a <request-file>, the pass is the scope review, which runs first. Without one, or with an empty one, it is the code review.
+# The range is every commit from the merge base of origin/<base-branch> to HEAD. The scope review fetches the base, because
+# a stale one puts commits already merged into it in the range. The code review does not, so both cover the same range.
 # With <reviewed-head>, the range is only the commits after it, so a pass after a fix costs what the fix does. When it is no
 # longer an ancestor of HEAD, as after a reset or rebase, it does not bound the fix, and the full range is reviewed.
-# A review that failed, printed nothing, or ended unfinished runs once more. One that changed the worktree never does.
+# A review that failed, printed nothing, or ended unfinished runs once more, unless REVIEW_ONCE is set, as by a caller whose
+# own rerun is the second attempt. One that changed the worktree never does.
 # The output of every attempt is printed, then the last line says how the pass ended:
 #   REVIEW completed head=<sha>   the reviewer finished, which does not mean that it found nothing
 #   REVIEW not-run (<reason>)     no attempt completed
@@ -54,8 +55,10 @@ finish() {
   exit
 }
 
-if [[ -z "${from}" ]] || ! git -C "${worktree}" merge-base --is-ancestor "${from}" HEAD; then
+if [[ -n "${request_file}" ]]; then
   git -C "${worktree}" fetch -q origin "${base_branch}" || finish "stop (fetching ${base_branch} from origin failed)"
+fi
+if [[ -z "${from}" ]] || ! git -C "${worktree}" merge-base --is-ancestor "${from}" HEAD; then
   from="origin/${base_branch}"
 fi
 command -v "${harness}" >/dev/null || finish "not-run (${harness} is not on PATH)"
@@ -64,7 +67,7 @@ for _ in 1 2; do
   output="$(bash "$(dirname "$0")/self-review.sh" "${harness}" "${worktree}" "${from}" "${request_file}" 2>&1)"
   outcome="$(judge "$?" "${output}")"
   printf '%s\n' "${output}"
-  [[ "${outcome}" == retry* ]] || break
+  [[ "${outcome}" == retry* && -z "${REVIEW_ONCE:-}" ]] || break
 done
 if [[ "${outcome}" == stop* ]]; then
   git -C "${worktree}" status --short
