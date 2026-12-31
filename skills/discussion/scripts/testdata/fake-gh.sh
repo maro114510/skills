@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # A stand-in for gh that never reaches GitHub. FAKE_GH names its directory.
 #
-# - `gh repo view` names the repository of the clone's origin.
+# - `gh repo view` names the repository of the clone's origin, and fails when FAKE_GH_FAILS is repo.
 # - A read prints the answers saved as <read>.<page>.json: only the first page without --paginate, every page with it, as gh does.
 # - A write is added to the file writes as its name and its variables, with a body file as its text.
 # - The read or write named in FAKE_GH_FAILS fails: a read after its first page, a write before anything is written.
 if [[ "$1 $2" == "repo view" ]]; then
+  [[ "${FAKE_GH_FAILS:-}" != repo ]] || exit 1
   origin="$(git remote get-url origin)" || exit 1
   origin="${origin#https://github.com/}"
   echo "${origin%.git}"

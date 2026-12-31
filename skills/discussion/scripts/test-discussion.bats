@@ -117,8 +117,13 @@ ARGUMENTS
   wrote
 }
 
-@test "a close with a reason GitHub does not have writes no comment" {
-  exits 2 close D7 DONE body.md
+@test "a repository that cannot be read is not called another repository, and nothing is written" {
+  export FAKE_GH_FAILS=repo
+  exits 1 comment D7 body.md
+  [[ "${stderr}" != *"serves only"* ]] || {
+    echo "${stderr}"
+    return 1
+  }
   wrote
 }
 
