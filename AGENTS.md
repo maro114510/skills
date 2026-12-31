@@ -28,14 +28,14 @@ Ideas, experiments, and open questions go to [Discussions](https://github.com/ma
 | Key | Rule |
 |---|---|
 | `description` | Matched against user requests; include phrasings users naturally say |
-| `disable-model-invocation` | Optional; `true` only stops Claude from loading the skill automatically. It does not disable the agentic loop: the skill still runs through `/name` and calls its tools normally, as in `orchestrate-epic`. Codex ignores it, so a skill that sets it also ships `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; `make validate-apm APM_TARGET=codex` fails when the two disagree |
+| `disable-model-invocation` | Optional; `true` only stops Claude from loading the skill automatically. It does not disable the agentic loop: the skill still runs through `/name` and calls its tools normally, as in `orchestrate-epic`. |
 | `argument-hint` | Shown on `/help` |
 
 - The body is the full prompt; user arguments arrive as `$ARGUMENTS`
 - Body language is English or the target repository's language
 - Japanese stays only in `description` trigger phrases and user-facing output templates
 - Convert an older Japanese body only when already editing it for another reason
-- Do not declare `allowed-tools`: it only pre-approves tools in Claude Code and has no effect in OpenCode or Pi, so it cannot restrict a skill's tools on every supported harness
+- Do not declare `allowed-tools`: it only pre-approves tools in Claude Code and has no effect in OpenCode, so it cannot restrict a skill's tools on every supported harness
 
 ## Target Repository Config
 
@@ -45,7 +45,7 @@ Skills read them with `git config --get <key>`, so git decides between local and
 | git config key | Values | Resolved by |
 |---|---|---|
 | `skills.lang` | `ja`, `en` | `skills/create-pr/scripts/lang.sh` only; its header holds the precedence, and skills call it instead of restating it |
-| `skills.bot` | The login of the GitHub App bot the agents act as, with or without the `[bot]` suffix; unset means none | `bot_login` in `skills/orchestrate-epic/scripts/oe-bot.sh`, which rejects a value that is not a GitHub login; its header states what keeps an agent's worktree from acting as the person. `skills/pr-owner/SKILL.md` reads the key itself, in its Answers, Changes requested reviews, and review-thread reads; `skills/orchestrate-epic/scripts/test-oe-answer.bats` tests the Answers read for parity with `oe ready`, and the other two have no parity test |
+| `skills.bot` | The login of the GitHub App bot the agents act as, with or without the `[bot]` suffix; unset means none | `bot_login` in `skills/orchestrate-epic/scripts/oe-bot.sh`, which rejects a value that is not a GitHub login; its header states what keeps an agent's worktree from acting as the person |
 | `skills.oe.markReady` | `false` keeps oe from changing a PR's draft state; any other value, or none, leaves it on | `mark_ready_enabled` in `skills/orchestrate-epic/scripts/oe-config.sh` only |
 | `skills.bot.helper` | A command that answers `token <owner>/<repo>` with one installation token for that repository, and git's credential helper protocol with `get`; read only from the global config, so a clone cannot name it | `bot_helper` in `skills/orchestrate-epic/scripts/oe-bot.sh` only |
 

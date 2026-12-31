@@ -19,7 +19,7 @@ setup_file() {
   cp "${BATS_TEST_DIRNAME}/../SKILL.md" "${root}/"
   cp "${BATS_TEST_DIRNAME}/../references/description.md" "${root}/references/"
   ln -s "${BATS_TEST_DIRNAME}/testdata/fake-session.sh" "${files}/bin/fake"
-  for cli in claude codex opencode dsh; do ln -s fake "${files}/bin/${cli}"; done
+  for cli in claude opencode dsh; do ln -s fake "${files}/bin/${cli}"; done
   # describe.sh runs it with bash, whose $0 is this path.
   ln -s "${files}/bin/fake" "${root}/scripts/pr-context.sh"
 
@@ -111,19 +111,6 @@ DESCRIBE status=written head=${head_sha}" ] || {
   seen_text args "${ignore}"
   seen args "--no-session-persistence"
   [ "$(argument_after --permission-mode)" = plan ]
-}
-
-@test "codex runs ephemeral in a read-only sandbox and its last message is the reply" {
-  harness codex 'while [ $# -gt 0 ]; do [ "$1" = -o ] && o="$2"; shift; done; { '"${reply}"'; } >"$o"'
-
-  describe codex "${note}"
-
-  expect_reply
-  [ "$(sed -n 1p "${SEEN}/args")" = exec ]
-  seen args "--ephemeral"
-  seen args 'sandbox_mode="read-only"'
-  seen_text args "${ignore}"
-  seen stdin "CONTEXT-SENTINEL"
 }
 
 # Prints the body of an OpenCode that answers `run --help`, listing --standalone only when $1 is v2, then runs $2.

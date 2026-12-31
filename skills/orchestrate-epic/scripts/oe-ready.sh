@@ -37,7 +37,7 @@
 # | 0 | Every Issue was classified | One line per Issue |
 # | 1 | A GitHub read failed or did not return within OE_READ_TIMEOUT | Nothing |
 # | 2 | The arguments, or git config skills.bot, are invalid | Nothing |
-# | 3 | The read holds a state that every retry reads the same way, such as more than 100 child Issues or review threads, until a person changes it on GitHub | Nothing |
+# | 3 | The read holds a state that every retry reads the same way, such as more than 100 child Issues or review threads, until a person changes it on GitHub, or a record by a Bot that git config skills.bot does not name, until a person sets it | Nothing |
 #
 # Files
 #
@@ -51,7 +51,7 @@
 # | oe-ready.jq | Every rule that turns a response into an action |
 # | oe-records.jq | Which comments count as holds, questions, answers, requests, and engineer input |
 # | oe-marker.jq | The working marker and whether it is live, which oe question reads too |
-# | oe-facts.jq | The wait state, a commit's verdict, the push time, and a marker's result, which oe question reads too |
+# | oe-facts.jq | The facts, such as the wait state, that oe question or pr-owner's context.sh decides on too |
 # | oe-config.sh | The limits and names shared with oe's writers |
 #
 # Reads, in order

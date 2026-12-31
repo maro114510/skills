@@ -32,8 +32,8 @@ setup_file() {
   # One stub for every CLI, linked to a tracked file, because macOS scans each new executable before its first run.
   bin="${BATS_FILE_TMPDIR}/bin"
   mkdir -p "${bin}"
-  for cli in claude codex opencode dsh; do ln -s "${BATS_TEST_DIRNAME}/testdata/fake-review-cli.sh" "${bin}/${cli}"; done
-  for harness in claude codex opencode dsh; do
+  for cli in claude opencode dsh; do ln -s "${BATS_TEST_DIRNAME}/testdata/fake-review-cli.sh" "${bin}/${cli}"; done
+  for harness in claude opencode dsh; do
     for script in describe self-review; do launch "${script}" "${harness}"; done
   done
 }
@@ -107,14 +107,5 @@ opencode_rules() {
   received self-review claude
   grep -xF -e "--permission-mode" -e "plan" -e "--no-session-persistence" "${CAPTURE}.args" >"${BATS_TEST_TMPDIR}/self-review.cmp"
   [ "$(wc -l <"${BATS_TEST_TMPDIR}/describe.cmp" | tr -d ' ')" -eq 3 ]
-  diff "${BATS_TEST_TMPDIR}/describe.cmp" "${BATS_TEST_TMPDIR}/self-review.cmp"
-}
-
-@test "codex runs both scripts ephemeral in a read-only sandbox" {
-  received describe codex
-  grep -xF -e "--ephemeral" -e 'sandbox_mode="read-only"' "${CAPTURE}.args" >"${BATS_TEST_TMPDIR}/describe.cmp"
-  received self-review codex
-  grep -xF -e "--ephemeral" -e 'sandbox_mode="read-only"' "${CAPTURE}.args" >"${BATS_TEST_TMPDIR}/self-review.cmp"
-  [ "$(wc -l <"${BATS_TEST_TMPDIR}/describe.cmp" | tr -d ' ')" -eq 2 ]
   diff "${BATS_TEST_TMPDIR}/describe.cmp" "${BATS_TEST_TMPDIR}/self-review.cmp"
 }

@@ -20,7 +20,7 @@
 def unreadable($why): error(permanent + $why);
 
 # Who counts on GitHub: trusted, record, and engineer_input come from oe-records.jq.
-# What oe question decides on too, the wait state, a commit's verdict, the push time, and a marker's result, comes from oe-facts.jq.
+# What oe question or pr-owner's context.sh decides on too, such as the wait state, a commit's verdict, and which review or thread asks for a change, comes from oe-facts.jq.
 
 # CI
 #
@@ -138,16 +138,6 @@ def question_text:
   | (indexes(test("^\\s*$") | not) | last) as $last
   | if $start == null then "" else .[$start:$last + 1] | join("\n") end;
 
-# Whether one review thread asks the Owner for a change since the head was pushed at $pushed, epoch seconds.
-#
-# - A resolved thread asks nothing, and so does one whose lines a later push changed, which GitHub marks outdated.
-# - A thread asks only while its last comment is engineer input, so a last comment from a bot or an untrusted author asks nothing.
-def thread_waits($pushed):
-  (.isResolved != true)
-  and (.isOutdated != true)
-  and ((.comments.nodes // []) | last as $last
-    | $last != null and ($last | engineer_input) and (($last.createdAt | epoch) > $pushed));
-
 # The number of the merged PR that a hold record names on a hidden line after its marker, or null when it names none.
 def merged_pr:
   ([(.body // "") | capture("^<!-- oe:hold -->(\\r?\\n<!-- [^\\n]* -->)*?\\r?\\n<!-- pr=(?<n>[1-9][0-9]*) -->") | .n | tonumber] | first);
@@ -253,7 +243,7 @@ def issue_state:
           then "an answer since the head's push" else empty end,
           if $requested_at != null and $requested_at > $head.pushed and ($rerun == null or $request > $rerun)
           then "a request since the head's push" else empty end,
-          if any($pr.reviews.nodes[]?; .commit.oid == $head.oid and engineer_input and ((.submittedAt | epoch) > $head.pushed))
+          if any($pr.reviews.nodes[]?; review_waits($head.oid; $head.pushed))
           then "a trusted Changes requested review" else empty end,
           if any($pr.reviewThreads.nodes[]?; thread_waits($head.pushed))
           then "a trusted review-thread comment" else empty end,
@@ -337,6 +327,11 @@ def next_deadline:
   | min;
 
 # A closed Issue is done before anything else is read, so a busy closed Issue never fails the read.
+# A record by a Bot that git config skills.bot does not name fails the run, because that setting is per clone,
+# and a clone without it would otherwise pass over an open question or hold.
 def classify:
   if .data.repository.issue.state == "CLOSED" then .data.repository.issue | act("done"; "closed")
-  else issue_state | next_action end;
+  else ([.data.repository.issue.comments.nodes[] | select(unknown_bot_record)] | first) as $record
+    | if $record != null
+      then unreadable("Issue #\(.data.repository.issue.number) holds a record by the Bot \($record.author.login), which git config skills.bot does not name, in \($record.url); set it in this clone to the login of the agents' bot, or, when it already names that bot, remove the marker from the comment on GitHub")
+      else issue_state | next_action end end;

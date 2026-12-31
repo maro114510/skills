@@ -66,7 +66,7 @@ You can: delete the Issue branch or reopen the PR on GitHub, then reply in the s
 ### The orchestrate-epic session holds this Issue for the person" ]
 
   # A harness that oe does not know leaves the session ID alone.
-  CODEX_THREAD_ID=thread-1 hold 7 "reason"
+  OE_SESSION_ID=thread-1 hold 7 "reason"
   [ "${status}" -eq 0 ]
   [ "$(last_comment 7 | sed -n 2p)" = "<!-- session=thread-1 -->" ]
 }

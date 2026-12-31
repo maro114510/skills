@@ -32,6 +32,7 @@
 # | api graphql with the IssueBranches query | issue_branches QUERY |
 # | api graphql with the checks page query, oid=SHA, and after=CURSOR | checks SHA:CURSOR |
 # | api graphql with the commits page query, number=N, and before=CURSOR | commits N:CURSOR |
+# | api graphql with the OwnerPull query, number=N | owner_pull N |
 # | api graphql with the pull request query, number=N | head N |
 # | api graphql with num=N | issue N |
 # | api repos/o/r/pulls | pulls |
@@ -56,6 +57,8 @@
 # | api graphql with the convertPullRequestToDraft mutation, id=PR_N | the write convert_to_draft PR_N |
 # | api graphql with the markPullRequestReadyForReview mutation, id=PR_N | the write mark_ready PR_N |
 # | api graphql with the node(id query, id=PR_N | conversion_event PR_N |
+# | pr checks N | pr_checks N |
+# | run view --job N | A log that names the job, which gh refuses while any check still runs |
 set -uo pipefail
 
 args="$*"
@@ -132,6 +135,15 @@ if [[ "${path}" != graphql && -n "${rest_rate_limited}" ]]; then
 fi
 
 here="${BASH_SOURCE[0]%/*}"
+if [[ "${args}" == "run view --job "* ]]; then
+  if jq -e 'any(.issues[].pull_requests[]?.checks[]?; . == "in_progress")' "${OE_GITHUB}" >/dev/null; then
+    echo "run 1 is still in progress; logs will be available when it is complete" >&2
+    exit 1
+  fi
+  args="${args#run view --job }"
+  echo "the log of job ${args%% *}"
+  exit
+fi
 unexpected() {
   echo "fake gh: unexpected call: ${args}" >&2
   exit 99
@@ -192,6 +204,11 @@ fi
 [[ "${method}" == GET ]] || unexpected
 
 case "${path}" in
+pr)
+  [[ "${args}" == "pr checks "* ]] || unexpected
+  arg="${args#pr checks }"
+  call=pr_checks arg="${arg%% *}"
+  ;;
 graphql)
   if [[ "${query}" == *"node(id"* ]]; then
     call=conversion_event arg="$(field id)"
@@ -219,6 +236,8 @@ graphql)
     call=checks arg="$(field oid):$(field after)"
   elif [[ "${query}" == *\$before* ]]; then
     call=commits arg="$(field number):$(field before)"
+  elif [[ "${query}" == *'query OwnerPull('* ]]; then
+    call=owner_pull arg="$(field number)"
   elif [[ "${query}" == *"pullRequest(number"* ]]; then
     call=head arg="$(field number)"
   else
