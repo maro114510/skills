@@ -12,55 +12,36 @@ argument-hint: "[pr-number | file-path] (empty = current diff)"
 Question: can an invalid state be constructed or reached despite existing validation, and does the model mean what the business says?
 A bypassable validator is not an invariant, and a consistent name is not evidence that the model is right.
 
-## Step 1. Scope
+Review the domain types and the operations that act on them, service methods and calculations included, in the PR number or file `$ARGUMENTS` names, or else in the current diff.
 
-Parse `$ARGUMENTS`:
-- Number → `gh pr diff <n>`
-- File path → `Read` the file
-- Empty → `git diff origin/main...HEAD`, fallback `git diff HEAD`
+## Structure
 
-Review domain types only: entities, value objects, state/status types, transition tables, input/update DTOs.
+A finding needs a concrete line of calling code that produces the bad state. "Callers must validate first" is not a pass.
 
-For any state/status type, find the full state space outside the diff first: linked issue, design doc, or sibling writers via `Grep`.
-A table can be internally consistent and still be incomplete.
-If none of those sources exist, say so in the report and scope row 3 to internal consistency only, not full coverage.
+| Check | Fails when |
+|---|---|
+| Construction and mutation guarded | Public fields or an update method skip the validation |
+| One transition table | A legitimate transition from any code path is missing, or a derived table can drift. Judge it against the full state space outside the diff, and say so when no source gives one |
+| No boolean soup | Exclusive states are a raw string or independent booleans |
+| Conditional fields enforced together | A state and its required field are settable separately |
+| Structural invariants re-checked at boundaries | Closed-set values from storage are trusted unparsed. A creation-time fact, such as an active owner, is a business gate that reconstruction rightly skips |
+| Provenance enforced | A field must come from one process, but its type accepts any raw value |
+| No aliasing leaks | Reference fields are shared with the caller |
 
-## Step 2. Checklist (structure)
+## Meaning
 
-Rows 1, 2, 4, 5, 7, 8 fail if a concrete line of calling code produces the bad state.
-"Callers must validate first" is not a pass.
-Row 3 fails the opposite way: check against the full state space, not the diff.
-Row 6 needs structural invariants separated from point-in-time business gates.
+Name the bounded context, and quote the line that states each rule you rely on. The code under review is evidence only of what it does. A rule no source states, or that two sources contradict, is an open question, never a finding.
 
-| # | Check | Fails when | Fix |
-|---|---|---|---|
-| 1 | Construction guarded | Public fields skip the validating constructor | Private fields, constructor-only entry |
-| 2 | Mutation guarded | Update method skips validation, or fields stay public | Private fields, self-validating mutators |
-| 3 | One transition table | A legitimate transition from any code path is missing; or a derived table can drift from it | List every transition once; derived views assert subset |
-| 4 | No boolean-soup | Exclusive states as raw string or independent booleans | Closed enum of valid combinations only |
-| 5 | Conditional fields enforced together | State and its required field are settable separately | One function sets both, or neither |
-| 6 | Structural invariants re-checked at boundaries | Closed-set values from storage trusted unparsed | Parse/reconstruct re-validates them |
-| 7 | Provenance enforced | Field must come from one process, type accepts any raw value | Inject a generator, not a raw value |
-| 8 | No aliasing leaks | Pointer/reference fields shared with caller | Defensive copy on ingress and egress |
+| Check | Finding when |
+|---|---|
+| Rule is modeled | The model permits what a stated rule prohibits, forbids what it permits, or has no place for it |
+| Rule holds at execution | Only a predicate or each caller's own `if` guards the operation, not the operation itself |
+| Name and effect keep their promise | A name promises more than its contract delivers, such as a `cancel()` that only flags a record |
+| One meaning per label per context | One label stands for two concepts with different rules, or two labels for one. Different contexts may use one label differently |
 
-Row 6 exception: creation-time facts (owner active, partner belongs) are business gates, not structural invariants — reconstruction skips them, correctly. Flag row 6 only for closed-set/structural fields.
+A difference only in spelling or a synonym with identical rules is a note at most. Never demand a glossary, a DDD architecture, or a rename.
 
-## Step 2b. Semantic review
+## Report
 
-Read `references/semantic-review.md` in full, then run its checks S1 to S5 on the same domain types and on the domain operations that act on them, including service methods, calculations, and their callers.
-It first establishes the bounded context and the authoritative domain evidence, and states the output shape and the regression examples.
-Never assume a business rule the evidence does not state: missing or conflicting evidence is an open question, not a finding.
-
-## Step 3. Ambiguous calls go to the user
-
-- Row 3, **only if** breadth is genuinely undetermined, no evidence either way: ask. If concrete code already performs an unlisted transition, that's a Step 2 finding, not this.
-- Row 4/5 shape: always ask.
-- Semantic open question from Step 2b: ask the one question that settles it.
-
-Use `AskUserQuestion` with the concrete states/fields and trade-offs. Don't decide silently.
-
-## Step 4. Report
-
-The checklist table is for evaluation, not the output shape. Per structural finding: check #, file/line, the concrete bad-state code, fix from the table.
-Per semantic finding: the five parts `references/semantic-review.md` § Output lists, then `Open questions` and `Notes` when there are any.
-Skip passing rows — don't reproduce the tables. No findings → say so.
+Per finding: the evidence, the file and line, the bad state or its impact, and the smallest correction. Then the open questions and notes, or that there is no finding.
+Ask the user with the concrete states and tradeoffs when the shape of a state type, the breadth of a transition table, or an open question is theirs to decide.
