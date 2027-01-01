@@ -1,5 +1,5 @@
 # Compares the shape of the real GitHub's answers with the fake that the orchestrate-epic suites use, apart from every pull request.
-# It writes nothing. GitHub itself tells the person who last changed the cron line about a failed run, when their Actions notifications are on.
+# The job that compares only reads. When it does not pass, a job of its own opens an Issue, the one thing this workflow writes.
 name: Check GitHub Shapes
 
 on:
@@ -32,5 +32,25 @@ jobs:
 
       - name: Compare the shapes
         run: tests/github-shapes.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  tell:
+    name: Tell the owner about a failure
+    needs: shapes
+    # A run that timed out or was cancelled did not compare anything either.
+    if: always() && needs.shapes.result != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open an Issue unless one is open
+        run: tests/github-shapes-tell.sh "${GITHUB_REPOSITORY}" "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
         env:
           GH_TOKEN: ${{ github.token }}

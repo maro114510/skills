@@ -6,6 +6,8 @@
 # | epic | none | The Epic read |
 # | issue | Issue number | The read of one Issue |
 # | head | Pull request number | The light read of one open pull request: its update time, mergeability, draft state, review threads, and the checks on its head |
+# | owner_pull | Pull request number | The read of its open pull request that pr-owner's context.sh makes |
+# | pr_checks | Pull request number | The checks gh pr checks lists, each Actions job numbered by its place; gh fails when there are none |
 # | pulls | none | The open pull request list, with the Issue branches' first and other_open_pull_requests after them |
 # | issue_branches | The IssueBranches query | The head of each Issue branch it names, with every open pull request from that branch, a fork's with the same name included |
 # | statuses | Commit SHA | The commit statuses on that commit, newest first |
@@ -270,6 +272,26 @@ def head_response($n):
       reviewThreads: {nodes: [review_threads[] | {isResolved, isOutdated}]},
       commits: {nodes: [{commit: {statusCheckRollup: rollup_state}}]}})}}};
 
+# A comment or a review with its author, which only pr-owner's read selects.
+def with_author($said): . + {author: {login: ($said.login // ""), __typename: ($said.type // "User")}};
+def owner_pull_response($n):
+  ([.issues[].pull_requests[]? | select(.number == $n)] | first // error("unknown pull request \($n)")) as $pr
+  | ($pr | pull_request) as $read
+  | {data: {repository: {pullRequest: ($read | {number, mergeable, headRefOid, body: ($pr.body // ""),
+      headRef: {target: {committedDate: .headRef.target.committedDate}},
+      reviews: {totalCount: (.reviews.nodes | length), nodes: [.reviews.nodes | to_entries[] | .key as $i | .value | with_author($pr.reviews[$i])]},
+      reviewThreads: {totalCount: .reviewThreads.totalCount, nodes: [.reviewThreads.nodes | to_entries[] | .key as $t | .value
+        | {isResolved, isOutdated, path: "work", line: 1, comments: {nodes: [.comments.nodes | to_entries[] | .key as $c | .value
+          | with_author(($pr.threads[$t].comments // $pr.thread_comments)[$c])]}}]}})}}};
+
+def pr_checks($n):
+  ([.issues[].pull_requests[]? | select(.number == $n)] | first // error("unknown pull request \($n)"))
+  | (rollup_nodes // [] | if . == [] then error("no checks reported on the 'feat/issue' branch") else . end)
+  | [to_entries[] | (.key + 1) as $job | .value | (.conclusion // .state) as $result
+    | {name: (.name // .context), description: "",
+      bucket: (if $result == null or $result == "PENDING" then "pending" elif $result == "SUCCESS" then "pass" elif $result == "CANCELLED" then "cancel" else "fail" end),
+      link: (if .__typename == "CheckRun" then "https://github.com/o/r/actions/runs/1/job/\($job)" else "" end)}];
+
 def open_pull_requests:
   [.issues[] | .number as $n | .pull_requests[]? | select((.state // "open") == "open")
     | {number, head: {ref: "feat/issue-\($n)", sha: pr_sha, repo: {full_name: (if .from_fork then "fork/r" else "o/r" end)}}}]
@@ -339,6 +361,8 @@ $state
   elif $call == "issue_branches" then issue_branches_response($arg)
   elif $call == "issue" then issue_response($arg | tonumber)
   elif $call == "head" then head_response($arg | tonumber)
+  elif $call == "owner_pull" then owner_pull_response($arg | tonumber)
+  elif $call == "pr_checks" then pr_checks($arg | tonumber)
   elif $call == "pulls" then open_pull_requests
   elif $call == "statuses" then statuses($arg)
   elif $call == "activity" then pushes($arg)

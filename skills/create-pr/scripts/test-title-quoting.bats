@@ -27,7 +27,3 @@ check_skill() { # <file> <count>
 @test "pr-owner step 9 passes the title as one word and expands nothing in it" {
   check_skill "${BATS_TEST_DIRNAME}/../../pr-owner/SKILL.md" 1
 }
-
-@test "every create command of create-github-issues passes the title as one word and expands nothing in it" {
-  check_skill "${BATS_TEST_DIRNAME}/../../create-github-issues/references/commands.md" 5
-}

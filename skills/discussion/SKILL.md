@@ -10,8 +10,6 @@ argument-hint: "[post | comment | rewrite | decide | close] [Discussion number o
 Hold the template and the steps for a Discussion's lifecycle.
 The rules, such as categories, what a post may carry, and the close reasons, are in the Discussions section of AGENTS.md; read it first and follow it, because this file never restates it.
 
-Every command here writes to the public repository `maro114510/skills`. First run `gh repo view --json nameWithOwner -q .nameWithOwner` in the current directory. Unless it prints exactly `maro114510/skills`, stop, say that this skill serves only that repository, and write nothing, because another repository's work may be private and a public post cannot be taken back.
-
 ## Structure
 
 | Part | Holds | Written |
@@ -24,7 +22,6 @@ Every command here writes to the public repository `maro114510/skills`. First ru
 - A body rewrite never removes a decision, because decisions live only in comments.
 - One Discussion decides one thing. Split a post that bundles several.
 - Rewrite an existing Discussion into the template when it is taken up, not before.
-- Every write takes its text from a file, so quoting and newlines survive.
 
 ## Template
 
@@ -54,30 +51,18 @@ What in the repository it would remove, or none.
 
 ## Commands
 
-The repository ID is `R_kgDOR_3Rlw`. The category ID is `DIC_kwDOR_3Rl84DKbjP` for Ideas or `DIC_kwDOR_3Rl84DKbjN` for General.
+`<skill-dir>` is this file's directory. Every write goes to the public repository `maro114510/skills`, where a post cannot be taken back.
 
 ```bash
-# Search
-gh api graphql -f query='query($q:String!){search(type:DISCUSSION,query:$q,first:10){nodes{... on Discussion{number title url}}}}' \
-  -f q='repo:maro114510/skills <words>'
-# Read a Discussion: its ID, body, state, and comments
-gh api graphql -f query='query($n:Int!,$after:String){repository(owner:"maro114510",name:"skills"){discussion(number:$n){id title body closed comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id url body author{login} replies(first:100){pageInfo{hasNextPage endCursor} nodes{url body author{login}}}}}}}}' \
-  -F n=<number>
-# While hasNextPage is true, repeat it with -f after=<endCursor> before deciding anything
-# When a comment's replies report hasNextPage, read the rest through node(id:<comment id>){... on DiscussionComment{replies(first:100,after:<endCursor>){pageInfo{hasNextPage endCursor} nodes{url body author{login}}}}} before deciding anything
-# Post
-gh api graphql -f query='mutation($r:ID!,$c:ID!,$t:String!,$b:String!){createDiscussion(input:{repositoryId:$r,categoryId:$c,title:$t,body:$b}){discussion{url}}}' \
-  -f r=R_kgDOR_3Rlw -f c=<category> -f t='<title>' -F b=@<body-file>
-# Comment: evidence, decision, or close
-gh api graphql -f query='mutation($d:ID!,$b:String!){addDiscussionComment(input:{discussionId:$d,body:$b}){comment{url}}}' \
-  -f d=<discussion-id> -F b=@<comment-file>
-# Rewrite the body
-gh api graphql -f query='mutation($d:ID!,$b:String!){updateDiscussion(input:{discussionId:$d,body:$b}){discussion{url}}}' \
-  -f d=<discussion-id> -F b=@<body-file>
-# Close. <reason> is RESOLVED, OUTDATED, or DUPLICATE
-gh api graphql -f query='mutation($d:ID!,$r:DiscussionCloseReason!){closeDiscussion(input:{discussionId:$d,reason:$r}){discussion{url closed}}}' \
-  -f d=<discussion-id> -f r=<reason>
+bash <skill-dir>/scripts/discussion.sh search '<words>'
+bash <skill-dir>/scripts/discussion.sh read <number>    # its ID, body, state, and every comment and reply
+bash <skill-dir>/scripts/discussion.sh post <Ideas|General> '<title>' <body-file>
+bash <skill-dir>/scripts/discussion.sh comment <discussion-id> <comment-file>
+bash <skill-dir>/scripts/discussion.sh rewrite <discussion-id> <body-file>
+bash <skill-dir>/scripts/discussion.sh close <discussion-id> <RESOLVED|OUTDATED|DUPLICATE> <comment-file>
 ```
+
+When the script refuses because the current directory is not a clone of that repository, say that this skill serves only it, stop, and never write another way.
 
 ## Steps
 
@@ -107,5 +92,4 @@ gh api graphql -f query='mutation($d:ID!,$r:DiscussionCloseReason!){closeDiscuss
 ### Close
 
 1. Read the Discussion, and pick the close reason as AGENTS.md defines them. Link the Issue, Design Doc pull request, or other Discussion on it first, when the reason has one; a Discussion the owner declined may have none. For Duplicate, summarize in a sentence what this one held instead of copying it; the original stays readable.
-2. Add the closing comment, which states the reason AGENTS.md requires.
-3. Close the Discussion with that reason, only after the comment exists.
+2. Write the closing comment, which states the reason AGENTS.md requires, into a file, and close with it and that reason.
